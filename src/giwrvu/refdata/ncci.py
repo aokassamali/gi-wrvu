@@ -11,7 +11,11 @@ from pathlib import Path
 from zipfile import ZipFile
 
 MIGRATION = Path(__file__).resolve().parents[1] / "migrations/002_ncci.sql"
+PTP_HISTORY = MIGRATION.with_name("003_ptp_history.sql")
 CODE = re.compile("[A-Z0-9]{5}")
+# Extracted CMS filenames identify a version, not a calendar quarter.
+# Only use a loose file when the quarterly CMS listing confirms the version.
+PTP_VERSIONS = {"2026Q4": "v323r0", "2027Q1": "v330r0"}
 
 
 def quarter_for_release(release: str) -> str:
@@ -38,6 +42,39 @@ def ncci_archives(directory: Path, quarter: str) -> tuple[list[Path], Path]:
             pairs[int(match[1]) - 1] = path
         elif name == prefix + "services-mue-table.zip":
             limits = path
+    return pairs, limits
+
+
+def ncci_sources(directory: Path, quarter: str) -> tuple[list[Path], Path]:
+    """Prefer saved ZIPs and fill missing parts from extracted practitioner tables."""
+    pairs, limits = ncci_archives(directory, quarter)
+    folder = directory / "ncci" / quarter
+    version = PTP_VERSIONS.get(quarter)
+    start = f"{3 * int(quarter[-1]) - 2:02d}-01-{quarter[:4]}"
+    for parent in (folder, directory):
+        for path in parent.glob("*"):
+            if (
+                path.suffix.lower() not in (".txt", ".csv", ".tsv")
+                or not path.is_file()
+            ):
+                continue
+            stem = path.stem.lower()
+            part = re.fullmatch(r"ccipra-(v\d+r\d+)-f([1-4])", stem)
+            if part and part[1] == version:
+                index = int(part[2]) - 1
+            elif parent == folder and re.fullmatch(r"ptp-[1-4]", stem):
+                index = int(stem[-1]) - 1
+            else:
+                practitioner_table = {"practitionerservices", "mue"}.issubset(
+                    stem.split("_")
+                ) and re.search(rf"_{start}(?:_r\d+)?$", stem)
+                if not limits.is_file() and (
+                    practitioner_table or (parent == folder and stem == "mue")
+                ):
+                    limits = path
+                continue
+            if not pairs[index].is_file():
+                pairs[index] = path
     return pairs, limits
 
 
@@ -72,12 +109,30 @@ def _table(source):
         yield csv.reader(text, delimiter=delimiter)
 
 
+def _labels(row):
+    return [re.sub("[^a-z0-9]", "", s.lower()) for s in row]
+
+
+def _ptp_header(fields, reader):
+    if fields[3:6] == ["effective", "deletion", "modifier"]:
+        # The text export continues the dates and modifier legend on three rows.
+        extra = [_labels(next(reader, [])) for _ in range(3)]
+        return extra[0][3:5] == ["date", "date"] and [
+            row[5] for row in extra if len(row) > 5
+        ] == ["0notallowed", "1allowed", "9notapplicable"]
+    return (
+        len(fields) >= 6
+        and fields[3:5] == ["effectivedate", "deletiondate"]
+        and fields[5].startswith("modifier")
+    )
+
+
 def _header(reader, pairs):
     """Map the CMS fields by name, or use the tagged synthetic sample layout."""
     for row in reader:
         if reader.line_num > 60:
             break
-        fields = [re.sub("[^a-z0-9]", "", s.lower()) for s in row]
+        fields = _labels(row)
         if pairs:
             if fields == [
                 "quarter",
@@ -89,11 +144,7 @@ def _header(reader, pairs):
             ]:
                 return (1, 2, 3, 4, 5), True
             if fields[:2] == ["column1", "column2"]:
-                if (
-                    fields[3:5] == ["effectivedate", "deletiondate"]
-                    and len(fields) >= 6
-                    and fields[5].startswith("modifier")
-                ):
+                if _ptp_header(fields, reader):
                     return (0, 1, 5, 3, 4), False
                 break
         else:
@@ -150,13 +201,22 @@ def _load(sources, database, quarter, *, pairs):
         raise ValueError("A quarter and at least one source file are required.")
     if pairs:
         delete = "DELETE FROM ptp_edits WHERE quarter = ?"
-        insert = "INSERT INTO ptp_edits VALUES (?, ?, ?, ?, ?, ?)"
+        insert = (
+            "INSERT INTO ptp_edits VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING"
+        )
     else:
         delete = "DELETE FROM unit_limits WHERE quarter = ?"
         insert = "INSERT INTO unit_limits VALUES (?, ?, ?)"
     database.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(database)) as db, db:
         db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        if (
+            pairs
+            and not db.execute(
+                "SELECT 1 FROM sqlite_schema WHERE type='index' AND name='ptp_edit_history'"
+            ).fetchone()
+        ):
+            db.executescript(PTP_HISTORY.read_text(encoding="utf-8"))
         db.execute(delete, (quarter,))
         count = 0
         for source in sources:

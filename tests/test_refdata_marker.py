@@ -15,6 +15,7 @@ pytest_plugins = ["pytester"]
         ("RVU99A.zip", 0),
         ("q1/PPRRVU99.CSV", 0),
         ("PPRRVU99.txt", 0),
+        ("CCIPRA-v999r0-f1.txt", 0),
     ],
 )
 def test_only_refdata_tests_need_medicare_files(pytester, filename, skipped):

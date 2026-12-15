@@ -23,7 +23,7 @@ from giwrvu.refdata.fee_schedule import (
 from giwrvu.refdata.ncci import (
     load_ptp_edits,
     load_unit_limits,
-    ncci_archives,
+    ncci_sources,
     quarter_for_release,
 )
 from giwrvu.settings import PROJECT_ROOT
@@ -137,7 +137,7 @@ def fetch_release(directory: Path, release: str) -> Path:
 
 
 def fetch_ncci(directory: Path, quarter: str) -> tuple[list[Path], Path]:
-    pairs, limits = ncci_archives(directory, quarter)
+    pairs, limits = ncci_sources(directory, quarter)
     marker = f"q{quarter[-1]}-{quarter[:4]}"
     problems = []
     for page, label, files in (
@@ -178,8 +178,9 @@ def fetch_ncci(directory: Path, quarter: str) -> tuple[list[Path], Path]:
     if problems:
         print(
             "\n".join(problems)
-            + f"\nReview any CMS licence yourself. Save the full ZIPs in private/refdata/ncci/{quarter}/ "
-            "or keep their original CMS names in private/refdata/.",
+            + f"\nReview any CMS licence yourself. Save the requested ZIPs in private/refdata/ncci/{quarter}/ "
+            "or keep original CMS filenames in private/refdata/. Extracted text and CSV tables "
+            "are also supported.",
             file=sys.stderr,
         )
     return pairs, limits

@@ -30,6 +30,32 @@ def test_reloading_both_sample_files_preserves_other_quarters(tmp_path):
         load_unit_limits(LIMITS, db, "2099Q2")
 
 
+def test_old_table_upgrade_keeps_history_and_collapses_only_exact_repeats(tmp_path):
+    db = tmp_path / "db"
+    old_schema = SAMPLE.parent / "src/giwrvu/migrations/002_ncci.sql"
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.executescript(old_schema.read_text())
+        conn.execute(
+            "INSERT INTO ptp_edits VALUES ('2098Q4','Z0005','Z0006',0,'2098-10-01',NULL)"
+        )
+    source = tmp_path / "history.csv"
+    source.write_text(
+        "quarter,col1,col2,modifier_indicator,effective,deleted\n"
+        "2099Q1,Z0002,Z0003,9,2099-01-01,2099-01-01\n"
+        "2099Q1,Z0002,Z0003,1,2099-01-01,\n"
+        "2099Q1,Z0002,Z0003,1,2099-01-01,\n"
+        "2099Q1,Z0005,Z0006,0,2099-01-01,2099-03-01\n"
+        "2099Q1,Z0005,Z0006,0,2099-01-01,2099-03-01\n"
+    )
+    for _ in range(2):
+        assert load_ptp_edits([source], db, "2099Q1") == 3
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute("SELECT count(*) FROM ptp_edits").fetchone() == (4,)
+        assert conn.execute(
+            "SELECT modifier_indicator FROM ptp_edits WHERE col1='Z0002' ORDER BY modifier_indicator"
+        ).fetchall() == [(1,), (9,)]
+
+
 def test_reads_multiple_zips_and_normalizes_dates(tmp_path):
     files = []
     for n, deleted in enumerate(["*", "", "20990201"]):
@@ -54,6 +80,26 @@ def test_reads_multiple_zips_and_normalizes_dates(tmp_path):
             ("2099-01-01", None),
             ("2099-01-01", "2099-02-01"),
         ]
+
+
+@pytest.mark.parametrize("zipped", [True, False])
+def test_split_ptp_header_and_first_data_row(tmp_path, zipped):
+    text = (
+        "Synthetic test table\n"
+        "Column 1\tColumn 2\tPrior\tEffective\tDeletion\tModifier\tNotes\n"
+        "\t\t1996\tDate\tDate\t0=not allowed\t\n"
+        "\t\t\t\t*=active\t1=allowed\t\n"
+        "\t\t\t\t\t9=not applicable\t\n"
+        "Z0001\tZ0002\t\t20990101\t*\t1\t\n"
+    )
+    if zipped:
+        source = tmp_path / "part.zip"
+        with ZipFile(source, "w") as saved:
+            saved.writestr("part.txt", text)
+    else:
+        source = tmp_path / "part.txt"
+        source.write_text(text)
+    assert load_ptp_edits([source], tmp_path / "db", "2099Q1") == 1
 
 
 def test_multiline_mue_header_preserves_zero_limit(tmp_path):

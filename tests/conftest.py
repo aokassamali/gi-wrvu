@@ -6,7 +6,9 @@ def _is_data_file(path):
         return False
     if path.suffix.lower() == ".txt":
         # The same directory can also contain plain-text instructions.
-        return any(tag in path.stem.upper() for tag in ("PPRRVU", "PTP", "MUE"))
+        return any(
+            tag in path.stem.upper() for tag in ("PPRRVU", "PTP", "CCIPRA", "MUE")
+        )
     return path.suffix.lower() in {".zip", ".csv", ".tsv", ".xls", ".xlsx"}
 
 

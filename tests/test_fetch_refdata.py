@@ -160,3 +160,42 @@ def test_ncci_fetch_only_full_practitioner_tables(monkeypatch, tmp_path):
     assert limits.is_file()
     assert not any("hospital" in url for url in requests)
     assert len(requests) == 7
+
+
+@pytest.mark.parametrize(
+    "table_stem", ["test_PractitionerServices_MUE", "test_MUE_PractitionerServices_TAB"]
+)
+def test_reuses_extracted_practitioner_files_without_network(
+    monkeypatch, tmp_path, table_stem
+):
+    requests = fake_cms(monkeypatch)
+    parts = []
+    for n in range(1, 5):
+        part = tmp_path / f"CCIPRA-v330r0-F{n}.TXT"
+        part.touch()
+        part.with_suffix(".xlsx").touch()
+        parts.append(part)
+    table = tmp_path / f"{table_stem}_01-01-2027_R1.csv"
+    table.touch()
+    (tmp_path / "CCIPRA-v323r0-F1.txt").touch()
+    (tmp_path / "test_PractitionerServices_MUE_04-01-2027.csv").touch()
+    assert fetch.fetch_ncci(tmp_path, "2027Q1") == (parts, table)
+    assert not requests
+
+
+def test_missing_pair_part_does_not_request_saved_mue(monkeypatch, tmp_path, capsys):
+    requests = fake_cms(monkeypatch, b"")
+    folder = tmp_path / "ncci/2027Q1"
+    folder.mkdir(parents=True)
+    (folder / "mue.zip").touch()
+    for n in range(1, 4):
+        (tmp_path / f"CCIPRA-v330r0-F{n}.txt").touch()
+    (tmp_path / "CCIPRA-v323r0-F4.txt").touch()
+    parts, limits = fetch.fetch_ncci(tmp_path, "2027Q1")
+    assert limits.is_file()
+    assert [p.is_file() for p in parts] == [True, True, True, False]
+    assert requests == [fetch.PTP_PAGE]
+    message = capsys.readouterr().err
+    assert (
+        "ptp-4.zip" in message and "ptp-1.zip" not in message and "MUE" not in message
+    )
