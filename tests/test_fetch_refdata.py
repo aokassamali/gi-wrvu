@@ -1,3 +1,5 @@
+import sqlite3
+from contextlib import closing
 from io import BytesIO
 from zipfile import ZipFile
 
@@ -7,10 +9,10 @@ from giwrvu.refdata.ncci import quarter_for_release
 from scripts import fetch_refdata as fetch
 
 
-def archive(filename="nested/PPRRVU99.CSV"):
+def archive(filename="nested/PPRRVU99.CSV", contents="Z0001"):
     stream = BytesIO()
     with ZipFile(stream, "w") as saved:
-        saved.writestr(filename, "Z0001")
+        saved.writestr(filename, contents)
     return stream.getvalue()
 
 
@@ -103,17 +105,21 @@ MUE_PAGE = b"""
 
 
 def test_ncci_fetch_stops_at_license_and_resumes_offline(monkeypatch, tmp_path, capsys):
+    db = tmp_path / "fees.sqlite3"
+    monkeypatch.setattr(fetch, "DATABASE", db)
     requests = fake_cms(
         monkeypatch,
         ptp_page("/license/ama?file=%2Ffiles%2Fzip%2F"),
         MUE_PAGE,
-        archive("mue.txt"),
+        archive("mue.csv", "quarter,code,max_units\n2099Q2,Z0001,2\n"),
     )
     monkeypatch.setattr(fetch, "REFDATA", tmp_path)
     assert fetch.main(["--ncci", "--release", "RVU99B"]) == 1
     message = capsys.readouterr().err
     assert "2099Q2" in message and fetch.PTP_PAGE in message
     assert "private/refdata/" in message and "ptp-4.zip" in message
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute("SELECT count(*) FROM unit_limits").fetchone() == (1,)
     assert requests == [
         fetch.PTP_PAGE,
         fetch.MUE_PAGE,
@@ -124,10 +130,19 @@ def test_ncci_fetch_stops_at_license_and_resumes_offline(monkeypatch, tmp_path, 
             tmp_path
             / f"medicare-ncci-q2-2099-practitioner-ptp-edits-ccipra-v999r0-f{n}.zip"
         )
-        path.write_bytes(archive("ptp.txt"))
+        path.write_bytes(
+            archive(
+                "ptp.csv",
+                "quarter,col1,col2,modifier_indicator,effective,deleted\n"
+                f"2099Q2,Z000{n},Z0010,1,20990401,\n",
+            )
+        )
     pairs, limits = fetch.fetch_ncci(tmp_path, "2099Q2")
     assert len(pairs) == 4 and all(p.is_file() for p in pairs)
     assert limits.is_file()
+    assert fetch.main(["--ncci", "--release", "RVU99B"]) == 0
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute("SELECT count(*) FROM ptp_edits").fetchone() == (4,)
     assert len(requests) == 3
 
 

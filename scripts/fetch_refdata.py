@@ -20,7 +20,12 @@ from giwrvu.refdata.fee_schedule import (
     find_source,
     load_fee_schedule,
 )
-from giwrvu.refdata.ncci import ncci_archives, quarter_for_release
+from giwrvu.refdata.ncci import (
+    load_ptp_edits,
+    load_unit_limits,
+    ncci_archives,
+    quarter_for_release,
+)
 from giwrvu.settings import PROJECT_ROOT
 
 LISTING = "https://www.cms.gov/medicare/payment/fee-schedules/physician/pfs-relative-value-files"
@@ -171,12 +176,33 @@ def fetch_ncci(directory: Path, quarter: str) -> tuple[list[Path], Path]:
                 f"Open {page}\nChoose {label} for {quarter}. Save {', '.join(missing)}."
             )
     if problems:
-        raise ValueError(
+        print(
             "\n".join(problems)
             + f"\nReview any CMS licence yourself. Save the full ZIPs in private/refdata/ncci/{quarter}/ "
-            "or keep their original CMS names in private/refdata/."
+            "or keep their original CMS names in private/refdata/.",
+            file=sys.stderr,
         )
     return pairs, limits
+
+
+def import_ncci(release):
+    quarter = quarter_for_release(release)
+    pairs, limits = fetch_ncci(REFDATA, quarter)
+    # Each table can be updated independently. Never replace a quarter with a partial pair set.
+    complete_pairs = all(path.is_file() for path in pairs)
+    if limits.is_file():
+        load_unit_limits(limits, DATABASE, quarter)
+        print(f"Loaded practitioner unit limits for {quarter}.")
+    if complete_pairs:
+        load_ptp_edits(pairs, DATABASE, quarter)
+        print(f"Loaded practitioner pair edits for {quarter}.")
+    if not (complete_pairs and limits.is_file()):
+        print(
+            f"Rerun uv run python scripts/fetch_refdata.py --ncci --release {release}",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
 
 
 def main(argv=None):
@@ -193,16 +219,10 @@ def main(argv=None):
         return 1
     if args.ncci:
         try:
-            quarter = quarter_for_release(release)
-            fetch_ncci(REFDATA, quarter)
-        except ValueError as exc:
-            print(
-                f"{exc}\nRerun uv run python scripts/fetch_refdata.py --ncci --release {release}",
-                file=sys.stderr,
-            )
+            return import_ncci(release)
+        except (OSError, BadZipFile, ValueError, csv.Error, sqlite3.Error) as exc:
+            print(f"Cannot load practitioner edits. {exc}", file=sys.stderr)
             return 1
-        print(f"Downloaded practitioner NCCI data for {quarter}.")
-        return 0
     try:
         folder = fetch_release(REFDATA, release)
     except (OSError, HTTPException, BadZipFile, ValueError) as exc:
