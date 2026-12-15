@@ -2,7 +2,8 @@
 
 This local project is for reviewing GI procedure codes and tracking work relative
 value units (wRVUs) against pay. It stores no patient data and does not provide
-billing advice. M1 supports local Medicare fee schedule lookups.
+billing advice. You can look up Medicare fee schedule rows and check a case
+against the published practitioner pair edits and unit limits.
 
 ## Install and test
 
@@ -35,6 +36,24 @@ the saved ZIP. Loading the same release again replaces its rows.
 Lookup uses the exact modifier you supply. Omit it for the blank modifier.
 The release defaults to RVU27A unless you select a release in local settings
 or pass `--release`. See the [M1 checks](docs/notes/M1.md) for more examples.
+
+## Check pairs and units
+
+```sh
+uv run python scripts/fetch_refdata.py --ncci
+uv run giwrvu check 45385 45380
+uv run giwrvu check 45385 45380:XS --date 2027-01-01
+```
+
+The fetcher selects the quarter for your configured release. If CMS requires
+licence review, follow the [M2 download steps](docs/notes/M2.md) and rerun it.
+All four practitioner pair ZIPs are needed for a pair check.
+
+Use `CODE[:MOD][xUNITS]` for each line. For example, `Z0002:XSx2` is a
+synthetic line with two units. The date defaults to the first day of the
+configured quarter. An explicit date selects its own quarter, which must be
+loaded. M2 checks modifier presence on column two and flags excess units per
+line. Clinical justification and totals across repeated lines require review.
 
 ## Settings
 
