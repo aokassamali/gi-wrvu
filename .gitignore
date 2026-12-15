@@ -1,0 +1,25 @@
+# Real data, settings, receipts and downloaded Medicare files never enter the repository
+private/
+
+# Databases and exports
+*.sqlite
+*.sqlite3
+*.db
+*.xlsx
+*.xls
+*.pdf
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
