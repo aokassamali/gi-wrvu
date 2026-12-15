@@ -1,4 +1,4 @@
-"""Look up local fee schedule rows and check cases against practitioner edits."""
+"""Look up fee schedule rows, check practitioner edits and value coded cases."""
 
 import argparse
 import re
@@ -8,10 +8,12 @@ from datetime import date
 from pathlib import Path
 
 from giwrvu.engine.check import Line, MissingData, check
+from giwrvu.engine.value import MODES, CaseValue, value
 from giwrvu.refdata.fee_schedule import (
     DATABASE_PATH,
     MODIFIERS,
     Fee,
+    configured_pricing,
     configured_release,
     lookup,
 )
@@ -37,6 +39,27 @@ def print_fee(fee: Fee) -> None:
     print(f"Global period: {fee.global_period or '-'}")
     print(f"Multiple procedure indicator: {fee.mult_proc or '-'}")
     print(f"Endoscopic base code: {fee.endo_base or '-'}")
+
+
+def print_value(case: CaseValue) -> None:
+    print(f"Credit mode: {case.mode}")
+    print("Work RVUs by line")
+    for number, result in enumerate(case.lines, 1):
+        line = result.line
+        label = ":".join((line.code, *line.modifiers))
+        full = result.full if result.full is not None else "-"
+        credited = result.credited if result.credited is not None else "-"
+        print(
+            f"{number}. {label} x{line.units} ({result.release})  full {full}  credited {credited}"
+        )
+        for reason in result.reasons:
+            print(f"   [{reason.code}] {reason.message}")
+    print(
+        f"Full total: {case.full_total if case.full_total is not None else 'incomplete'}"
+    )
+    print(
+        f"Credited total: {case.credited_total if case.credited_total is not None else 'incomplete'}"
+    )
 
 
 def parse_line(value: str) -> Line:
@@ -109,15 +132,37 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
         metavar="YYYY-MM-DD",
         help="Defaults to the first day of the configured fee schedule quarter.",
     )
+    pricing = commands.add_parser("value", help="Calculate work RVUs for a coded case.")
+    pricing.add_argument(
+        "lines", nargs="+", type=parse_line, metavar="CODE[:MOD][xUNITS]"
+    )
+    pricing.add_argument(
+        "--mode", choices=MODES, help="Defaults to the configured credit mode or full."
+    )
+    pricing.add_argument(
+        "--release", type=str.upper, help="Defaults to local settings or RVU27A."
+    )
     args = parser.parse_args(argv)
     if args.command == "check":
         return run_check(args, root)
     try:
-        release = args.release or configured_release(root)
+        if args.command == "value" and not (args.release and args.mode):
+            release, mode = configured_pricing(root)
+            release = args.release or release
+            args.mode = args.mode or mode
+        else:
+            release = args.release or configured_release(root)
     except (OSError, TypeError, ValueError):
-        print("Check private/data/settings.toml or specify --release.", file=sys.stderr)
+        print(
+            "Check the release and credit mode in private/data/settings.toml.",
+            file=sys.stderr,
+        )
         return 1
     try:
+        if args.command == "value":
+            case = value(args.lines, release, args.mode, database=root / DATABASE_PATH)
+            print_value(case)
+            return 0
         fee = lookup(root / DATABASE_PATH, release, args.code, args.modifier)
     except sqlite3.Error:
         print(

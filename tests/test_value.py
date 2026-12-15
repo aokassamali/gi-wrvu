@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from giwrvu.cli import main
 from giwrvu.engine.check import Line
 from giwrvu.engine.value import value
 from giwrvu.refdata.fee_schedule import DATABASE_PATH, load_fee_schedule
@@ -188,3 +189,39 @@ def test_standard_groups_can_outrank_families_and_exempt_items_do_not_compete(db
         Decimal(6),
         Decimal(9),
     ]
+
+
+def test_value_cli_uses_settings_then_honors_overrides(db, tmp_path, capsys):
+    example = (SAMPLE / "settings.example.toml").read_text()
+    (db.parent / "settings.toml").write_text(
+        example.replace('= "full"', '= "modifier_adjusted"')
+    )
+    args = ["value", "Z0003x2", "Z0002:26"]
+    assert main(args, root=tmp_path) == 0
+    output = capsys.readouterr().out
+    assert "modifier_adjusted" in output
+    assert "Z0003 x2 (SAMPLE)  full 6.00  credited 5.00" in output
+    assert "Z0002:26 x1 (SAMPLE)  full 0.25  credited 0.25" in output
+    assert "[family_above_base]" in output
+    assert "Full total: 6.25" in output and "Credited total: 5.25" in output
+    assert main([*args, "--mode", "full"], root=tmp_path) == 0
+    assert "Credited total: 6.25" in capsys.readouterr().out
+    assert main([*args, "--release", "OTHER"], root=tmp_path) == 0
+    output = capsys.readouterr().out
+    assert "(OTHER)" in output and "needs manual value" in output
+    assert "Full total: incomplete" in output
+    assert "Credited total: incomplete" in output
+
+
+def test_value_cli_default_mode_and_manual_flag(db, tmp_path, capsys):
+    assert main(["value", "Z0010", "--release", "SAMPLE"], root=tmp_path) == 0
+    output = capsys.readouterr().out
+    assert "Credit mode: full" in output
+    assert "[needs_manual_value]" in output and "needs manual value" in output
+    assert "0.00" not in output
+
+
+def test_missing_database_gives_load_command(tmp_path, capsys):
+    assert main(["value", "Z0001"], root=tmp_path) == 1
+    assert "scripts/fetch_refdata.py --release RVU27A" in capsys.readouterr().err
+    assert not (tmp_path / "private").exists()

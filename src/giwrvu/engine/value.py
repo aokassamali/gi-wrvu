@@ -11,7 +11,7 @@ from giwrvu.settings import PROJECT_ROOT
 
 ZERO = Decimal(0)
 HALF = Decimal("0.5")
-CENT = Decimal("0.01")
+HUNDREDTH = Decimal("0.01")
 MODES = ("full", "modifier_adjusted")
 
 
@@ -32,7 +32,9 @@ class LineValue:
     def manual(self, detail: str) -> None:
         self.credited = None
         self.reasons.append(
-            Reason("needs_manual_value", f"This line needs manual value. {detail}")
+            Reason(
+                "needs_manual_value", f"This line needs manual value entry. {detail}"
+            )
         )
 
 
@@ -75,7 +77,7 @@ def _family(group: list[_Unit], base: str, database: Path, release: str) -> None
         unit.credit = max(ZERO, unit.credit - base_work)
         unit.explain(
             "family_above_base",
-            f"receives only the amount above base {base} ({base_work} wRVUs), floored at zero.",
+            f"receives only the amount above base {base} ({base_work} wRVUs) under the family rule, with a minimum of zero.",
         )
 
 
@@ -98,7 +100,7 @@ def _total(values) -> Decimal | None:
         if amount is None:
             return None
         total += amount
-    return total.quantize(CENT, rounding=ROUND_HALF_UP)
+    return total.quantize(HUNDREDTH, rounding=ROUND_HALF_UP)
 
 
 def value(
@@ -166,10 +168,12 @@ def value(
         _family(family, base, database, release)
     _rank([group for group in groups if group[0].result.credited is not None])
 
-    # Calculate totals before rounding the displayed lines, including half-cent credits.
+    # Add the exact unit credits before rounding each displayed line.
     full_total = _total(result.full for result in results)
     credited_total = _total(result.credited for result in results)
     for result in results:
         if result.credited is not None:
-            result.credited = result.credited.quantize(CENT, rounding=ROUND_HALF_UP)
+            result.credited = result.credited.quantize(
+                HUNDREDTH, rounding=ROUND_HALF_UP
+            )
     return CaseValue(release, mode, results, full_total, credited_total)

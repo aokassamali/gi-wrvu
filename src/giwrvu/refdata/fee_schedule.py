@@ -17,10 +17,15 @@ COLUMNS = "release, code, modifier, status, work_rvu, pe_fac, pe_nonfac, mp, glo
 MODIFIERS = ("", "26", "TC", "53")
 
 
-def configured_release(root: Path) -> str:
+def configured_pricing(root: Path) -> tuple[str, str]:
     if (root / "private/data/settings.toml").is_file():
-        return load_settings(root).fee_schedule_release
-    return DEFAULT_RELEASE
+        settings = load_settings(root)
+        return settings.fee_schedule_release, settings.credit_mode
+    return DEFAULT_RELEASE, "full"
+
+
+def configured_release(root: Path) -> str:
+    return configured_pricing(root)[0]
 
 
 class Fee(NamedTuple):

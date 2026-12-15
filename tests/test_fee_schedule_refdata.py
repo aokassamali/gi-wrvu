@@ -1,6 +1,6 @@
 import sqlite3
 from contextlib import closing
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 import pytest
@@ -68,3 +68,60 @@ def test_both_formats_produce_the_same_table(real_fees):
         assert db.execute(
             "SELECT count(*) FROM (SELECT * FROM fixed.fee_schedule EXCEPT SELECT * FROM main.fee_schedule)"
         ).fetchone() == (0,)
+
+
+def cli_fields(root, capsys, *args):
+    assert main([*args, "--release", RELEASE], root=root) == 0
+    return dict(
+        line.split(": ", 1)
+        for line in capsys.readouterr().out.splitlines()
+        if ": " in line
+    )
+
+
+def family_inputs(root, capsys, first_code, second_code):
+    first = cli_fields(root, capsys, "lookup", first_code)
+    second = cli_fields(root, capsys, "lookup", second_code)
+    assert (
+        first["Multiple procedure indicator"]
+        == second["Multiple procedure indicator"]
+        == "3"
+    )
+    base = first["Endoscopic base code"]
+    assert base == second["Endoscopic base code"] != "-"
+    base_row = cli_fields(root, capsys, "lookup", base)
+    high, low = Decimal(first["Work RVU"]), Decimal(second["Work RVU"])
+    assert high >= low
+    return high, low, Decimal(base_row["Work RVU"])
+
+
+def assert_totals(root, capsys, lines, full, adjusted):
+    for mode, expected in (("full", full), ("modifier_adjusted", adjusted)):
+        output = cli_fields(root, capsys, "value", *lines, "--mode", mode)
+        assert Decimal(output["Full total"]) == full.quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        assert Decimal(output["Credited total"]) == expected.quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+
+
+def test_value_with_nonpricing_modifier_matches_lookup(real_fees, capsys):
+    root = real_fees[0].parents[2]
+    high, low, base = family_inputs(root, capsys, "45385", "45380")
+    full = high + low
+    adjusted = high + max(Decimal(0), low - base)
+    assert_totals(root, capsys, ["45385", "45380:XS"], full, adjusted)
+
+
+def test_value_with_two_units_and_pricing_modifier_matches_lookup(real_fees, capsys):
+    root = real_fees[0].parents[2]
+    high, low, base = family_inputs(root, capsys, "43274", "43264")
+    component = cli_fields(root, capsys, "lookup", "74328", "--modifier", "26")
+    assert component["Multiple procedure indicator"] not in ("2", "3")
+    exempt = Decimal(component["Work RVU"])
+    full = high * 2 + low + exempt
+    adjusted = (
+        high + max(Decimal(0), high - base) + max(Decimal(0), low - base) + exempt
+    )
+    assert_totals(root, capsys, ["43274x2", "43264", "74328:26"], full, adjusted)
