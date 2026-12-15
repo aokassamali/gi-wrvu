@@ -1,0 +1,52 @@
+import tomllib
+from dataclasses import dataclass
+from decimal import Decimal
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+@dataclass(frozen=True)
+class Settings:
+    fee_schedule_release: str
+    credit_mode: str
+    date_precision: str
+    rate_per_wrvu: Decimal
+    incentive_share: Decimal
+    base_salary: Decimal
+    avg_weekly_wrvu_prior_year: Decimal
+
+
+def load_settings(root: Path = PROJECT_ROOT) -> Settings:
+    """Use the example only when the local settings file is absent."""
+    path = root / "private/data/settings.toml"
+    if not path.exists():
+        path = root / "sample/settings.example.toml"
+    with path.open("rb") as source:
+        values = tomllib.load(source, parse_float=Decimal)
+
+    release = values.get("fee_schedule_release")
+    if not isinstance(release, str) or not release.strip():
+        raise ValueError("fee_schedule_release must be a nonempty string")
+    if values.get("credit_mode") not in ("full", "modifier_adjusted"):
+        raise ValueError("credit_mode must be full or modifier_adjusted")
+    if values.get("date_precision") not in ("day", "month", "year"):
+        raise ValueError("date_precision must be day, month or year")
+
+    for key in (
+        "rate_per_wrvu",
+        "incentive_share",
+        "base_salary",
+        "avg_weekly_wrvu_prior_year",
+    ):
+        value = values.get(key)
+        # TOML whole numbers bypass parse_float. Exclude booleans, a subclass of int.
+        if type(value) is int:
+            value = Decimal(value)
+        if not isinstance(value, Decimal) or not value.is_finite():
+            raise ValueError(f"{key} must be a finite number")
+        values[key] = value
+    if not 0 <= values["incentive_share"] <= Decimal("0.05"):
+        raise ValueError("incentive_share must be between 0 and 0.05")
+
+    return Settings(**values)

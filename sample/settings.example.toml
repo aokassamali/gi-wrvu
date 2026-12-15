@@ -1,0 +1,22 @@
+# All numbers here are placeholders. Use a local copy for actual settings.
+
+# Fee schedule release to use. SAMPLE matches the synthetic fee table.
+fee_schedule_release = "SAMPLE"
+
+# How to credit work RVUs. Choose "full" or "modifier_adjusted".
+credit_mode = "full"
+
+# How precisely to record service dates. Choose "day", "month" or "year".
+date_precision = "month"
+
+# Dollars paid per work RVU.
+rate_per_wrvu = 10.00
+
+# Incentive as a fraction from 0 to 0.05. For example, 0.02 means 2%.
+incentive_share = 0.02
+
+# Annual base salary in dollars.
+base_salary = 10000.00
+
+# Average work RVUs per week in the previous year.
+avg_weekly_wrvu_prior_year = 25.00
