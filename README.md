@@ -45,9 +45,11 @@ uv run giwrvu check 45385 45380
 uv run giwrvu check 45385 45380:XS --date 2027-01-01
 ```
 
-The fetcher selects the quarter for your configured release. If CMS requires
-licence review, follow the [M2 download steps](docs/notes/M2.md) and rerun it.
-All four practitioner pair ZIPs are needed for a pair check.
+The fetcher selects the quarter for your configured release. For 2027Q1 it can
+use all four practitioner PTP text files and the practitioner MUE CSV directly
+in `private/refdata/`. Keep the original CMS filenames. The ZIPs also work,
+and you can mix ZIPs and extracted files. If CMS requires licence review,
+follow the [M2 download steps](docs/notes/M2.md) and rerun the command.
 
 Use `CODE[:MOD][xUNITS]` for each line. For example, `Z0002:XSx2` is a
 synthetic line with two units. The date defaults to the first day of the
