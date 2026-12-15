@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from giwrvu.cli import main
 from giwrvu.refdata.fee_schedule import find_source, load_fee_schedule, lookup
 
 pytestmark = pytest.mark.refdata
@@ -19,7 +20,7 @@ def real_fees(tmp_path_factory):
         source = find_source(directory if directory.is_dir() else refdata, RELEASE)
     except FileNotFoundError:
         pytest.skip("Unpack RVU27A to run the 2027 integration tests.")
-    database = tmp_path_factory.mktemp("fees") / "fees.sqlite3"
+    database = tmp_path_factory.mktemp("fees") / "private/data/giwrvu.sqlite3"
     load_fee_schedule(source, database, RELEASE)
     return database, source
 
@@ -38,6 +39,14 @@ def test_modifier_and_endoscopic_base(real_fees):
     fee = lookup(database, RELEASE, "45385")
     assert fee.mult_proc == "3"
     assert fee.endo_base
+
+
+def test_contractor_priced_lookup(real_fees, capsys):
+    database, _ = real_fees
+    assert main(["lookup", "43499"], root=database.parents[2]) == 0
+    output = capsys.readouterr().out
+    assert "no value in fee schedule" in output
+    assert "0.00" not in output
 
 
 def test_both_formats_produce_the_same_table(real_fees):

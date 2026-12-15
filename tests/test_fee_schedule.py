@@ -3,10 +3,12 @@ import sqlite3
 from contextlib import closing
 from decimal import Decimal
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 
 from giwrvu.refdata.fee_schedule import find_source, load_fee_schedule, lookup
+from scripts import fetch_refdata
 
 SAMPLE = Path(__file__).resolve().parents[1] / "sample/fee_schedule.csv"
 
@@ -68,6 +70,29 @@ def fixed_row():
     return bytes(row)
 
 
+def test_fetch_script_loads_saved_archive_offline(tmp_path, monkeypatch, capsys):
+    db = tmp_path / "db.sqlite3"
+    monkeypatch.setattr(fetch_refdata, "REFDATA", tmp_path)
+    monkeypatch.setattr(fetch_refdata, "DATABASE", db)
+    with ZipFile(tmp_path / "RVU99A.zip", "w") as archive:
+        archive.writestr("PPRRVU99.txt", fixed_row())
+    assert fetch_refdata.main(["--release", "RVU99A"]) == 0
+    assert lookup(db, "RVU99A", "Z0002", "26").work_rvu == Decimal("2.00")
+    assert "Loaded" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("status", ["C", "E", "J", "M", "P", "X"])
+def test_unpriced_status_overrides_zero_placeholders(tmp_path, status):
+    source = tmp_path / "PPRRVU99.txt"
+    row = bytearray(fixed_row())
+    row[57] = ord(status)
+    for start in (61, 68, 77, 85):
+        row[start : start + 4] = b"0.00"
+    source.write_bytes(row)
+    load_fee_schedule(source, tmp_path / "db", "RVU99A")
+    assert not lookup(tmp_path / "db", "RVU99A", "Z0002", "26").has_value
+
+
 def test_prefers_csv_and_keeps_releases_and_modifiers_separate(tmp_path):
     db = tmp_path / "fees.sqlite3"
     text = tmp_path / "PPRRVU99.TXT"
@@ -85,7 +110,9 @@ def test_prefers_csv_and_keeps_releases_and_modifiers_separate(tmp_path):
     assert first.global_period == "010"
     assert first.pe_fac == Decimal("0.40")
     assert first.pe_nonfac == Decimal("0.60")
-    assert lookup(db, "RVU99B", "Z0002", "26").work_rvu == Decimal("0.00")
+    zero = lookup(db, "RVU99B", "Z0002", "26")
+    assert zero.has_value
+    assert zero.work_rvu == Decimal("0.00")
     assert lookup(db, "RVU99A", "Z0002") is None
 
 

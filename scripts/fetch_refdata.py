@@ -1,7 +1,9 @@
-"""Get a quarterly PFS release from CMS or use a manually saved archive."""
+"""Fetch or reuse a quarterly PFS archive and load it into local SQLite."""
 
 import argparse
+import csv
 import re
+import sqlite3
 import sys
 from html.parser import HTMLParser
 from http.client import HTTPException
@@ -12,8 +14,17 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
 from zipfile import BadZipFile, ZipFile, is_zipfile
 
+from giwrvu.refdata.fee_schedule import (
+    DATABASE_PATH,
+    DEFAULT_RELEASE,
+    find_source,
+    load_fee_schedule,
+)
+from giwrvu.settings import PROJECT_ROOT
+
 LISTING = "https://www.cms.gov/medicare/payment/fee-schedules/physician/pfs-relative-value-files"
-REFDATA = Path(__file__).resolve().parents[1] / "private/refdata"
+REFDATA = PROJECT_ROOT / "private/refdata"
+DATABASE = PROJECT_ROOT / DATABASE_PATH
 
 
 def cms_url(url):
@@ -106,10 +117,10 @@ def fetch_release(directory: Path, release: str) -> Path:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--release", type=str.upper, default="RVU27A")
+    parser.add_argument("--release", type=str.upper, default=DEFAULT_RELEASE)
     release = parser.parse_args(argv).release
     try:
-        fetch_release(REFDATA, release)
+        folder = fetch_release(REFDATA, release)
     except (OSError, HTTPException, BadZipFile, ValueError) as exc:
         print(
             f"Cannot fetch {release}. {exc}\n"
@@ -120,7 +131,13 @@ def main(argv=None):
             file=sys.stderr,
         )
         return 1
-    print(f"Unpacked {release} in private/refdata/{release}/")
+    try:
+        source = find_source(folder, release)
+        load_fee_schedule(source, DATABASE, release)
+    except (OSError, ValueError, csv.Error, sqlite3.Error) as exc:
+        print(f"Cannot load {release}. {exc}", file=sys.stderr)
+        return 1
+    print(f"Loaded {release} into the local fee schedule.")
     return 0
 
 

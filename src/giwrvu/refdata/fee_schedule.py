@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 DEFAULT_RELEASE = "RVU27A"
+DATABASE_PATH = Path("private/data/giwrvu.sqlite3")
 MIGRATION = Path(__file__).resolve().parents[1] / "migrations/001_fee_schedule.sql"
 COLUMNS = "release, code, modifier, status, work_rvu, pe_fac, pe_nonfac, mp, global, mult_proc, endo_base"
 MODIFIERS = ("", "26", "TC", "53")
@@ -26,6 +27,15 @@ class Fee(NamedTuple):
     global_period: str
     mult_proc: str
     endo_base: str
+
+    @property
+    def has_value(self) -> bool:
+        # CMS status definitions distinguish unpriced rows from real zero RVUs.
+        if self.status in {"C", "E", "J", "M", "P", "X"}:
+            return False
+        return any(
+            x is not None for x in (self.work_rvu, self.pe_fac, self.pe_nonfac, self.mp)
+        )
 
 
 def find_source(directory: Path, release: str) -> Path:
