@@ -2,8 +2,8 @@
 
 This local project is for reviewing GI procedure codes and tracking work relative
 value units (wRVUs) against pay. It stores no patient data and does not provide
-billing advice. You can look up Medicare fee schedule rows and check a case
-against the published practitioner pair edits and unit limits.
+billing advice. You can look up Medicare fee schedule rows, check practitioner
+pair edits and unit limits, and calculate wRVUs for an already-coded case.
 
 ## Install and test
 
@@ -56,6 +56,21 @@ synthetic line with two units. The date defaults to the first day of the
 configured quarter. An explicit date selects its own quarter, which must be
 loaded. M2 checks modifier presence on column two and flags excess units per
 line. Clinical justification and totals across repeated lines require review.
+
+## Calculate work RVUs
+
+After loading the fee schedule, enter the coded lines using the same syntax as `check`.
+
+```sh
+uv run giwrvu value 45385 45380:XS --mode full --release RVU27A
+uv run giwrvu value 43274x2 43264 74328:26 --mode modifier_adjusted --release RVU27A
+```
+
+Each line shows the release, full credit, credited value and any adjustments.
+The command uses `credit_mode` and `fee_schedule_release` from local settings
+unless you override them. Without local settings it defaults to `full` and
+`RVU27A`. Missing prices flag the line for manual review and leave the affected
+totals incomplete. See the [worked M3 example](docs/notes/M3.md) for the arithmetic.
 
 ## Settings
 
