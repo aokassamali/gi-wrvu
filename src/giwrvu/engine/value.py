@@ -1,0 +1,175 @@
+"""Calculate full and contract-selected work RVUs for an already-coded case."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
+
+from giwrvu.engine.check import Line
+from giwrvu.refdata.fee_schedule import DATABASE_PATH, MODIFIERS, Fee, lookup
+from giwrvu.settings import PROJECT_ROOT
+
+ZERO = Decimal(0)
+HALF = Decimal("0.5")
+CENT = Decimal("0.01")
+MODES = ("full", "modifier_adjusted")
+
+
+@dataclass(frozen=True)
+class Reason:
+    code: str
+    message: str
+
+
+@dataclass
+class LineValue:
+    line: Line
+    release: str
+    full: Decimal | None
+    credited: Decimal | None
+    reasons: list[Reason] = field(default_factory=list)
+
+    def manual(self, detail: str) -> None:
+        self.credited = None
+        self.reasons.append(
+            Reason("needs_manual_value", f"This line needs manual value. {detail}")
+        )
+
+
+@dataclass(frozen=True)
+class CaseValue:
+    release: str
+    mode: str
+    lines: list[LineValue]
+    full_total: Decimal | None
+    credited_total: Decimal | None
+
+
+@dataclass
+class _Unit:
+    result: LineValue
+    number: int
+    credit: Decimal
+
+    def explain(self, code: str, message: str) -> None:
+        self.result.reasons.append(Reason(code, f"Unit {self.number} {message}"))
+
+
+def _work(fee: Fee | None) -> Decimal | None:
+    return fee.work_rvu if fee is not None and fee.has_value else None
+
+
+def _family(group: list[_Unit], base: str, database: Path, release: str) -> None:
+    if len(group) == 1:
+        return
+    base_work = _work(lookup(database, release, base))
+    if base_work is None:
+        for unit in group:
+            if unit.result.credited is not None:
+                unit.result.manual(f"Base {base} has no work RVU for this release.")
+        return
+    highest = max(group, key=lambda item: item.credit)
+    for unit in group:
+        if unit is highest:
+            continue
+        unit.credit = max(ZERO, unit.credit - base_work)
+        unit.explain(
+            "family_above_base",
+            f"receives only the amount above base {base} ({base_work} wRVUs), floored at zero.",
+        )
+
+
+def _rank(groups: list[list[_Unit]]) -> None:
+    # Stable ordering lets the first input group win a tie.
+    groups.sort(key=lambda group: sum((u.credit for u in group), ZERO), reverse=True)
+    for rank, group in enumerate(groups):
+        for unit in group:
+            if rank:
+                unit.credit *= HALF
+                unit.explain(
+                    "standard_half", "receives 50 percent under the standard rule."
+                )
+            unit.result.credited += unit.credit
+
+
+def _total(values) -> Decimal | None:
+    total = ZERO
+    for amount in values:
+        if amount is None:
+            return None
+        total += amount
+    return total.quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def value(
+    lines: Sequence[Line],
+    release: str,
+    mode: str,
+    *,
+    database: Path = PROJECT_ROOT / DATABASE_PATH,
+) -> CaseValue:
+    """Apply family adjustments before ranking groups, then recombine each line."""
+    if mode not in MODES:
+        raise ValueError("Credit mode must be full or modifier_adjusted.")
+
+    results = []
+    groups: list[list[_Unit]] = []
+    families: dict[str, list[_Unit]] = {}
+    for line in lines:
+        result = LineValue(line, release, None, None)
+        results.append(result)
+        pricing = set(line.modifiers).intersection(MODIFIERS[1:])
+        if len(pricing) > 1:
+            result.manual("Multiple pricing modifiers were supplied.")
+            continue
+        modifier = next(iter(pricing), "")
+        fee = lookup(database, release, line.code, modifier)
+        work = _work(fee)
+        if work is None:
+            detail = (
+                "No matching fee schedule row."
+                if fee is None
+                else "The row has no work RVU."
+            )
+            result.manual(detail)
+            continue
+
+        result.full = work * line.units
+        result.credited = result.full
+        if modifier:
+            result.reasons.append(
+                Reason("pricing_modifier", f"Used the fee row for modifier {modifier}.")
+            )
+        if mode == "full":
+            continue
+        if fee.mult_proc not in ("2", "3"):
+            result.reasons.append(
+                Reason("exempt", "This line is exempt from group ranking.")
+            )
+            continue
+        if fee.mult_proc == "3" and not fee.endo_base:
+            result.manual("The family indicator has no base code.")
+            continue
+
+        result.credited = ZERO
+        for number in range(1, line.units + 1):
+            unit = _Unit(result, number, work)
+            if fee.mult_proc == "2":
+                groups.append([unit])
+            else:
+                if fee.endo_base not in families:
+                    families[fee.endo_base] = []
+                    groups.append(families[fee.endo_base])
+                families[fee.endo_base].append(unit)
+
+    for base, family in families.items():
+        _family(family, base, database, release)
+    _rank([group for group in groups if group[0].result.credited is not None])
+
+    # Calculate totals before rounding the displayed lines, including half-cent credits.
+    full_total = _total(result.full for result in results)
+    credited_total = _total(result.credited for result in results)
+    for result in results:
+        if result.credited is not None:
+            result.credited = result.credited.quantize(CENT, rounding=ROUND_HALF_UP)
+    return CaseValue(release, mode, results, full_total, credited_total)
