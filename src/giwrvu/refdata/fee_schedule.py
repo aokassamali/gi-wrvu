@@ -8,11 +8,19 @@ from decimal import Decimal
 from pathlib import Path
 from typing import NamedTuple
 
+from giwrvu.settings import load_settings
+
 DEFAULT_RELEASE = "RVU27A"
 DATABASE_PATH = Path("private/data/giwrvu.sqlite3")
 MIGRATION = Path(__file__).resolve().parents[1] / "migrations/001_fee_schedule.sql"
 COLUMNS = "release, code, modifier, status, work_rvu, pe_fac, pe_nonfac, mp, global, mult_proc, endo_base"
 MODIFIERS = ("", "26", "TC", "53")
+
+
+def configured_release(root: Path) -> str:
+    if (root / "private/data/settings.toml").is_file():
+        return load_settings(root).fee_schedule_release
+    return DEFAULT_RELEASE
 
 
 class Fee(NamedTuple):

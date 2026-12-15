@@ -3,6 +3,7 @@ from zipfile import ZipFile
 
 import pytest
 
+from giwrvu.refdata.ncci import quarter_for_release
 from scripts import fetch_refdata as fetch
 
 
@@ -76,3 +77,71 @@ def test_does_not_extract_outside_release(tmp_path):
     with pytest.raises(ValueError):
         fetch.fetch_release(tmp_path, "RVU99A")
     assert not (tmp_path / "PPRRVU99.csv").exists()
+
+
+@pytest.mark.parametrize("letter", "ABCD")
+def test_ncci_quarter_follows_release(letter):
+    assert quarter_for_release("RVU99" + letter) == f"2099Q{'ABCD'.index(letter) + 1}"
+
+
+def ptp_page(prefix="/files/zip/"):
+    return b"".join(
+        (
+            f'<a href="{prefix}medicare-ncci-q2-2099-practitioner-ptp-edits-ccipra-v999r0-f{n}.zip">'
+            f"Practitioner PTP Edits v999r0 ({n} Records)</a>"
+        ).encode()
+        for n in range(1, 5)
+    )
+
+
+MUE_PAGE = b"""
+    <a href="/q2-2099-changes.zip">Practitioner Services MUE Quarterly Additions</a>
+    <a href="/q2-2099-hospital.zip">Hospital Services MUE Table</a>
+    <a href="/q1-2099-other.zip">Practitioner Services MUE Table</a>
+    <a href="/q2-2099-table.zip">Practitioner Services MUE Table_R1 (ZIP)</a>
+"""
+
+
+def test_ncci_fetch_stops_at_license_and_resumes_offline(monkeypatch, tmp_path, capsys):
+    requests = fake_cms(
+        monkeypatch,
+        ptp_page("/license/ama?file=%2Ffiles%2Fzip%2F"),
+        MUE_PAGE,
+        archive("mue.txt"),
+    )
+    monkeypatch.setattr(fetch, "REFDATA", tmp_path)
+    assert fetch.main(["--ncci", "--release", "RVU99B"]) == 1
+    message = capsys.readouterr().err
+    assert "2099Q2" in message and fetch.PTP_PAGE in message
+    assert "private/refdata/" in message and "ptp-4.zip" in message
+    assert requests == [
+        fetch.PTP_PAGE,
+        fetch.MUE_PAGE,
+        "https://www.cms.gov/q2-2099-table.zip",
+    ]
+    for n in range(1, 5):
+        path = (
+            tmp_path
+            / f"medicare-ncci-q2-2099-practitioner-ptp-edits-ccipra-v999r0-f{n}.zip"
+        )
+        path.write_bytes(archive("ptp.txt"))
+    pairs, limits = fetch.fetch_ncci(tmp_path, "2099Q2")
+    assert len(pairs) == 4 and all(p.is_file() for p in pairs)
+    assert limits.is_file()
+    assert len(requests) == 3
+
+
+def test_ncci_fetch_only_full_practitioner_tables(monkeypatch, tmp_path):
+    other = b'<a href="/q2-2099-hospital.zip">Hospital PTP Edits</a>'
+    requests = fake_cms(
+        monkeypatch,
+        other + ptp_page(),
+        *[archive("ptp.txt")] * 4,
+        MUE_PAGE,
+        archive("mue.txt"),
+    )
+    pairs, limits = fetch.fetch_ncci(tmp_path, "2099Q2")
+    assert len(pairs) == 4 and all(p.is_file() for p in pairs)
+    assert limits.is_file()
+    assert not any("hospital" in url for url in requests)
+    assert len(requests) == 7
