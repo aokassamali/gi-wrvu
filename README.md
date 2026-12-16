@@ -20,6 +20,21 @@ The tests work on a clean clone. Tests marked `refdata` skip automatically
 when `private/refdata/` has no Medicare data files. GitHub Actions runs the
 checks on every push.
 
+## Review demo
+
+Run these commands from the repository root, then open
+[Review](http://127.0.0.1:8000/review). The demo uses a separate local database.
+
+```sh
+uv run giwrvu demo-seed --db private/demo-m5a.sqlite3
+uv run giwrvu serve --db private/demo-m5a.sqlite3
+```
+
+The ten synthetic cases use locally available Medicare files. With only the
+sample tables, the real code numbers have no matching work values. Review is
+read-only. See [the M5a note](docs/notes/M5a.md) for the intake checks and
+test commands.
+
 ## Load and look up a fee schedule
 
 ```sh
