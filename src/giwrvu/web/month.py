@@ -32,6 +32,7 @@ def register_month(app, database, settings, catalog, render):
                 latest = db.execute(
                     """SELECT max(m) FROM (
                        SELECT max(substr(service_date,1,7)) AS m FROM cases WHERE length(service_date)>=7
+                       UNION ALL SELECT max(substr(service_date,1,7)) FROM visits WHERE length(service_date)>=7
                        UNION ALL SELECT max(substr(week_start,1,7)) FROM call_weeks
                        )"""
                 ).fetchone()[0]
@@ -52,6 +53,7 @@ def register_month(app, database, settings, catalog, render):
             printing=printing,
             loaded=loaded,
             mode=contract.credit_mode,
+            credit_uplift=contract.credit_uplift,
             number=number,
             before=shift(report.period.month, -1).isoformat()[:7],
             after=shift(report.period.month, 1).isoformat()[:7],

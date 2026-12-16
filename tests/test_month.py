@@ -11,10 +11,12 @@ import pytest
 from giwrvu.catalog import load_catalog
 from giwrvu.contract import Contract, read_contract, save_contract
 from giwrvu.engine.pay import Period, pay
+from giwrvu.engine.visits import VisitInput, evaluate, load_visits
 from giwrvu.intake import connect, initialize, intake
 from giwrvu.refdata.fee_schedule import load_fee_schedule
 from giwrvu.reports.month import month_report
 from giwrvu.settings import load_settings
+from giwrvu.visits import save_visit
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = ROOT / "sample"
@@ -342,3 +344,61 @@ def test_pending_work_never_in_by_type_averages_and_missing_months_count(log):
     assert group.previous.credit == D(2) / 3 and group.previous.cases == D(1) / 3
     assert group.current.share is None and group.change.share is None
     assert group.per_hour == D(6)
+
+
+def test_visits_count_once_by_setting_and_uplift_policy(log):
+    db, add, _, settings = log
+    add("2099-01-02", "Colonoscopy | token")
+    add("2099-01-03", "Colonoscopy | snare", status="draft")
+    book = load_visits(SAMPLE / "catalog/visits.csv")
+    contract = read_contract(db, settings)
+    office = VisitInput(
+        "2099-01-07", "office", "new", "time", "other", minutes=10, ongoing=True
+    )
+    hospital = VisitInput(
+        "2099-01-08",
+        "hospital",
+        "subsequent",
+        "complexity",
+        "other",
+        mdm="small or medium",
+    )
+    for entry in (office, hospital, replace(office, service_date="2099-02-10")):
+        save_visit(
+            db, entry, evaluate(db, book, contract, entry), 1, "day", note="hidden"
+        )
+    report = month_report(db, "2099-01", contract, log[2])
+    assert report.month.visits == D("2.82") and report.month.uplift == D("0.32")
+    assert report.month.visit_count == 2 and report.month.case_count == 1
+    assert report.month.cases == D("2.00") and report.month.total == D("4.82")
+    assert (
+        report.ytd.total
+        == report.month.modifier_adjusted
+        == report.month.full
+        == D("4.82")
+    )
+    by_type = {g.family: g for g in report.by_type}
+    assert by_type["office"].current.credit == D("2.32")
+    assert by_type["hospital"].current.credit == D("0.50")
+    assert by_type["hospital"].current.cases == 1
+    assert "hidden" not in repr(report)
+    later = month_report(db, "2099-02", replace(contract, credit_uplift=False), log[2])
+    assert later.month.total == D("2") and later.ytd.total == D("6.50")
+    assert later.ytd.visits == D("4.5") and later.ytd.uplift == D("0.64")
+
+
+def test_visits_supply_complete_prior_year_for_call_credit(log):
+    db, _, catalog, settings = log
+    contract = read_contract(db, settings)
+    book = load_visits(SAMPLE / "catalog/visits.csv")
+    for m in range(1, 13):
+        entry = VisitInput(
+            f"2098-{m:02}-02", "office", "new", "time", "other", minutes=5, ongoing=True
+        )
+        save_visit(db, entry, evaluate(db, book, contract, entry), 1, "month")
+    db.execute("INSERT INTO call_weeks VALUES ('2099-01-01')")
+    result = month_report(db, "2099-01", contract, catalog)
+    assert result.prior_complete and result.month.calls == D("0.20")
+    assert month_report(
+        db, "2099-01", replace(contract, credit_uplift=False), catalog
+    ).month.calls == D("0.17")

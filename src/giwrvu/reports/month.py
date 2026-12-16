@@ -12,6 +12,7 @@ from giwrvu.engine.pay import Pay, Period, pay, rounded, shift
 from giwrvu.engine.value import ZERO
 from giwrvu.pricing import line_credits
 from giwrvu.refdata.fee_schedule import lookup
+from giwrvu.visits import current_price
 
 
 @dataclass
@@ -19,6 +20,18 @@ class Work:
     full: Decimal = ZERO
     modifier_adjusted: Decimal = ZERO
     count: int = 0
+    visits: Decimal = ZERO
+    visit_count: int = 0
+    uplift: Decimal = ZERO
+
+    def add_visit(self, price):
+        self.visit_count += 1
+        self.visits += price.credited or ZERO
+        self.uplift += price.uplift or ZERO
+
+    @property
+    def has_work(self):
+        return bool(self.count or self.visit_count)
 
     def add(self, full, adjusted):
         self.count += 1
@@ -34,6 +47,8 @@ class Totals:
     case_count: int
     cases: Decimal
     visits: Decimal
+    visit_count: int
+    uplift: Decimal
     calls: Decimal | None
     total: Decimal | None
     full: Decimal | None
@@ -106,14 +121,16 @@ class Month:
     top: list[Code] = field(default_factory=list)
     trend: list[tuple[date, Decimal | None]] = field(default_factory=list)
     year_only: int = 0
+    year_only_visits: int = 0
+    unvalued_visits: list[tuple[str, str]] = field(default_factory=list)
 
 
 def _weekly(contract, previous):
     if contract.hospital_weekly is not None:
         return "Hospital", contract.hospital_weekly
-    if all(work.count for work in previous):
+    if all(work.has_work for work in previous):
         return "Prior log · estimate", sum(
-            (w.credit(contract.credit_mode) for w in previous), ZERO
+            (w.credit(contract.credit_mode) + w.visits for w in previous), ZERO
         ) / 52
     return "Benchmark · estimate", contract.benchmark_weekly
 
@@ -122,20 +139,21 @@ def _call(contract, months, start):
     previous = [months[shift(start, i)] for i in range(-12, 0)]
     source, average = _weekly(contract, previous)
     per_week = rounded(average * Decimal("0.75")) if average is not None else None
-    return source, per_week, all(w.count for w in previous)
+    return source, per_week, all(w.has_work for w in previous)
 
 
 def _totals(work, count, per_week, mode):
-    visits = ZERO
     calls = ZERO if not count else None if per_week is None else per_week * count
 
     def total(credit):
-        return None if calls is None else credit + visits + calls
+        return None if calls is None else credit + work.visits + calls
 
     return Totals(
         work.count,
         work.credit(mode),
-        visits,
+        work.visits,
+        work.visit_count,
+        work.uplift,
         calls,
         total(work.credit(mode)),
         total(work.full),
@@ -181,15 +199,19 @@ def _breakdown(report, groups, timed, mode):
         )
 
 
+def _record_code(codes, code, units, amount):
+    frequent = codes.setdefault(code, Code(code))
+    frequent.count += 1
+    frequent.units += units
+    if amount is not None:
+        frequent.credit = (frequent.credit or ZERO) + amount
+
+
 def _record_lines(report, codes, db, lines, catalog, selected, available):
     for row, amount in zip(lines, selected, strict=True):
         code = row["code"]
         if row["status"] == "confirmed":
-            frequent = codes.setdefault(code, Code(code))
-            frequent.count += 1
-            frequent.units += row["units"]
-            if amount is not None:
-                frequent.credit = (frequent.credit or ZERO) + amount
+            _record_code(codes, code, row["units"], amount)
         comparator = row["comparator_code"]
         listed = (
             comparator or unlisted(catalog, row) or "needs:unlisted" in row["reasons"]
@@ -276,6 +298,32 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
                 timed[family][0] += case.credit or ZERO
                 timed[family][1] += case.duration
 
+    codes = {}
+    unvalued_visits = []
+    for row in db.execute(
+        """SELECT service_date,setting,minutes,code,modifiers,release,
+                  wrvu_full,wrvu_plain,wrvu_uplift,price_source
+           FROM visits WHERE service_date>=? AND service_date<? AND length(service_date)>=7
+           ORDER BY service_date,visit_id""",
+        bounds,
+    ):
+        day = row["service_date"]
+        stamp = date.fromisoformat(day[:7] + "-01")
+        price = current_price(db, row, contract)
+        months[stamp].add_visit(price)
+        if stamp >= start and day <= period.through.isoformat():
+            ytd.add_visit(price)
+        family = row["setting"]
+        if stamp >= prior:
+            groups[family][stamp].add(price.credited, price.credited)
+        if stamp == first:
+            _record_code(codes, row["code"], 1, price.credited)
+            if price.credited is None:
+                unvalued_visits.append((day, row["code"]))
+            if row["minutes"]:
+                timed[family][0] += price.credited or ZERO
+                timed[family][1] += row["minutes"]
+
     weeks = [
         r[0]
         for r in db.execute(
@@ -306,7 +354,10 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
     report.year_only = db.execute(
         "SELECT count(*) FROM cases WHERE service_date=?", (month[:4],)
     ).fetchone()[0]
-    codes = {}
+    report.unvalued_visits = unvalued_visits
+    report.year_only_visits = db.execute(
+        "SELECT count(*) FROM visits WHERE service_date=?", (month[:4],)
+    ).fetchone()[0]
     for case, complex_case, active, selected in current:
         if case.status == "draft":
             report.drafts.append(case)

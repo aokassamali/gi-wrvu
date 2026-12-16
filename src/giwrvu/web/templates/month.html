@@ -37,6 +37,7 @@
   {% if not loaded %}<p class="resolve">Fee schedule unavailable. Credit may be incomplete.</p>{% endif %}
   {% if r.year_only %}<p class="resolve check">{{ r.year_only }} cases have only a year recorded. They cannot be assigned to a month.</p>{% endif %}
 
+  {% if r.year_only_visits %}<p class="resolve check">{{ r.year_only_visits }} visits have only a year recorded. They cannot be assigned to a month.</p>{% endif %}
   <section class="summary-grid">
     <div class="ledger">
       <h2>Work credit <span>wRVUs</span></h2>
@@ -44,7 +45,8 @@
         <thead><tr><th>Source</th><th>Month</th><th>Year to date</th></tr></thead>
         <tbody>
           <tr><th>Confirmed cases <small>{{ r.month.case_count }} this month · {{ r.ytd.case_count }} YTD</small></th><td>{{ number(r.month.cases) }}</td><td>{{ number(r.ytd.cases) }}</td></tr>
-          <tr><th>Visits</th><td>{{ number(r.month.visits) }}</td><td>{{ number(r.ytd.visits) }}</td></tr>
+          <tr><th>Visits <small>{{ r.month.visit_count }} this month · {{ r.ytd.visit_count }} YTD</small></th><td>{{ number(r.month.visits) }}</td><td>{{ number(r.ytd.visits) }}</td></tr>
+          <tr class="uplift"><th>Visit uplift <small>{{ "Included above" if credit_uplift else "Excluded from credit" }}</small></th><td>{{ number(r.month.uplift) }}</td><td>{{ number(r.ytd.uplift) }}</td></tr>
           <tr><th>Call weeks <small>{{ r.call_source }}</small></th><td>{{ number(r.month.calls) }}</td><td>{{ number(r.ytd.calls) }}</td></tr>
           <tr class="sum"><th>Total</th><td>{{ number(r.month.total) }}</td><td>{{ number(r.ytd.total) }}</td></tr>
         </tbody>
@@ -140,7 +142,7 @@
         <tbody>
           {% for label, item in [('This month',group.current),('Prior 3 avg',group.previous),('Difference',group.change)] %}
           <tr>
-            {% if loop.first %}<th scope="rowgroup" rowspan="3">{{ procedures.get(group.family,'Other') }}</th>{% endif %}
+            {% if loop.first %}<th scope="rowgroup" rowspan="3">{{ {'office':'Office visits','hospital':'Hospital visits'}.get(group.family,procedures.get(group.family,'Other')) }}</th>{% endif %}
             <th>{{ label }}</th>
             <td>{{ item.cases if loop.first else number(item.cases,loop.last) }}</td>
             <td>{{ number(item.credit,loop.last) }}</td><td>{{ number(item.per_case,loop.last) }}</td>
@@ -152,7 +154,7 @@
         {% endfor %}
       </table>
     </div>
-    <p class="subtle">Share uses total monthly wRVUs. Changes in share are percentage points (pp). Hourly credit uses this month’s timed cases only.</p>
+    <p class="subtle">Share uses total monthly wRVUs. Changes in share are percentage points (pp). Hourly credit uses timed cases and visits only.</p>
     {% else %}<p class="subtle">No confirmed cases in these four months.</p>{% endif %}
   </section>
 
@@ -172,9 +174,12 @@
   {% if not printing %}
   <section class="ledger">
     <h2>Other lines with no value</h2>
+    {% for day, code in r.unvalued_visits %}
+      <div class="ledger-row"><a href="/visits?date={{ day }}">Visit · {{ day }}</a> <strong>{{ code }}</strong></div>
+    {% endfor %}
     {% for item in r.unvalued %}
       <div class="ledger-row">{{ ref(item) }} {{ item.status|replace('_',' ') }} <strong>{{ item.code }}</strong></div>
-    {% else %}<p class="subtle">None this month</p>{% endfor %}
+    {% else %}{% if not r.unvalued_visits %}<p class="subtle">None this month</p>{% endif %}{% endfor %}
     <div class="ledger-row">Cases still unconfirmed <strong>{{ pending_count }}</strong></div>
   </section>
   {% endif %}
@@ -193,7 +198,7 @@
   <footer>Prepared from my own procedure log. Codes are my working record, not a billing statement.</footer>
   {% else %}
   <section class="ledger">
-    <h2>Most frequent codes <span>Top 10 · Confirmed cases</span></h2>
+    <h2>Most frequent codes <span>Top 10 · Confirmed cases and saved visits</span></h2>
     {% if r.top %}
     <table class="numbers">
       <thead><tr><th>Code</th><th>Count</th><th>Units</th><th>Credited wRVUs</th></tr></thead>
