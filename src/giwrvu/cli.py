@@ -286,6 +286,7 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
                 print(f"With a coded action including implied ones: {counts.coded}")
                 print(f"No unmapped text: {counts.no_unmapped}")
                 print(f"Fully mapped: {counts.fully_mapped}")
+                print(f"With check:history_mention: {counts.history_mentions}")
             else:
                 catalog_check(table, root / DATABASE_PATH, configured_release(root))
         except CatalogError as exc:

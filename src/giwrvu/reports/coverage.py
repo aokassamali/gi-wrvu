@@ -41,13 +41,14 @@ class Counts:
     coded: int = 0
     no_unmapped: int = 0
     fully_mapped: int = 0
+    history_mentions: int = 0
 
     def row(self, label: str) -> str:
         denominator = self.cases or 1
         return (
             f"| {_cell(label)} | {self.cases} | {self.explicit / denominator:.1%} "
             f"| {self.coded / denominator:.1%} | {self.no_unmapped / denominator:.1%} "
-            f"| {self.fully_mapped / denominator:.1%} |"
+            f"| {self.fully_mapped / denominator:.1%} | {self.history_mentions / denominator:.1%} |"
         )
 
 
@@ -57,6 +58,10 @@ class Coverage:
     sheets: dict[str, Counts] = field(default_factory=lambda: defaultdict(Counts))
     unmapped: Counter[str] = field(default_factory=Counter)
     not_coded: Counter[str] = field(default_factory=Counter)
+    history: Counter[str] = field(default_factory=Counter)
+    history_actions: dict[str, set[str]] = field(
+        default_factory=lambda: defaultdict(set)
+    )
 
     def markdown(self) -> str:
         lines = [
@@ -64,8 +69,8 @@ class Coverage:
             "",
             "A fully mapped case has neither unmapped words nor uncoded context phrases.",
             "",
-            "| Sheet | Cases | With an explicit coded action | With a coded action including implied ones | No unmapped text | Fully mapped |",
-            "| --- | ---: | ---: | ---: | ---: | ---: |",
+            "| Sheet | Cases | With an explicit coded action | With a coded action including implied ones | No unmapped text | Fully mapped | With check:history_mention |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
             *(counts.row(sheet) for sheet, counts in self.sheets.items()),
             self.total.row("Total"),
             "",
@@ -87,6 +92,17 @@ class Coverage:
                     "",
                 ]
             )
+        lines.extend(
+            [
+                "## Most common history spans naming an action",
+                "",
+                "| History span | Count | Action IDs |",
+                "| --- | ---: | --- |",
+            ]
+        )
+        for text, count in self.history.most_common(50):
+            ids = ", ".join(sorted(self.history_actions[text]))
+            lines.append(f"| {_cell(text)} | {count} | {_cell(ids)} |")
         return "\n".join(lines) + "\n"
 
 
@@ -107,12 +123,19 @@ def measure(
             action for action in result.actions if action.action_id in matcher.coded_ids
         ]
         explicit = any(action.origin != "implied" for action in coded)
+        mentioned = "check:history_mention" in result.flags
         for counts in (report.total, report.sheets[row["sheet"]]):
             counts.cases += 1
             counts.explicit += explicit
             counts.coded += bool(coded)
             counts.no_unmapped += not result.unmapped
             counts.fully_mapped += not (result.unmapped or result.not_coded)
+            counts.history_mentions += mentioned
+        for past in result.history:
+            if past.action_ids:
+                text = " ".join(past.text.casefold().split())
+                report.history[text] += 1
+                report.history_actions[text].update(past.action_ids)
         for phrases, gaps in (
             (report.unmapped, result.unmapped),
             (report.not_coded, result.not_coded),

@@ -25,19 +25,56 @@ def test_per_sheet_counts_shares_and_phrase_frequency():
     assert report.total.coded == 4
     assert report.total.no_unmapped == 3
     assert report.total.fully_mapped == 1
+    assert report.total.history_mentions == 1
     assert report.unmapped == {"hazy": 1}
     assert report.not_coded == {"odd phrase": 2}
     markdown = report.markdown()
     assert (
-        "| Sheet | Cases | With an explicit coded action | With a coded action including implied ones | No unmapped text | Fully mapped |"
+        "| Sheet | Cases | With an explicit coded action | With a coded action including implied ones | No unmapped text | Fully mapped | With check:history_mention |"
         in markdown
     )
-    assert "| Colonoscopy | 2 | 100.0% | 100.0% | 100.0% | 50.0% |" in markdown
-    assert "| Group B | 2 | 50.0% | 100.0% | 50.0% | 0.0% |" in markdown
-    assert "| Total | 4 | 75.0% | 100.0% | 75.0% | 25.0% |" in markdown
+    assert "| Colonoscopy | 2 | 100.0% | 100.0% | 100.0% | 50.0% | 50.0% |" in markdown
+    assert "| Group B | 2 | 50.0% | 100.0% | 50.0% | 0.0% | 0.0% |" in markdown
+    assert "| Total | 4 | 75.0% | 100.0% | 75.0% | 25.0% | 25.0% |" in markdown
     unmapped, not_coded = markdown.split("## Most common not_coded phrases")
+    not_coded, history = not_coded.split("## Most common history spans")
     assert "## Most common unmapped phrases" in unmapped
     assert "| hazy | 1 |" in unmapped and "| odd phrase | 2 |" in not_coded
+    assert "| sp emr | 1 | colon_emr |" in history
+    assert "sp whipple" not in markdown
+
+
+def test_history_counts_cases_once_and_groups_span_ids_across_sheets():
+    cases = (
+        "sheet,year,text\n"
+        "Colonoscopy,2099,sp token | SP  TOKEN\n"
+        "EGD,2099,sp token\n"
+        "ERCP,2099,prior dilation and stent placement | hx of rygb\n"
+    )
+    report = measure(StringIO(cases), load_catalog(SAMPLE / "catalog"))
+    assert report.total.cases == report.total.history_mentions == 3
+    assert report.total.explicit == 0
+    assert report.total.coded == report.total.fully_mapped == 3
+    assert report.sheets["Colonoscopy"].history_mentions == 1
+    assert not report.unmapped and not report.not_coded
+    markdown = report.markdown()
+    assert "| sp token | 3 | piece, scope |" in markdown
+    assert (
+        "| prior dilation and stent placement | 1 | ercp_dilation, ercp_stent_place |"
+        in markdown
+    )
+    assert "hx of rygb" not in markdown
+
+
+def test_top_50_history_spans_by_frequency():
+    cases = "sheet,year,text\n"
+    cases += "".join(f"Colonoscopy,2099,prior emr item{n}\n" for n in range(55))
+    cases += "Colonoscopy,2099,PRIOR EMR ITEM54\n"
+    result = measure(StringIO(cases), load_catalog(SAMPLE / "catalog"))
+    markdown = result.markdown()
+    assert markdown.count("| prior emr") == 50
+    assert "| prior emr item54 | 2 | colon_emr |" in markdown
+    assert "| prior emr item53 |" not in markdown
 
 
 def test_top_100_of_each_kind_and_special_actions_are_not_explicit():
@@ -116,7 +153,7 @@ def test_coverage_cli_writes_report_prints_only_totals(project, capsys):
     assert captured.out == (
         "Cases: 4\nWith an explicit coded action: 3\n"
         "With a coded action including implied ones: 4\n"
-        "No unmapped text: 3\nFully mapped: 1\n"
+        "No unmapped text: 3\nFully mapped: 1\nWith check:history_mention: 1\n"
     )
     assert not captured.err
     assert output.is_file() and output.stat().st_size > 0
