@@ -1,0 +1,22 @@
+{
+  "note": "Synthetic values. Not her contract.",
+  "settings": {
+    "rate_per_wrvu": "50",
+    "base_salary": "120000",
+    "incentive": "0.05",
+    "benchmark_weekly": "40"
+  },
+  "month": {
+    "confirmed_case_credit": "180.50",
+    "visit_credit": "0",
+    "call_weeks": 1
+  },
+  "expected": {
+    "call_week_credit": "30.00",
+    "month_total": "210.50",
+    "performance_pay_for_month_total": "11051.25",
+    "break_even_year": "2285.71",
+    "break_even_month": "190.48",
+    "gap_to_month_break_even": "20.02"
+  }
+}
