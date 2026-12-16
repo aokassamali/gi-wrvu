@@ -203,3 +203,107 @@ def test_future_and_past_progress_and_archived_requirements(db):
     ledger.save_credential(db, item(archived="on"), key)
     assert ledger.requirements(db, TODAY) == []
     assert len(ledger.requirements(db, TODAY, key)) == 1
+
+
+def test_calendar_has_stable_events_and_two_reminders_without_private_data(db):
+    import re
+
+    from giwrvu.credentials.exports import calendar_file
+
+    name = "Blue, A; B\\C " + "é🔷" * 30
+    long_url = "https://example.test/renew?name=" + "a" * 85
+    key = ledger.save_credential(db, item(name=name, url=long_url))
+    ledger.save_credential(
+        db, item(name="Red", url="", window_days="0", expires_on="2099-01-16")
+    )
+    ledger.save_credential(db, item(name="Hidden", archived="on"))
+    ledger.add_payment(db, key, paid(), ("file.pdf", "Label.pdf"))
+    first = calendar_file(db)
+    assert first.endswith(b"END:VCALENDAR\r\n") and b"\r\n " in first
+    assert b"\n" not in first.replace(b"\r\n", b"") and b"\r" not in first.replace(
+        b"\r\n", b""
+    )
+    for line in first.split(b"\r\n"):
+        assert len(line) <= 75
+        line.decode("utf-8")
+    text = first.replace(b"\r\n ", b"").decode()
+    assert all(
+        s not in text
+        for s in ("file.pdf", "Label.pdf", "Sample", "Shape club", "24.15", "Hidden")
+    )
+    assert text.count("BEGIN:VEVENT") == text.count("END:VEVENT") == 2
+    assert text.count("BEGIN:VALARM") == text.count("ACTION:DISPLAY") == 4
+    assert text.count("TRIGGER:-P7D") == 2 and "TRIGGER:-P10D" in text
+    assert "DTSTART;VALUE=DATE:20990125" in text and "DTEND;VALUE=DATE:20990126" in text
+    assert "URL:" + long_url in text
+    assert "SUMMARY:Blue\\, A\\; B\\\\C " + "é🔷" * 30 + " expires" in text
+    assert "SUMMARY:Red expires" in text and text.count("\r\nURL:") == 1
+    ledger.save_credential(db, item(name="Changed", expires_on="2098-12-10"), key)
+    other = calendar_file(db).replace(b"\r\n ", b"").decode()
+    assert "DTSTART;VALUE=DATE:20981210" in other
+    uids = re.findall(r"\r\nUID:([^\r]+)", text)
+    assert len(set(uids)) == 2 and set(uids) == set(
+        re.findall(r"\r\nUID:([^\r]+)", other)
+    )
+    assert int(re.search(r"SEQUENCE:(\d+)", other)[1]) > int(
+        re.search(r"SEQUENCE:(\d+)", text)[1]
+    )
+    assert (
+        re.search(r"DTSTAMP:(\d{8}T\d{6}Z)", other)[1]
+        > re.search(r"DTSTAMP:(\d{8}T\d{6}Z)", text)[1]
+    )
+
+
+def test_calendar_escapes_line_breaks_and_keeps_uids_across_connections(tmp_path):
+    from giwrvu.credentials.exports import calendar_file
+
+    path = tmp_path / "test.db"
+    initialize(path)
+    with connect(path) as db:
+        ledger.save_credential(db, item(name="First\r\nURL:second"))
+        first = calendar_file(db)
+        assert b"SUMMARY:First\\nURL:second expires" in first
+        assert b"\r\nURL:second" not in first
+    with connect(path) as db:
+        second = calendar_file(db)
+    assert (
+        first.split(b"UID:")[1].splitlines()[0]
+        == second.split(b"UID:")[1].splitlines()[0]
+    )
+
+
+def test_ledger_csv_uses_inclusive_paid_dates_and_an_allowlist(db):
+    import csv
+    from io import StringIO
+
+    from giwrvu.credentials.exports import payment_csv
+
+    key = ledger.save_credential(db, item(name="A, B", issuer="=shape"))
+    first = ledger.add_payment(db, key, paid(), ("upload.pdf", "Private label"))
+    ledger.reimburse(db, first, {"submitted_on": "2099-01-06"})
+    ledger.reimburse(
+        db, first, {"reimbursed_on": "2099-01-14", "reimbursed_amount": "15.30"}
+    )
+    ledger.add_payment(db, key, paid(paid_on="2099-01-15", amount="2.2"))
+    ledger.add_payment(db, key, paid(paid_on="2099-01-16", amount="33"))
+    data = payment_csv(db, "2099-01-05", "2099-01-15")
+    assert all(
+        s not in data
+        for s in ("upload.pdf", "Private label", "Sample", "path", "33.00")
+    )
+    headings, *rows = csv.reader(StringIO(data))
+    assert len(headings) == 9 and len(rows) == 2
+    assert rows[0] == [
+        "A, B",
+        "'=shape",
+        "2099-01-05",
+        "24.15",
+        "2099-01-26",
+        "2099-05-25",
+        "2099-01-06",
+        "2099-01-14",
+        "15.30",
+    ]
+    assert rows[1][3] == "2.20" and rows[1][-3:] == ["", "", ""]
+    with pytest.raises(ValueError):
+        payment_csv(db, "2099-01-15", "2099-01-14")
