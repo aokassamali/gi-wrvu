@@ -22,7 +22,8 @@ def test_code_without_medicare_or_local_settings(project, capsys):
     assert "piece" in out and "unknown words" in out
     assert "base" in out and "family_base" in out
     assert "Z0002 x1" in out and "Z0001 x1" not in out
-    assert "needs:incomplete_exam" in out and "needs:unmapped" in out
+    assert "needs:incomplete_exam" in out and "check:not_coded" in out
+    assert "Not coded" in out and "needs:unmapped" not in out
     assert "check:fees_unavailable" in out and "check:ncci_unavailable" in out
     assert not (project / "private").exists()
 
@@ -33,8 +34,9 @@ def test_json_explicit_context_and_spans(project, capsys):
     data = json.loads(capsys.readouterr().out)
     assert data["context"] == "colon"
     assert data["actions"][0]["span"] == [0, 5]
-    assert data["unmapped"] == [{"text": "Odd", "span": [21, 24]}]
-    assert data["level"] == "needs" and "needs:unmapped" in data["flags"]
+    assert not data["unmapped"]
+    assert data["not_coded"] == [{"text": "Odd", "span": [21, 24]}]
+    assert data["level"] == "check" and "check:not_coded" in data["flags"]
     assert data["absorbed"][0]["action_id"] == "piece"
     assert data["absorbed"][0]["reason"]["key"] == "same_lesion"
     (line,) = data["lines"]
@@ -76,3 +78,35 @@ def test_no_match_is_visible(project, capsys):
     assert not data["lines"] and not data["actions"]
     assert data["unmapped"][0]["text"] == "unmatched"
     assert data["level"] == "needs"
+    assert "needs:procedure_type" in data["flags"]
+
+
+def test_json_shows_marker_evidence_and_distinguishes_positive_sweep(project, capsys):
+    def read(text):
+        assert main(["code", text, "--context", "ercp", "--json"], root=project) == 0
+        return json.loads(capsys.readouterr().out)
+
+    negative = read("sweep | no stone")
+    assert negative["level"] == "needs"
+    assert "needs:nothing_removed" in negative["flags"]
+    assert "check:negated_or_attempted" in negative["actions"][0]["flags"]
+    assert negative["actions"][0]["markers"] == [{"text": "no", "span": [8, 10]}]
+    assert "needs:nothing_removed" in negative["lines"][0]["flags"]
+    positive = read("sweep | debris")
+    assert "check:debris_found" not in positive["flags"]
+    assert "check:debris_found" in read("sweep")["flags"]
+    implied = read("failed")
+    assert implied["actions"][0]["origin"] == "implied"
+    assert {"check:implied_procedure", "check:negated_or_attempted"} <= set(
+        implied["lines"][0]["flags"]
+    )
+
+
+def test_code_keeps_both_procedures_and_inline_leftovers(project, capsys):
+    text = "EUS with shape odd | ERCP with pin"
+    assert main(["code", text, "--json"], root=project) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["unmapped"] == [{"text": "odd", "span": [15, 18]}]
+    assert data["level"] == "needs" and "needs:unmapped" in data["flags"]
+    assert {a["context"] for a in data["actions"] if a["span"]} == {"eus", "ercp"}
+    assert {"Z0007", "Z0002"} <= {line["code"] for line in data["lines"]}

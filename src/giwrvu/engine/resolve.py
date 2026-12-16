@@ -12,6 +12,9 @@ FLAG_MESSAGES = {
     "check:assumed_default": "Confirm the assumed default.",
     "check:count_and_duct": "Check the count and duct.",
     "check:debris_found": "Confirm that material was removed.",
+    "check:implied_procedure": "Confirm the exam inferred from the procedure type.",
+    "check:negated_or_attempted": "Confirm whether this action was performed.",
+    "needs:nothing_removed": "The text says nothing was removed. Review this action before confirming.",
     "check:payer": "Confirm the payer.",
     "check:removal_plus_placement": "Check for a possible exchange in the same duct.",
     "check:variant": "Confirm the selected variant.",
@@ -191,7 +194,7 @@ def resolve(
                 else flag_message(key)
             )
             case.reasons.append(Reason(key, message, name))
-            for flag in dict.fromkeys([action.alias_flag, *(r.flag for r in rows)]):
+            for flag in dict.fromkeys([*action.flags, *(r.flag for r in rows)]):
                 if flag and flag != key:
                     case.reasons.append(Reason(flag, flag_message(flag), name))
             continue
@@ -246,13 +249,17 @@ def resolve(
                     row.units_rule,
                     f"Used the recorded minutes for {units} unit(s) of {row.code}.",
                 )
-            if action.alias_flag:
-                line.explain(action.alias_flag, flag_message(action.alias_flag))
+            for flag in action.flags:
+                line.explain(flag, flag_message(flag))
             if action.fuzzy:
                 line.explain("check:typo", "Confirm the approximate phrase match.")
             if action.origin == "model":
                 line.explain("check:model", "Confirm the model's suggested action.")
-            if row.flag and row.flag not in line.flags:
+            if (
+                row.flag
+                and row.flag not in line.flags
+                and row.flag not in action.cleared_flags
+            ):
                 line.explain(row.flag, flag_message(row.flag))
             if row.status in ("open", "unsourced"):
                 line.explain(

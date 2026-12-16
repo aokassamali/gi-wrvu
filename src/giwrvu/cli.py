@@ -78,10 +78,15 @@ def print_code(case: CodedCase, context: str | None) -> None:
     for action in case.actions:
         span = f"[{action.span[0]}:{action.span[1]}]" if action.span else "[inferred]"
         attrs = " ".join(f"{key}={val}" for key, val in action.attrs.items())
-        print(f"  {span} {action.action_id} {attrs} {action.alias_flag}".rstrip())
-    print("Unmapped")
-    for gap in case.unmapped:
-        print(f"  [{gap.span[0]}:{gap.span[1]}] {gap.text}")
+        flags = " ".join(action.flags)
+        source = action.context or action.origin
+        print(f"  {span} {source} {action.action_id} {attrs} {flags}".rstrip())
+        for marker in action.markers:
+            print(f"    [{marker.span[0]}:{marker.span[1]}] {marker.text}")
+    for title, gaps in (("Unmapped", case.unmapped), ("Not coded", case.not_coded)):
+        print(title)
+        for gap in gaps:
+            print(f"  [{gap.span[0]}:{gap.span[1]}] {gap.text}")
     print("Absorbed")
     for item in case.absorbed:
         print(
@@ -117,11 +122,16 @@ def run_code(args, root, catalog):
         release=release,
         mode=mode,
     )
+    case.not_coded.extend(matched.not_coded)
+    case.reasons.extend(matched.reasons)
     if args.json:
         data = asdict(case)
         data.update(
             context=matched.context, release=release, level=case.level, flags=case.flags
         )
+        for output, action in zip(data["actions"], case.actions, strict=True):
+            output["flags"] = action.flags
+            del output["extra_flags"], output["cleared_flags"]
         for output, line in zip(data["lines"], case.lines, strict=True):
             output.update(level=line.level, flags=line.flags)
         if case.valuation:
