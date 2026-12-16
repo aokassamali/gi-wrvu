@@ -186,6 +186,24 @@ def test_separators_stopwords_and_counts_are_not_gaps(matcher):
     assert matcher.match("r/o", "egd").actions[0].action_id == "_ignore"
 
 
+def test_count_between_exam_and_action_applies_to_action(matcher):
+    exam, item = matcher.match("ERCP 2 stents").actions
+    assert "count" not in exam.attrs
+    assert item.attrs["count"] == 2
+
+
+@pytest.mark.parametrize(
+    "text", ["sweep stone | no stone", "sweep | notes | no stones"]
+)
+def test_negative_material_attaches_to_previous_action_despite_context(matcher, text):
+    result = matcher.match(text, "ercp")
+    sweep = result.actions[0]
+    assert {"needs:nothing_removed", "check:negated_or_attempted"} <= set(sweep.flags)
+    assert "debris_found" not in sweep.attrs
+    assert [p.text for p in result.not_coded] == (["notes"] if "notes" in text else [])
+    assert not matcher.match("sweep | pin | no stone", "ercp").actions[0].markers
+
+
 def test_long_general_typo_and_longest_pattern_across_contexts(matcher):
     assert matcher.match("quicksilvr", "egd").actions[0].fuzzy
     assert not explicit(matcher.match("noisa", "egd"))

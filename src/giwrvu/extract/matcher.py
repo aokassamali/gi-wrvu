@@ -101,7 +101,8 @@ def _attributes(
 def _nearest(actions, start, end):
     def distance(action):
         left, right = action.span
-        return max(0, start - right, left - end)
+        # In "ERCP 2 stents" both spans are equally near. Prefer the item.
+        return max(0, start - right, left - end), action.action_id in BASE.values()
 
     return min(actions, key=distance, default=None)
 
@@ -143,11 +144,6 @@ def _sweep(text, action, phrase, following):
             return action
         if action.action_id != "ercp_stone_removal":
             continue
-        if match := NEGATIVE_MATERIAL.search(text, part.start, part.end):
-            part.covered.append(match.span())
-            return replace(
-                action, extra_flags=(*action.extra_flags, "needs:nothing_removed")
-            )
         if MARKER.search(text, part.start, part.end):
             return action
         if match := MATERIAL.search(text, part.start, part.end):
@@ -193,11 +189,19 @@ def _qualify(text, phrases):
         )
         if markers and targets:
             phrase.covered.extend(m.span for m in markers)
+            negative = NEGATIVE_MATERIAL.search(text, phrase.start, phrase.end)
             for part, index in targets:
                 action = part.actions[index]
+                flags = (*action.extra_flags, "check:negated_or_attempted")
+                if negative and action.action_id == "ercp_stone_removal":
+                    # Negative evidence follows the previous action, even across
+                    # context-only phrases. Preserve the proposal for review.
+                    phrase.covered.append(negative.span())
+                    action.attrs.pop("debris_found", None)
+                    flags += ("needs:nothing_removed",)
                 part.actions[index] = replace(
                     action,
-                    extra_flags=(*action.extra_flags, "check:negated_or_attempted"),
+                    extra_flags=flags,
                     markers=action.markers + markers,
                 )
 

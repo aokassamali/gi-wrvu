@@ -95,6 +95,7 @@ def test_json_shows_marker_evidence_and_distinguishes_positive_sweep(project, ca
     positive = read("sweep | debris")
     assert "check:debris_found" not in positive["flags"]
     assert "check:debris_found" in read("sweep")["flags"]
+    assert "check:implied_procedure" in read("pin")["flags"]
     implied = read("failed")
     assert implied["actions"][0]["origin"] == "implied"
     assert {"check:implied_procedure", "check:negated_or_attempted"} <= set(

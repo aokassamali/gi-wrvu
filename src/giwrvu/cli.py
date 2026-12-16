@@ -13,7 +13,8 @@ from pathlib import Path
 from giwrvu.catalog import CONTEXTS, CatalogError, load_catalog
 from giwrvu.engine.check import Line, MissingData, check
 from giwrvu.engine.coding import code_case
-from giwrvu.engine.models import CodedCase
+from giwrvu.engine.models import CodedCase, Reason
+from giwrvu.engine.resolve import flag_message
 from giwrvu.engine.value import MODES, CaseValue, value
 from giwrvu.extract.matcher import Matcher
 from giwrvu.refdata.fee_schedule import (
@@ -124,6 +125,13 @@ def run_code(args, root, catalog):
     )
     case.not_coded.extend(matched.not_coded)
     case.reasons.extend(matched.reasons)
+    # Keep evidence from absorbed actions visible even when no separate line remains.
+    reported = set(case.flags)
+    for action in matched.actions:
+        for key in action.flags:
+            if key not in reported:
+                case.reasons.append(Reason(key, flag_message(key), action.action_id))
+                reported.add(key)
     if args.json:
         data = asdict(case)
         data.update(
