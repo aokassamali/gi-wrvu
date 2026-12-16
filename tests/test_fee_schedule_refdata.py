@@ -125,3 +125,21 @@ def test_value_with_two_units_and_pricing_modifier_matches_lookup(real_fees, cap
         high + max(Decimal(0), high - base) + max(Decimal(0), low - base) + exempt
     )
     assert_totals(root, capsys, ["43274x2", "43264", "74328:26"], full, adjusted)
+
+
+@pytest.mark.parametrize(
+    "code,plain,b1,b2",
+    [
+        ("99213", "1.30", "1.51", "1.72"),
+        ("99204", "2.60", "3.02", "3.43"),
+    ],
+)
+def test_visit_complexity_work(real_fees, code, plain, b1, b2):
+    from giwrvu.engine.visits import visit_price
+
+    database, _ = real_fees
+    for modifier, expected in (("B1", b1), ("B2", b2)):
+        result = visit_price(database, RELEASE, code, modifier, True)
+        assert result.plain == Decimal(plain)
+        assert result.credited == result.full == Decimal(expected)
+        assert result.uplift == Decimal(expected) - Decimal(plain)

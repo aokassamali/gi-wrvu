@@ -5,6 +5,7 @@ from dataclasses import dataclass, fields
 from decimal import Decimal
 
 from giwrvu.engine.value import MODES, ZERO
+from giwrvu.refdata.fee_schedule import VISIT_MODIFIERS
 from giwrvu.settings import Settings
 
 
@@ -19,6 +20,8 @@ class Contract:
     credit_date_basis: str = "service_date"
     fee_schedule_release: str = ""
     start_month: int = 1
+    visit_modifier: str = "B1"
+    credit_uplift: bool = True
 
 
 def releases(db):
@@ -62,7 +65,13 @@ def _parse(values, settings, available):
     default = settings.fee_schedule_release
     if default == "SAMPLE":
         default = next((r for r in available if r != "SAMPLE"), default)
+    modifier = values.get("visit_modifier", "B1")
+    include = values.get("credit_uplift", "yes")
+    if modifier not in VISIT_MODIFIERS or include not in ("yes", "no"):
+        raise ValueError("Choose a visit modifier and whether to include the uplift.")
     return Contract(
+        visit_modifier=modifier,
+        credit_uplift=include == "yes",
         rate_per_wrvu=rate,
         base_salary=_number(values.get("base_salary")),
         incentive=incentive,
@@ -99,6 +108,8 @@ def save_contract(db, settings: Settings, form) -> Contract:
     def encode(value):
         if value is None:
             return ""
+        if isinstance(value, bool):
+            return "yes" if value else "no"
         return format(value, "f") if isinstance(value, Decimal) else str(value)
 
     db.executemany(

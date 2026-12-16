@@ -21,6 +21,7 @@ from giwrvu.preferences import saved_coding_defaults
 from giwrvu.refdata.fee_schedule import (
     DATABASE_PATH,
     MODIFIERS,
+    VISIT_MODIFIERS,
     Fee,
     configured_pricing,
     configured_release,
@@ -246,7 +247,10 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
     command = commands.add_parser("lookup", help="Look up a local fee schedule row.")
     command.add_argument("code", type=str.upper, metavar="CODE")
     command.add_argument(
-        "--modifier", type=str.upper, choices=MODIFIERS[1:], default=""
+        "--modifier",
+        type=str.upper,
+        choices=MODIFIERS[1:] + VISIT_MODIFIERS,
+        default="",
     )
     command.add_argument(
         "--release", type=str.upper, help="Defaults to local settings or RVU27A."

@@ -1,0 +1,11 @@
+setting,kind,level,mdm,min_minutes,max_minutes,code,status,source,notes
+office,new,1,small,5,9,Z0001,sheet,sample,
+office,new,2,large,10,20,Z0002,sheet,sample,
+office,established,1,small,3,6,Z0003,sheet,sample,
+office,established,2,large,7,12,Z0004,sheet,sample,
+office,consult,1,small,8,,Z0005,unsourced,sample,Choose another shape.
+office,consult,2,large,15,,Z0006,unsourced,sample,Choose another shape.
+hospital,initial,1,small or medium,8,,Z0007,unsourced,sample,
+hospital,initial,2,large,17,,Z0008,unsourced,sample,
+hospital,subsequent,1,small or medium,4,,Z0009,unsourced,sample,
+hospital,consult,1,small,7,,Z0010,unsourced,sample,Check this shape.

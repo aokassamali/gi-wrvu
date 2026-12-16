@@ -15,6 +15,7 @@ DATABASE_PATH = Path("private/data/giwrvu.sqlite3")
 MIGRATION = Path(__file__).resolve().parents[1] / "migrations/001_fee_schedule.sql"
 COLUMNS = "release, code, modifier, status, work_rvu, pe_fac, pe_nonfac, mp, global, mult_proc, endo_base"
 MODIFIERS = ("", "26", "TC", "53")
+VISIT_MODIFIERS = ("B1", "B2")
 
 
 def configured_pricing(root: Path) -> tuple[str, str]:
@@ -167,7 +168,7 @@ def _validated(fields, release, number):
     sample = release == "SAMPLE"
     if not (
         re.fullmatch("[A-Z0-9]{5}", code)
-        and modifier in MODIFIERS
+        and modifier in MODIFIERS + VISIT_MODIFIERS
         and (status in ("SYN", "NO_VALUE") if sample else re.fullmatch("[A-Z]", status))
         and re.fullmatch(r"(?:[0-9]{3}|[A-Z]{3})?", period)
         and re.fullmatch("[0-9]?", multiple)
