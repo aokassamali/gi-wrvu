@@ -14,6 +14,7 @@ from giwrvu.refdata.fee_schedule import DATABASE_PATH
 ROOT = Path(__file__).resolve().parents[1]
 TEST = "bench/out/test.jsonl"
 TRAIN = "bench/out/train.jsonl"
+VAL = "bench/out/val.jsonl"
 DISTRACTORS = ("history", "not-done", "planned", "size", "filler", "typo")
 
 
@@ -165,12 +166,16 @@ def test_switches_and_distractor_truth(root, off):
 
 def test_train_uses_its_own_bank_and_stops_before_overwriting_on_a_leak(root, capsys):
     assert build(root, split="train", out=TRAIN) == 0
-    assert {p["tier"] for c in rows(root, TRAIN) for p in c["phrases"]} == {"alias"}
+    assert {p["tier"] for c in rows(root, TRAIN) for p in c["phrases"]} == {
+        "alias",
+        "label",
+    }
     path = root / "bench/phrases_train.csv"
-    path.write_text("action_id,context,phrase,tier\npiece,colon,square,train\n")
+    path.write_text("action_id,context,phrase\npiece,colon,square\npiece,colon,star\n")
     assert build(root, split="train", out=TRAIN) == 0
     assert {p["tier"] for c in rows(root, TRAIN) for p in c["phrases"]} == {
         "alias",
+        "label",
         "train",
     }
     previous = (root / TRAIN).read_bytes()
@@ -319,3 +324,74 @@ def test_score_command_includes_golden_and_examples_across_styles(root, capsys):
     assert r"\|" in examples
     assert main([*args[:-1], TEST], root=root) == 1
     assert len(rows(root)) == 160
+
+
+def test_training_partitions_exclude_each_others_held_out_words(root):
+    from giwrvu.extract.benchmark import _words
+
+    bank = root / "bench"
+    (bank / "action_sets.csv").write_text(
+        "context,actions,weight\ncolon,piece;stamp,1\ncolon,combine,1\n"
+    )
+    (bank / "phrases_train.csv").write_text(
+        "action_id,context,phrase\n"
+        + "".join(
+            f"{action},colon,{prefix}{i}\n"
+            for action, prefix in [("piece", "violet"), ("stamp", "orange")]
+            for i in range(18)
+        )
+        + "stamp,colon,ORANGE1\n"
+    )
+    assert build(root, split="train", out=TRAIN, n=400) == 0
+    assert build(root, split="val", out=VAL, n=120) == 0
+    train, validation = rows(root, TRAIN), rows(root, VAL)
+    held = {_words(p["phrase"]) for c in validation for p in c["phrases"]}
+    assert len(held) == 6  # 3 of each of the two sets of 20 unique phrases.
+    assert all(c["gold_actions"] == ["piece", "stamp"] for c in validation)
+    assert any(c["gold_actions"] == ["combine"] for c in train)
+    for case in train:
+        assert not any(word in _words(case["text"]) for word in held)
+        assert not {_words(p["phrase"]) for p in case["phrases"]} & held
+    for case in train + validation:
+        assert not any(
+            s in _words(case["text"])
+            for s in (
+                " another token ",
+                " many tokens ",
+                " three sides ",
+                " first step ",
+            )
+        )
+        assert case["labels"] == {
+            "done": case["gold_actions"],
+            "history": case["history_actions"],
+            "not_done": case["not_done_actions"],
+            "planned": case["planned_actions"],
+        }
+    first = (root / VAL).read_bytes()
+    assert build(root, split="val", out=VAL, n=120) == 0
+    assert (root / VAL).read_bytes() == first
+    assert build(root, split="val", out=VAL, n=120, seed=8) == 0
+    assert {_words(p["phrase"]) for c in rows(root, VAL) for p in c["phrases"]} != held
+
+
+@pytest.mark.parametrize("split", ["train", "val"])
+def test_rendered_text_check_across_phrase_boundary(root, split, capsys):
+    (root / "bench/phrases_train.csv").write_text(
+        "action_id,context,phrase\npiece,colon,lilac\nstamp,colon,white\n"
+    )
+    (root / "bench/frames.csv").write_text(
+        "kind,context,value\nstyle,any,bar:{ind} | {proc} | {acts_bar}\n"
+        "ind,colon,three\nproc,colon,sides\n"
+    )
+    assert (
+        build(
+            root,
+            *switches(history=0, not_done=0, planned=0, size=0, filler=0, typo=0),
+            split=split,
+            out=TRAIN,
+        )
+        == 1
+    )
+    assert "held-out" in capsys.readouterr().err
+    assert not (root / TRAIN).exists()

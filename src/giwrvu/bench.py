@@ -20,7 +20,7 @@ def add_bench(commands):
     command = commands.add_parser("bench", help="Benchmark readers on synthetic notes.")
     operations = command.add_subparsers(dest="operation", required=True)
     build = operations.add_parser("build", help="Generate synthetic notes.")
-    build.add_argument("--split", choices=("test", "train"), required=True)
+    build.add_argument("--split", choices=("test", "train", "val"), required=True)
     build.add_argument("--n", type=int, default=5000)
     build.add_argument("--seed", type=int, default=7)
     build.add_argument("--out", type=Path, required=True)

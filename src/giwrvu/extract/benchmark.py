@@ -8,7 +8,7 @@ from pathlib import Path
 from random import Random
 from typing import TextIO
 
-from giwrvu.catalog import SPECIAL, Catalog
+from giwrvu.catalog import CONTEXTS, SPECIAL, Catalog
 from giwrvu.extract.phrases import HISTORY_MARKER, MARKER, WORD
 
 PROBABILITIES = {
@@ -60,29 +60,94 @@ class Phrase:
     alias_overlap: bool
 
 
-def _phrases(bank, catalog, split):
+def _learning_phrases(bank, catalog, aliases, seed, frames):
+    """Choose whole phrases once, across all contexts and both learning splits."""
+    sources = defaultdict(lambda: defaultdict(dict))
+    owners = defaultdict(set)
+    test = _held_out(bank)
+    contexts = defaultdict(set)
+    for row in _rows(bank / "action_sets.csv"):
+        for name in row["actions"].split(";"):
+            contexts[name.strip()].add(row["context"])
+
+    def add(action, context, text, tier):
+        key = _words(text)
+        if any(word in key for word in test):
+            raise BenchmarkError("A learning source contains a held-out test phrase.")
+        owners[key].add(action)
+        sources[action][key].setdefault(context, (text, tier))
+
+    for alias in catalog.aliases:
+        if alias.action_id not in SPECIAL:
+            add(alias.action_id, alias.context, alias.pattern, "alias")
+    path = bank / "phrases_train.csv"
+    if path.exists():
+        for row in _rows(path):
+            add(row["action_id"], row["context"], row["phrase"], "train")
+    for name, rows in catalog.actions.items():
+        # Preserve the supplied context for unlisted actions too.
+        targets = contexts[name] or {r.family for r in rows if r.family in CONTEXTS}
+        if not targets:
+            targets = {c for group in sources[name].values() for c in group}
+        for row in rows:
+            for context in sorted(targets or {row.family}):
+                add(name, context, row.label, "label")
+
+    # Shared wording, frame words and substrings of other phrases stay in training.
+    # Otherwise a validation phrase could reappear even after splitting by source row.
+    fixed = [_words(value) for values in frames.values() for value in values]
+    held = set()
+    for name, choices in sources.items():
+        if len(choices) < 3:
+            continue
+        count = max(1, (15 * len(choices) + 50) // 100)
+        eligible = [
+            key
+            for key in sorted(choices)
+            if len(owners[key]) == 1
+            and not any(key in frame for frame in fixed)
+            and not any(key in other for other in owners if key != other)
+        ]
+        if len(eligible) < count:
+            raise BenchmarkError(f"Too few independent validation phrases for {name}.")
+        rng = Random(f"{seed}:{name}")
+        rng.shuffle(eligible)
+        # Keep a validation draw possible in the action set's context.
+        active = contexts[name] | {"any"}
+        if contexts[name]:
+            eligible.sort(key=lambda key: not active.intersection(choices[key]))
+        held.update(eligible[:count])
+
+    pools = {
+        split: defaultdict(lambda: defaultdict(list)) for split in ("train", "val")
+    }
+    for name, choices in sources.items():
+        for key, group in choices.items():
+            split = "val" if key in held else "train"
+            overlap = any(pattern in key for pattern in aliases[name])
+            for context, (text, tier) in group.items():
+                pools[split][context][name].append(Phrase(name, text, tier, overlap))
+    return pools, held
+
+
+def _phrases(bank, catalog, split, seed, frames):
     aliases = defaultdict(list)
     for alias in catalog.aliases:
         aliases[alias.action_id].append(_words(alias.pattern))
 
-    phrases = defaultdict(lambda: defaultdict(list))
-    if split == "train":
-        for alias in catalog.aliases:
-            if alias.action_id not in SPECIAL:
-                phrases[alias.context][alias.action_id].append(
-                    Phrase(alias.action_id, alias.pattern, "alias", True)
-                )
+    if split != "test":
+        pools, held = _learning_phrases(bank, catalog, aliases, seed, frames)
+        return pools[split], held
 
-    source = bank / f"phrases_{split}.csv"
-    if split == "test" or source.exists():
-        for row in _rows(source):
-            action, text = row["action_id"], row["phrase"]
-            words = _words(text)
-            overlap = any(pattern in words for pattern in aliases[action])
-            phrases[row["context"]][action].append(
-                Phrase(action, text, row["tier"], overlap)
-            )
-    return phrases
+    phrases = defaultdict(lambda: defaultdict(list))
+    for row in _rows(bank / "phrases_test.csv"):
+        action, text = row["action_id"], row["phrase"]
+        words = _words(text)
+        overlap = any(pattern in words for pattern in aliases[action])
+        phrases[row["context"]][action].append(
+            Phrase(action, text, row["tier"], overlap)
+        )
+    return phrases, set()
 
 
 def _frames(path):
@@ -229,21 +294,12 @@ def build_notes(
     if n < 1 or any(not 0 <= p <= 1 for p in probabilities.values()):
         raise BenchmarkError("Use a positive count and probabilities from 0 to 1.")
     check_aliases(bank, catalog)
-    rng = Random(seed)
-    bank_phrases = _phrases(bank, catalog, split)
+    rng = Random(seed if split == "test" else f"{split}:{seed}")
     frames = _frames(bank / "frames.csv")
-    held_out = _held_out(bank) if split == "train" else {}
-
-    def guard(text):
-        words = _words(text)
-        if any(phrase in words for phrase in held_out):
-            raise BenchmarkError("Training would include a held-out phrase.")
-
+    bank_phrases, validation = _phrases(bank, catalog, split, seed, frames)
+    forbidden = set(_held_out(bank)) if split != "test" else set()
     if split == "train":
-        for by_action in bank_phrases.values():
-            for choices in by_action.values():
-                for phrase in choices:
-                    guard(phrase.phrase)
+        forbidden.update(validation)
 
     pools = {}
     sets = []
@@ -268,9 +324,23 @@ def build_notes(
     weights = [s.weight for s in sets]
     for i in range(1, n + 1):
         selection = rng.choices(sets, weights=weights)[0]
-        note = _draw(selection, pools[selection.context], frames, rng, probabilities)
-        if split == "train":
-            guard(note["text"])
+        for _ in range(100):
+            note = _draw(
+                selection, pools[selection.context], frames, rng, probabilities
+            )
+            if split == "test":
+                break
+            words = _words(note["text"])
+            if not any(key in words for key in forbidden):
+                note["labels"] = {
+                    "done": note["gold_actions"],
+                    "history": note["history_actions"],
+                    "not_done": note["not_done_actions"],
+                    "planned": note["planned_actions"],
+                }
+                break
+        else:
+            raise BenchmarkError("Rendered notes repeatedly contain held-out wording.")
         row = {"id": f"{split}-{i:06d}", **note}
         output.write(json.dumps(row, ensure_ascii=False) + "\n")
     return dropped
