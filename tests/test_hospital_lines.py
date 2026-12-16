@@ -130,3 +130,103 @@ def test_keep_only_mapped_dates_at_configured_precision(
     assert row["service_date"] == service and row["claim_posted"] == posted
     assert row["claim_submitted"] is row["payment_posted"] is None
     assert "Claim submitted" in result.dropped
+
+
+def add_case(
+    db,
+    day,
+    code,
+    amount,
+    *,
+    adjusted=None,
+    status="confirmed",
+    units=1,
+    modifiers=(),
+    dropped=False,
+):
+    case = db.execute(
+        """INSERT INTO cases(service_date,site_id,raw_text,status,flag_level,release,credit_mode)
+           VALUES (?,1,'hidden shape',?,'clear','SAMPLE','full')""",
+        (day, status),
+    ).lastrowid
+    db.execute(
+        """INSERT INTO case_lines(
+            case_id,code,modifiers,units,wrvu_full,wrvu_adjusted,release,
+            origin,action_id,label,flag_level,dropped,drop_reason)
+           VALUES (?,?,?,?,?,?,'SAMPLE','edited','test','shape','clear',?,?)""",
+        (
+            case,
+            code,
+            json.dumps(modifiers),
+            units,
+            amount,
+            adjusted or amount,
+            dropped,
+            "example" if dropped else None,
+        ),
+    )
+    return case
+
+
+def test_four_discrepancies_use_only_confirmed_active_lines_and_selected_credit(log):
+    from giwrvu.contract import Contract
+    from giwrvu.reports.hospital_lines import discrepancies
+
+    add_case(log, "2099-01-01", "Z0001", "1.00")
+    add_case(log, "2099-01-02", "Z0002", "2.00", status="draft")
+    add_case(log, "2099-01-02", "Z0002", "2.00", status="review_later")
+    add_case(log, "2099-01-02", "Z0002", "2.00", dropped=True)
+    add_case(log, "2099-01-03", "Z0002", "2.00")
+    add_case(log, "2099-01-04", "Z0004", "4.00", adjusted="2.00")
+    add_case(log, "2099-01-05", "Z0001", "1.00")
+    add_case(log, "2099-02-01", "Z0001", "1.00")
+    contract = Contract(fee_schedule_release="SAMPLE", credit_mode="modifier_adjusted")
+    assert discrepancies(log, "2099-01", contract) is None
+    import_lines(log, CSV, COLUMNS, "day")
+    latest = import_lines(log, CSV, COLUMNS, "day")
+    result = discrepancies(log, "2099-01", contract)
+    assert result.import_id == latest.import_id and result.total_lines == 4
+    assert result.matched == 1
+    assert [group.effect for group in result.groups] == [-2, 1, -1, -6]
+    hospital, local, different, changed = [
+        item for group in result.groups for item in group.items
+    ]
+    assert hospital.local is None and hospital.hospital.code == "Z0002"
+    assert local.hospital is None and local.local.code == "Z0001"
+    assert different.local.code == "Z0002" and different.hospital.code == "Z0003"
+    assert changed.hospital.units == 2 and changed.hospital.modifiers == ("XS",)
+    assert changed.local.amount == 2
+    assert "hidden shape" not in repr(result)
+
+
+def test_repeated_codes_match_exact_rows_first_regardless_of_modifier_order(log):
+    from giwrvu.contract import Contract
+    from giwrvu.reports.hospital_lines import discrepancies
+
+    data = CSV.splitlines()
+    extra = data[3].replace(",XS,", ',"XS,59",')
+    import_lines(log, "\n".join([data[0], data[3], extra]), COLUMNS, "day")
+    add_case(log, "2099-01-04", "Z0004", "8", units=2, modifiers=("59", "XS"))
+    add_case(log, "2099-01-04", "Z0004", "8", units=2)
+    add_case(log, "2099-01-06", "Z0010", None)
+    result = discrepancies(log, "2099-01", Contract(fee_schedule_release="SAMPLE"))
+    assert result.matched == 1
+    assert [len(g.items) for g in result.groups] == [0, 1, 0, 1]
+    assert result.groups[-1].items[0].hospital.modifiers == ("XS",)
+    assert result.groups[-1].effect == 0
+    assert result.groups[1].effect is None
+
+
+def test_different_units_alone_and_different_code_share_a_day(log):
+    from giwrvu.contract import Contract
+    from giwrvu.reports.hospital_lines import discrepancies
+
+    import_lines(
+        log, CSV.replace("2099-01-03,Z0003", "2099-01-02,Z0003"), COLUMNS, "day"
+    )
+    add_case(log, "2099-01-02", "Z0001", "1")
+    add_case(log, "2099-01-02", "Z0003", "6", units=2)
+    result = discrepancies(log, "2099-01", Contract(fee_schedule_release="SAMPLE"))
+    assert result.groups[2].items[0].hospital.code == "Z0002"
+    assert result.groups[3].items[0].hospital.code == "Z0003"
+    assert result.groups[3].effect == 3
