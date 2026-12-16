@@ -523,3 +523,32 @@ def test_database_census_counts_cases_once_including_dropped_and_confirmed(
     assert "token" not in result and "hazy" not in result and "Z000" not in result
     missing = work.database.with_name("absent.db")
     assert main(["flags", "--db", str(missing)]) == 1 and not missing.exists()
+
+
+def test_one_answer_at_a_time_does_not_clear_missing_inputs(work):
+    key = add(work, "pin", "ercp")
+    work.change(key, "details", source="ercp_stent_place@0", duct="biliary")
+    pin = next(
+        r for r in card(work, key)["lines"] if r["action_id"] == "ercp_stent_place"
+    )
+    assert pin["ask_count"] and not pin["ask_duct"]
+    work.change(key, "details", source=pin["source"], count="1")
+    assert "check:count_and_duct" not in line(work, key, "ercp_stent_place")["reasons"]
+    exam = add(work, "Colonoscopy | halt")
+    work.change(exam, "exam_choice", decision="reduced")
+    assert card(work, exam)["pending_exam"]["decision"] == "reduced"
+    with pytest.raises(ReviewError):
+        work.change(exam, "confirm")
+    work.change(exam, "incomplete", extent="test point")
+    assert "52" in line(work, exam)["modifiers"]
+    second = add(work, "Colonoscopy | halt")
+    work.change(second, "exam_choice", decision="reduced")
+    work.change(second, "exam_choice", medicare="yes")
+    assert card(work, second)["pending_exam"]["medicare"] == "yes"
+    work.change(second, "incomplete", extent="test point")
+    assert "53" in line(work, second)["modifiers"]
+    clock = add(work, "timer", "egd")
+    work.change(clock, "sedation", source="timer@0", decision="self")
+    assert "needs:sedation_confirmation" in snapshot(work, clock)[0]["reasons"]
+    work.change(clock, "sedation", source="timer@0", decision="self", minutes="15")
+    assert line(work, clock, "timer")["code"] == "Z0013"

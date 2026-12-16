@@ -24,7 +24,7 @@ FLAG_MESSAGES = {
     "needs:nothing_removed": "The text says nothing was removed. Review this action before confirming.",
     "check:payer": "Confirm the payer.",
     "check:removal_plus_placement": "Check for a possible exchange in the same duct.",
-    "check:variant": "Confirm the selected variant.",
+    "check:variant": "Check the selected option.",
     "needs:choice": "A choice is still required.",
     "needs:no_code": "No dedicated code is supplied.",
     "needs:incomplete_exam": "Choose reduced or discontinued exam and record the extent reached.",
@@ -34,7 +34,7 @@ FLAG_MESSAGES = {
     "check:not_coded": "Review the context that was left uncoded.",
     "check:typo": "Check the approximate spelling match.",
     "check:model": "Check the suggested action.",
-    "check:unreviewed": "The coding team has yet to review this entry.",
+    "check:unreviewed": "Please check this catalog entry.",
     "check:edited": "This edit differs from the rule suggestion.",
     "removed": "Removed during review.",
     "check:assumed_same_duct": "The same duct was assumed.",
@@ -52,7 +52,7 @@ FLAG_MESSAGES = {
     "needs:count": "Enter a positive number of units.",
     "needs:never_together": "The pair cannot be reported together.",
     "needs:manual_value": "This line needs a manual work value.",
-    "needs:variant": "Choose the applicable variant.",
+    "needs:variant": "Choose the option that applies.",
     "needs:open": "This catalog entry is still open.",
     "needs:unsourced": "This catalog entry needs a source.",
     "needs:no_lines": "No codes were suggested.",
@@ -71,7 +71,7 @@ FLAG_MESSAGES = {
 
 
 def flag_message(key: str) -> str:
-    return FLAG_MESSAGES.get(key, key)
+    return FLAG_MESSAGES.get(key, "Review this item.")
 
 
 @dataclass

@@ -283,6 +283,7 @@ def controls(row, lines, catalog):
                 "sedation": rows[0].units_rule in {"first_15_min", "each_extra_15_min"}
                 and "needs:sedation_confirmation" in action.get("issues", flags),
                 "minutes": action["attrs"].get("minutes", ""),
+                "by_me": action["attrs"].get("sedation_by_me") is True,
                 "count": rows[0].units_rule in {"per_stent", "per_duct"}
                 and "needs:count" in flags,
             }
@@ -302,6 +303,7 @@ def controls(row, lines, catalog):
         "acknowledge": bool(acknowledgements(flags)),
         "ask_context": "needs:procedure_type" in flags,
         "incomplete": "needs:incomplete_exam" in flags,
+        "pending_exam": json.loads(row["review_state"]).get("pending_exam", {}),
         "exams": exam_options(lines, catalog),
     }
 
@@ -353,10 +355,24 @@ def record(state, row, lines, operation, fields, catalog, database):
         payer = fields.get("screening")
         require(is_colon(row) and payer in {"none", "medicare", "other"})
         state["screening"] = payer
-        risk = fields.get("risk", "")
+        risk = fields.get("risk", state.get("risk", ""))
         require(not risk or risk in variants(catalog, "colon_screening_medicare"))
         state["risk"] = risk if payer == "medicare" else ""
+    elif operation == "exam_choice":
+        require("needs:incomplete_exam" in reasons)
+        pending = state.setdefault("pending_exam", {})
+        if "exam" in fields:
+            require(fields["exam"] in exam_options(lines, catalog))
+            pending["exam"] = fields["exam"]
+        elif "medicare" in fields:
+            require(is_colon(row) and fields["medicare"] in ("yes", "no"))
+            pending["medicare"] = fields["medicare"]
+        else:
+            require(decision in ("reduced", "discontinued"))
+            pending["decision"] = decision
     elif operation == "incomplete":
+        pending = state.pop("pending_exam", {})
+        decision = decision or pending.get("decision")
         require(
             "needs:incomplete_exam" in reasons
             and decision in ("reduced", "discontinued")
@@ -367,13 +383,17 @@ def record(state, row, lines, operation, fields, catalog, database):
             "Enter the extent without identifiers or full dates.",
         )
         exams = exam_options(lines, catalog)
-        target = fields.get("exam") or (next(iter(exams)) if len(exams) == 1 else "")
+        target = (
+            fields.get("exam")
+            or pending.get("exam")
+            or (next(iter(exams)) if len(exams) == 1 else "")
+        )
         require(target in exams, "Choose the exam that was incomplete.")
         state.update(
             incomplete=decision,
             exam=target,
             extent_reached=extent,
-            medicare=fields.get("medicare") == "yes",
+            medicare=fields.get("medicare", pending.get("medicare")) == "yes",
         )
     elif operation == "add":
         require(name in catalog.actions)
@@ -388,7 +408,7 @@ def record(state, row, lines, operation, fields, catalog, database):
         if operation == "variant":
             choice = fields.get("variant")
             require(
-                choice in variants(catalog, name), "Choose a variant from the catalog."
+                choice in variants(catalog, name), "Choose one of the listed options."
             )
             attrs[catalog.actions[name][0].variant_attr] = choice
             original = next(
@@ -401,17 +421,17 @@ def record(state, row, lines, operation, fields, catalog, database):
             wanted = _detail_fields(lines, actions).get(source, set())
             if "needs:count" in actions[source].get("issues", reasons):
                 wanted.add("count")
+            provided = fields.keys() & {"count", "duct", "lesion", "site"}
             require(
-                wanted
-                and wanted == fields.keys() & {"count", "duct", "lesion", "site"},
-                "Fill in just the requested details.",
+                provided and provided <= wanted,
+                "Answer only the questions shown on this card.",
             )
             if "count" in fields:
                 attrs["count"] = _positive(fields["count"])
             if "duct" in fields:
                 require(fields["duct"] in {"biliary", "pancreatic"})
                 attrs["duct"] = fields["duct"]
-            for key in wanted & {"site", "lesion"}:
+            for key in provided & {"site", "lesion"}:
                 value = fields[key].strip().lower()
                 require(
                     value and len(value) <= 60 and not identifiers(value),
@@ -436,7 +456,7 @@ def record(state, row, lines, operation, fields, catalog, database):
             )
             require(decision in {"self", "team"})
             attrs["sedation_by_me"] = decision == "self"
-            if decision == "self":
+            if decision == "self" and "minutes" in fields:
                 attrs["minutes"] = _positive(fields.get("minutes"))
         else:
             require(not any(r["review_key"].startswith(source + "/") for r in lines))
