@@ -1,0 +1,206 @@
+"""Transactional review commands. The engine owns every change to a suggestion."""
+
+import json
+from dataclasses import dataclass, replace
+from datetime import date
+from pathlib import Path
+
+from giwrvu.catalog import Catalog
+from giwrvu.engine.choices import ReviewError, record, review_lines
+from giwrvu.engine.coding import code_match
+from giwrvu.engine.review import Decisions
+from giwrvu.extract.matcher import Matcher
+from giwrvu.intake import _read_cases, connect, save_case
+from giwrvu.privacy import identifiers
+from giwrvu.settings import Settings
+
+
+def _case(db, case_id):
+    row = db.execute("SELECT * FROM cases WHERE case_id=?", (case_id,)).fetchone()
+    if row is None:
+        raise ReviewError("Case not found.")
+    return row
+
+
+def _lines(db, row):
+    lines = db.execute(
+        "SELECT * FROM case_lines WHERE case_id=? ORDER BY line_id", (row["case_id"],)
+    )
+    return review_lines(row, lines)
+
+
+def _snapshot(row, lines):
+    # Keep decisions and code evidence, without duplicating free text or private notes.
+    return json.dumps(
+        {
+            "status": row["status"],
+            "family": row["family"],
+            "screening": row["screening"],
+            "extent_reached": row["extent_reached"],
+            "sedation_minutes": row["sedation_minutes"],
+            "release": row["release"],
+            "choices": json.loads(row["review_state"]),
+            "reasons": json.loads(row["reasons"]),
+            "spans": json.loads(row["spans"]),
+            "lines": [
+                {k: v for k, v in line.items() if k != "line_id"} for line in lines
+            ],
+        }
+    )
+
+
+def _guard(row, lines):
+    levels = [row["flag_level"], *(r["flag_level"] for r in lines)]
+    keys = json.loads(row["reasons"])
+    for line in lines:
+        keys.extend(json.loads(line["reasons"]))
+    for part in json.loads(row["spans"]):
+        levels.append(part["level"])
+        keys.extend(part["reasons"])
+    if "needs" in levels or any(k.startswith("needs:") for k in keys):
+        return "needs"
+    return "check" if keys or "check" in levels else "clear"
+
+
+def _day(value):
+    # Quarter edits are effective at the start of a month. Do not manufacture
+    # a quarter for a year-only entry.
+    if len(value) == 4:
+        return None
+    return date.fromisoformat(value + "-01" if len(value) == 7 else value)
+
+
+@dataclass
+class Review:
+    database: Path
+    catalog: Catalog
+    settings: Settings
+
+    def note(self, case_id, text, accepted=()):
+        findings = identifiers(text)
+        if any(f.token not in accepted for f in findings):
+            return findings
+        with connect(self.database) as db:
+            _case(db, case_id)
+            db.execute("UPDATE cases SET note=? WHERE case_id=?", (text, case_id))
+        return []
+
+    def confirm_clear(self, case_id, expected=None):
+        """Bulk confirmation is scoped to exactly the displayed site and date."""
+        with connect(self.database) as db:
+            db.execute("BEGIN IMMEDIATE")
+            current = _case(db, case_id)
+            rows = db.execute(
+                """SELECT * FROM cases WHERE site_id=? AND service_date=?
+                   AND status='draft' AND flag_level='clear'""",
+                (current["site_id"], current["service_date"]),
+            )
+            clear = [
+                (row["case_id"],)
+                for row in rows
+                if _guard(row, _lines(db, row)) == "clear"
+            ]
+            if expected is not None and len(clear) != expected:
+                raise ReviewError(
+                    "The clear count changed. Review the new count before confirming."
+                )
+            db.executemany(
+                "UPDATE cases SET status='confirmed', revision=revision+1 WHERE case_id=?",
+                clear,
+            )
+            return len(clear)
+
+    def change(self, case_id, operation, *, revision=None, **fields):
+        with connect(self.database) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = _case(db, case_id)
+            if revision is not None and revision != row["revision"]:
+                raise ReviewError("This case changed. Reload it before editing.")
+            lines = _lines(db, row)
+            if row["status"] == "confirmed" and operation != "reopen":
+                raise ReviewError("Reopen the case before editing it.")
+            if operation == "confirm":
+                if _guard(row, lines) == "needs":
+                    raise ReviewError("Resolve all needs before confirming this case.")
+                db.execute(
+                    "UPDATE cases SET status='confirmed', later_reason='' WHERE case_id=?",
+                    (case_id,),
+                )
+            elif operation == "later":
+                reason = fields.get("reason", "").strip()
+                if not reason or len(reason) > 240 or identifiers(reason):
+                    raise ReviewError(
+                        "Give a short reason without identifiers or full dates."
+                    )
+                db.execute(
+                    "UPDATE cases SET status='review_later', later_reason=? WHERE case_id=?",
+                    (reason, case_id),
+                )
+            elif operation == "resume":
+                if row["status"] != "review_later":
+                    raise ReviewError("Only parked cases can be resumed.")
+                db.execute(
+                    "UPDATE cases SET status='draft', later_reason='' WHERE case_id=?",
+                    (case_id,),
+                )
+            else:
+                before = _snapshot(row, lines)
+                if operation == "reopen":
+                    if row["status"] != "confirmed":
+                        raise ReviewError("Only confirmed cases can be reopened.")
+                    db.execute(
+                        "UPDATE cases SET status='draft' WHERE case_id=?", (case_id,)
+                    )
+                else:
+                    self._rerun(db, row, lines, operation, fields)
+                updated = _case(db, case_id)
+                after = _snapshot(updated, _lines(db, updated))
+                if before != after:
+                    db.execute(
+                        "INSERT INTO corrections(case_id,before,after) VALUES (?,?,?)",
+                        (case_id, before, after),
+                    )
+            db.execute(
+                "UPDATE cases SET revision=revision+1 WHERE case_id=?", (case_id,)
+            )
+
+    def _rerun(self, db, row, lines, operation, fields):
+        state = json.loads(row["review_state"])
+        record(state, row, lines, operation, fields, self.catalog, self.database)
+        decisions = Decisions(state, self.catalog)
+        raw = row["raw_text"]
+        _, match = next(
+            _read_cases(
+                Matcher(self.catalog),
+                raw,
+                state.get("context", row["family"]),
+                identifiers(raw),
+            )
+        )
+        decisions.apply(match)
+        settings = replace(
+            self.settings,
+            fee_schedule_release=row["release"],
+            credit_mode=row["credit_mode"],
+        )
+        case = code_match(
+            match,
+            self.catalog,
+            settings,
+            database=self.database,
+            service_date=_day(row["service_date"]),
+            release=row["release"],
+            mode=row["credit_mode"],
+            decisions=decisions,
+        )
+        save_case(
+            db,
+            raw,
+            row["site_id"],
+            row["service_date"],
+            match,
+            case,
+            settings,
+            case_id=row["case_id"],
+            state=state,
+        )

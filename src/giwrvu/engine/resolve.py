@@ -27,12 +27,15 @@ FLAG_MESSAGES = {
     "needs:choice": "A choice is still required.",
     "needs:no_code": "No dedicated code is supplied.",
     "needs:incomplete_exam": "Choose reduced or discontinued exam and record the extent reached.",
+    "needs:screening_risk": "Choose the screening risk from the catalog.",
     "needs:unlisted": "Confirm the site, comparison code and manual value.",
     "check:history_mention": "Check whether an earlier procedure was also done today.",
     "check:not_coded": "Review the context that was left uncoded.",
     "check:typo": "Check the approximate spelling match.",
     "check:model": "Check the suggested action.",
     "check:unreviewed": "The coding team has yet to review this entry.",
+    "check:edited": "This edit differs from the rule suggestion.",
+    "removed": "Removed during review.",
     "check:assumed_same_duct": "The same duct was assumed.",
     "check:assumed_same_site": "The same site was assumed.",
     "check:assumed_same_lesion": "The same lesion was assumed.",
@@ -223,13 +226,16 @@ def _line(row, source, units=1):
         comparator=row.comparator,
         spans=[source.span] if source.span is not None else [],
         label=row.label,
+        review_key=f"{source.reference}/0",
     )
 
 
 def resolve(
-    case: CodedCase, catalog: Catalog, settings: CodingSettings
+    case: CodedCase, catalog: Catalog, settings: CodingSettings, *, decisions=None
 ) -> list[Candidate]:
     defaults = _defaults(case, catalog, settings)
+    if decisions:
+        decisions.defaults(case)
     candidates = []
     for action in case.actions:
         name = action.action_id
@@ -274,8 +280,9 @@ def resolve(
             case.reasons.append(reason)
             case.dropped.append(DroppedLine(_line(row, action), reason))
             continue
-        for source, units in _units(case, row, action):
+        for index, (source, units) in enumerate(_units(case, row, action)):
             line = _line(row, source, units)
+            line.review_key = f"{source.reference}/{index}"
             item = Candidate(row, [source], line)
             if assumed:
                 line.explain(

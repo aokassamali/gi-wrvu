@@ -37,6 +37,12 @@ def initialize(database: Path, site_name: str = "Local site") -> None:
     database.parent.mkdir(parents=True, exist_ok=True)
     with connect(database) as db:
         db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        if not any(
+            c["name"] == "review_state" for c in db.execute("PRAGMA table_info(cases)")
+        ):
+            db.executescript(
+                MIGRATION.with_name("005_review.sql").read_text(encoding="utf-8")
+            )
         db.execute(
             "INSERT INTO sites(name) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM sites)",
             (site_name,),
@@ -67,15 +73,17 @@ def _spans(match: MatchResult, case: CodedCase):
 
     for action in match.actions:
         if action.span and action.action_id != "_ignore":
-            flags = list(action.flags)
-            for line in case.lines:
+            flags = []
+            for line in [*case.lines, *(drop.line for drop in case.dropped)]:
                 if action.span in line.spans:
                     flags.extend(line.flags)
-            flags.extend(r.key for r in case.reasons if r.action_id == action.action_id)
+            flags.extend(
+                flag_keys([r for r in case.reasons if r.action_id == action.action_id])
+            )
             kind = "not_coded" if action.action_id in SPECIAL else "coded"
             add(kind, action.span, list(dict.fromkeys(flags)), [action.action_id])
             for marker in action.markers:
-                add("coded", marker.span, action.flags, [action.action_id])
+                add("coded", marker.span, flags, [action.action_id])
         for size in action.size_notes:
             add("size", size.span, ids=[action.action_id])
     for size in match.size_notes:
@@ -108,8 +116,8 @@ def _save_lines(db, case_id, case, release):
             """INSERT INTO case_lines (
                 case_id, code, modifiers, units, wrvu_full, wrvu_credited, release,
                 origin, action_id, label, comparator_code, flag_level, reasons, spans,
-                dropped, drop_reason, included_by
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'suggested', ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                dropped, drop_reason, included_by, review_key
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 case_id,
                 line.code,
@@ -118,6 +126,7 @@ def _save_lines(db, case_id, case, release):
                 _decimal(amount.full) if amount else None,
                 _decimal(amount.credited) if amount else None,
                 release,
+                line.origin,
                 line.action_ids[0],
                 line.label,
                 line.comparator or None,
@@ -127,6 +136,7 @@ def _save_lines(db, case_id, case, release):
                 drop is not None,
                 drop.reason.key if drop else None,
                 drop.included_by if drop else None,
+                line.review_key,
             ),
         )
 
@@ -136,11 +146,15 @@ def _save_lines(db, case_id, case, release):
         save(dropped.line, drop=dropped)
 
 
-def _save(db, raw, site_id, day, match, case, settings):
+def save_case(
+    db, raw, site_id, day, match, case, settings, *, case_id=None, state=None
+):
+    """Replace just the computed snapshot on review, leaving notes and status alone."""
+    state = state or {}
     spans = _spans(match, case)
     flags = [*case.flags, *(key for part in spans for key in part["reasons"])]
     flags.extend(key for drop in case.dropped for key in drop.line.flags)
-    actions = match.actions
+    actions = case.actions
     indications = [
         raw[slice(*a.span)] for a in actions if a.action_id == "_indication" and a.span
     ]
@@ -154,21 +168,30 @@ def _save(db, raw, site_id, day, match, case, settings):
             "attrs": a.attrs,
             "origin": a.origin,
             "context": a.context,
+            "source": a.reference,
+            "span": a.span,
         }
         for a in actions
     ]
-    case_id = db.execute(
+    cursor = db.execute(
         """INSERT INTO cases (
             service_date, site_id, family, raw_text, indication, screening, details,
-            sedation_minutes, flag_level, reasons, spans, release, credit_mode, credited_unrounded
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            sedation_minutes, flag_level, reasons, spans, release, credit_mode, credited_unrounded,
+            case_id, review_state, extent_reached
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(case_id) DO UPDATE SET
+            family=excluded.family, indication=excluded.indication, screening=excluded.screening,
+            details=excluded.details, sedation_minutes=excluded.sedation_minutes,
+            flag_level=excluded.flag_level, reasons=excluded.reasons, spans=excluded.spans,
+            credited_unrounded=excluded.credited_unrounded, review_state=excluded.review_state,
+            extent_reached=excluded.extent_reached""",
         (
             day,
             site_id,
             match.context,
             raw,
             " | ".join(indications) or None,
-            screening,
+            state.get("screening", screening),
             json.dumps(details),
             minutes,
             level(flags),
@@ -177,8 +200,15 @@ def _save(db, raw, site_id, day, match, case, settings):
             settings.fee_schedule_release,
             settings.credit_mode,
             _decimal(case.valuation.credited_unrounded) if case.valuation else None,
+            case_id,
+            json.dumps(state),
+            state.get("extent_reached"),
         ),
-    ).lastrowid
+    )
+    if case_id is None:
+        case_id = cursor.lastrowid
+    else:
+        db.execute("DELETE FROM case_lines WHERE case_id=?", (case_id,))
     _save_lines(db, case_id, case, settings.fee_schedule_release)
     return case_id
 
@@ -264,5 +294,7 @@ def intake(
                 release=settings.fee_schedule_release,
                 mode=settings.credit_mode,
             )
-            result.case_ids.append(_save(db, raw, site_id, day, match, case, settings))
+            result.case_ids.append(
+                save_case(db, raw, site_id, day, match, case, settings)
+            )
     return result

@@ -30,6 +30,13 @@ class ActionInstance:
     cleared_flags: tuple[str, ...] = ()
     markers: tuple["Unmapped", ...] = ()
     size_notes: list[SizeNote] = field(default_factory=list)
+    review_id: str = ""
+
+    @property
+    def reference(self) -> str:
+        """Keep a choice attached to the original action across recalculations."""
+        position = self.span[0] if self.span else "auto"
+        return self.review_id or f"{self.action_id}@{position}"
 
     @property
     def flags(self) -> list[str]:
@@ -114,6 +121,8 @@ class CodedLine:
     comparator: str = ""
     reasons: list[Reason] = field(default_factory=list)
     label: str = ""
+    review_key: str = ""
+    origin: Literal["suggested", "edited"] = "suggested"
 
     @property
     def flags(self) -> list[str]:

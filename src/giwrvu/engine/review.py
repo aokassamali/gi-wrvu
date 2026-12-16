@@ -1,0 +1,256 @@
+"""Replay a reviewer's choices at the corresponding stages of the coding engine."""
+
+from dataclasses import dataclass, replace
+
+from giwrvu.catalog import Action, Catalog
+from giwrvu.engine.models import ActionInstance, CodedLine, DroppedLine, Reason
+from giwrvu.engine.resolve import Candidate, flag_message
+
+
+def _discard(reasons, keys):
+    reasons[:] = [r for r in reasons if r.key not in keys]
+
+
+def _edited(line, differs=True):
+    line.origin = "edited"
+    if differs:
+        line.explain("check:edited", flag_message("check:edited"))
+
+
+@dataclass
+class Decisions:
+    state: dict
+    catalog: Catalog
+
+    def apply(self, match):
+        """Replay text choices by original offsets, keeping untouched spans."""
+        for gap in match.unmapped.copy():
+            start = str(gap.span[0])
+            if start not in self.state.get("gaps", {}):
+                continue
+            match.unmapped.remove(gap)
+            name = self.state["gaps"][start]
+            if name:
+                match.actions.append(
+                    ActionInstance(
+                        name, span=gap.span, context=match.context, origin="manual"
+                    )
+                )
+            else:
+                match.not_coded.append(gap)
+        if match.not_coded and "check:not_coded" not in match.flags:
+            match.reasons.append(
+                Reason("check:not_coded", flag_message("check:not_coded"))
+            )
+        for past in match.history.copy():
+            if past.span[0] in self.state.get("today", []):
+                match.history.remove(past)
+                for name in past.action_ids:
+                    match.actions.append(
+                        ActionInstance(
+                            name, span=past.span, context=match.context, origin="manual"
+                        )
+                    )
+        if not any(p.action_ids for p in match.history):
+            _discard(match.reasons, {"check:history_mention"})
+        for index, name in enumerate(self.state.get("added", [])):
+            match.actions.append(
+                ActionInstance(
+                    name,
+                    origin="manual",
+                    context=match.context,
+                    review_id=f"{name}@added{index}",
+                )
+            )
+        match.actions[:] = [
+            self._attributes(a)
+            for a in match.actions
+            if a.reference not in self.state.get("omit", [])
+        ]
+        match.actions[:] = [
+            a for a in match.actions if a.attrs.get("sedation_by_me") is not False
+        ]
+        if self.state.get("incomplete"):
+            _discard(match.reasons, {"needs:incomplete_exam"})
+
+    def _attributes(self, action):
+        answers = self.state.get("attributes", {}).get(action.reference, {})
+        attrs = action.attrs | answers
+        clear = set(action.cleared_flags)
+        if "debris_found" in answers:
+            clear.update(
+                [
+                    "check:debris_found",
+                    "needs:nothing_removed",
+                    "check:negated_or_attempted",
+                ]
+            )
+        if "count" in attrs and "duct" in attrs:
+            clear.add("check:count_and_duct")
+        if action.reference in self.state.get("variants", {}):
+            clear.update(
+                [
+                    "check:variant",
+                    "needs:choice",
+                    "check:assumed_default",
+                    "check:payer",
+                ]
+            )
+        return replace(action, attrs=attrs, cleared_flags=tuple(sorted(clear)))
+
+    def defaults(self, case):
+        # The engine can supply additional implicit actions, including imaging.
+        case.actions[:] = [self._attributes(a) for a in case.actions]
+
+    def candidates(self, case, items):
+        for index, code in enumerate(self.state.get("manual", [])):
+            source = ActionInstance(
+                "manual", origin="manual", review_id=f"manual@{index}"
+            )
+            row = Action(
+                "manual",
+                "manual",
+                "Entered by hand",
+                "",
+                "",
+                code,
+                "",
+                "one",
+                (),
+                "",
+                "confirmed",
+                "",
+                "",
+                "",
+            )
+            line = CodedLine(
+                code,
+                action_ids=["manual"],
+                label=row.label,
+                review_key=f"{source.reference}/0",
+            )
+            items.append(Candidate(row, [source], line))
+        keep = []
+        for item in items:
+            line = item.line
+            edit = self.state.get("edits", {}).get(line.review_key, {})
+            if edit.get("removed"):
+                line.reasons.clear()
+                _edited(line)
+                case.dropped.append(
+                    DroppedLine(line, Reason("removed", flag_message("removed")))
+                )
+                continue
+            if item.sources[0].origin == "manual" or item.sources[
+                0
+            ].reference in self.state.get("variants", {}):
+                _edited(line)
+            if "units" in edit:
+                _edited(line, edit["units"] != line.units)
+                line.units = edit["units"]
+            keep.append(item)
+        return keep
+
+    def exam(self, case, items):
+        """Apply the catalog screening policy and design rule 15 before pricing."""
+        colon = [i for i in items if i.row.family == "colon" and not i.unlisted]
+        payer = self.state.get("screening")
+        therapeutic = [
+            i
+            for i in colon
+            if i.row.action_id not in {"colon_diagnostic", "colon_screening_medicare"}
+        ]
+        if payer in {"medicare", "other"}:
+            for item in therapeutic:
+                mod = "PT" if payer == "medicare" else "33"
+                item.modify(
+                    mod,
+                    "check:catalog_modifier",
+                    flag_message("check:catalog_modifier"),
+                )
+            if payer == "medicare" and colon and not therapeutic:
+                risk = self.state.get("risk")
+                row = next(
+                    (
+                        r
+                        for r in self.catalog.actions.get(
+                            "colon_screening_medicare", []
+                        )
+                        if r.variant_value == risk
+                    ),
+                    None,
+                )
+                if row is None:
+                    case.reasons.append(
+                        Reason(
+                            "needs:screening_risk", flag_message("needs:screening_risk")
+                        )
+                    )
+                else:
+                    item = colon[0]
+                    item.row = row
+                    item.line.code = row.code
+                    item.line.action_ids = [row.action_id]
+                    item.line.label = row.label
+        if self.state.get("incomplete"):
+            primary = next(
+                (
+                    i
+                    for i in items
+                    if not i.unlisted
+                    and i.row.units_rule != "addon"
+                    and i.row.family not in {"imaging", "sedation", "manual"}
+                ),
+                None,
+            )
+            if not primary:
+                case.reasons.append(
+                    Reason(
+                        "needs:incomplete_exam", flag_message("needs:incomplete_exam")
+                    )
+                )
+            else:
+                discontinued = self.state["incomplete"] == "discontinued"
+                if primary in colon and (
+                    payer == "medicare"
+                    or (not therapeutic and self.state.get("medicare"))
+                ):
+                    discontinued = True
+                primary.modify(
+                    "53" if discontinued else "52",
+                    "exam_extent",
+                    "Applied the selected exam extent.",
+                )
+
+    def modifiers(self, item):
+        line = item.line
+        overrides = (
+            self.state.get("edits", {}).get(line.review_key, {}).get("modifiers", {})
+        )
+        if not overrides or item.unlisted:
+            return
+        original = list(line.modifiers)
+        for modifier, add in overrides.items():
+            if add and modifier not in line.modifiers:
+                line.modifiers.append(modifier)
+            if not add and modifier in line.modifiers:
+                line.modifiers.remove(modifier)
+        if "51" not in line.modifiers:
+            _discard(line.reasons, {"check:modifier_51"})
+        _edited(line, original != line.modifiers)
+
+    def finish(self, case):
+        """Apply explicit no-value decisions and acknowledgements after checking."""
+        accepted = self.state.get("accepted", {})
+        choices = self.state.get("comparisons", {})
+        for line in [*case.lines, *(d.line for d in case.dropped)]:
+            if line.review_key in choices and "needs:unlisted" in line.flags:
+                line.comparator = choices[line.review_key]
+                _discard(line.reasons, {"needs:unlisted", "needs:manual_value"})
+                _discard(case.reasons, {"needs:unlisted"})
+            if line.action_ids[0] == "manual" and case.valuation is None:
+                line.explain("needs:manual_value", flag_message("needs:manual_value"))
+            approval = accepted.get(line.review_key, {})
+            if approval.get("signature") == [line.code, line.units, line.modifiers]:
+                _discard(line.reasons, approval["flags"])
+        _discard(case.reasons, accepted.get("case", {}).get("flags", []))

@@ -249,6 +249,7 @@ def code_case(
     release: str = DEFAULT_RELEASE,
     service_date: date | None = None,
     mode: str = "full",
+    decisions=None,
 ) -> CodedCase:
     """Keep the evidence for every provisional line. No case is saved."""
     if settings is None:
@@ -256,13 +257,17 @@ def code_case(
     case = CodedCase(list(actions), list(unmapped))
     if unmapped:
         case.reasons.append(Reason("needs:unmapped", "Review the unmatched text."))
-    items = resolve(case, catalog, settings)
+    items = resolve(case, catalog, settings, decisions=decisions)
+    if decisions:
+        items = decisions.candidates(case, items)
     items = _combine([i for i in items if not _included(case, items, i)], settings)
     priced = database is not None and release_loaded(database, release)
     if priced:
         for item in items:
             item.fee = lookup(database, release, item.row.code, item.row.modifier)
     items = _family_bases(case, items, catalog)
+    if decisions:
+        decisions.exam(case, items)
     _check_primary_and_exchange(items)
     if not items:
         case.reasons.append(
@@ -270,7 +275,7 @@ def code_case(
         )
         return case
     # A synthetic release has no calendar quarter. Tests can supply a date.
-    if service_date is None and release != "SAMPLE":
+    if service_date is None and release != "SAMPLE" and not decisions:
         quarter = quarter_for_release(release)
         service_date = date(int(quarter[:4]), 3 * int(quarter[-1]) - 2, 1)
     if database is not None and database.is_file() and service_date is not None:
@@ -282,6 +287,8 @@ def code_case(
     if settings.modifier_51 == "on":
         _secondary(items)
     for item in items:
+        if decisions:
+            decisions.modifiers(item)
         if item.unlisted:
             item.line.explain(
                 "needs:unlisted", "Confirm the site, comparison code and manual value."
@@ -323,4 +330,6 @@ def code_match(
             if key not in reported:
                 case.reasons.append(Reason(key, flag_message(key), action.action_id))
                 reported.add(key)
+    if decisions := options.get("decisions"):
+        decisions.finish(case)
     return case

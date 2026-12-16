@@ -1,4 +1,4 @@
-"""Build read-only review cards from saved snapshots, without rerunning the engine."""
+"""Build review cards from saved snapshots, without rerunning the engine."""
 
 import json
 from collections import Counter
@@ -6,6 +6,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import pairwise
 
+from giwrvu.engine.choices import controls, review_lines
 from giwrvu.engine.resolve import flag_message
 
 PROCEDURES = {
@@ -66,13 +67,15 @@ def _total(value, missing=0):
     return f"{_amount(value)} wRVU{extra}"
 
 
-def _card(row, lines, number):
+def _card(row, lines, number, catalog):
     text = row["raw_text"]
     spans = json.loads(row["spans"])
+    options = controls(row, lines, catalog) if catalog else {}
     for line in lines:
         line["spans"] = json.loads(line["spans"])
         line["phrases"] = [text[left:right] for left, right in line["spans"]]
-        line["display"] = "-".join([line["code"], *json.loads(line["modifiers"])])
+        line["modifiers"] = json.loads(line["modifiers"])
+        line["display"] = "-".join([line["code"], *line["modifiers"]])
         line["flags"] = _flags(json.loads(line["reasons"]))
         if line["dropped"]:
             line["why"] = flag_message(line["drop_reason"])
@@ -91,6 +94,15 @@ def _card(row, lines, number):
     exact = row["credited_unrounded"]
     total = Decimal(exact) if exact is not None else sum(known) if known else None
     return {
+        **options,
+        "id": row["case_id"],
+        "context": row["family"],
+        "revision": row["revision"],
+        "later_reason": row["later_reason"],
+        "group": row["flag_level"] if row["status"] == "draft" else row["status"],
+        "screening": row["screening"],
+        "extent": row["extent_reached"],
+        "parts": [dict(s, text=text[s["start"] : s["end"]]) for s in spans],
         "number": number,
         "level": row["flag_level"],
         "status": row["status"],
@@ -116,7 +128,7 @@ def _subtotal(cards, confirmed):
     return _total(sum(values, Decimal(0)), sum(card["missing"] for card in subset))
 
 
-def review_page(db, case_id=None):
+def review_page(db, case_id=None, catalog=None):
     """One site and stored date per view. Select the latest intake by default."""
     sessions = [
         dict(row, label=f"{_date(row['service_date'])} · {row['name']}")
@@ -140,19 +152,21 @@ def review_page(db, case_id=None):
     cards = []
     for row in db.execute(
         """SELECT * FROM cases WHERE site_id=? AND service_date=?
-           ORDER BY CASE flag_level WHEN 'needs' THEN 0 WHEN 'check' THEN 1 ELSE 2 END, case_id""",
+           ORDER BY CASE status WHEN 'draft' THEN 0 WHEN 'confirmed' THEN 1 ELSE 2 END,
+           CASE flag_level WHEN 'needs' THEN 0 WHEN 'check' THEN 1 ELSE 2 END, case_id""",
         (selected["site_id"], selected["service_date"]),
     ):
         lines = db.execute(
             "SELECT * FROM case_lines WHERE case_id=? ORDER BY dropped, line_id",
             (row["case_id"],),
         )
-        cards.append(_card(row, [dict(line) for line in lines], len(cards) + 1))
+        cards.append(_card(row, review_lines(row, lines), len(cards) + 1, catalog))
     return {
         "sessions": sessions,
         "selected": selected,
         "cards": cards,
-        "counts": Counter(card["level"] for card in cards),
+        "counts": Counter(card["group"] for card in cards),
+        "groups": {**LEVELS, "confirmed": "Confirmed", "review_later": "Review later"},
         "draft": _subtotal(cards, False),
         "confirmed": _subtotal(cards, True),
     }
