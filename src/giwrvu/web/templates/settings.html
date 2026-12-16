@@ -19,12 +19,11 @@
       </label>
       <label>Credit date basis
         <select name="credit_date_basis">
-          <option value="service_date">Date of service</option>
-          <option disabled>Claim submitted</option>
-          <option disabled>Claim posted</option>
-          <option disabled>Payment posted</option>
+          {% for key, label in date_bases.items() %}
+            <option value="{{ key }}"{% if key == contract.credit_date_basis %} selected{% endif %}{% if key not in bases %} disabled{% endif %}>{{ label }}</option>
+          {% endfor %}
         </select>
-        <small class="subtle">Other dates require hospital lines.</small>
+        <small class="subtle">Other dates require hospital lines. Cases without one matching date use the service date. Visits keep their service date.</small>
       </label>
       <label>Fee schedule release
         <select name="fee_schedule_release">

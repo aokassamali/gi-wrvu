@@ -7,10 +7,11 @@ from typing import Annotated
 from fastapi import Form, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse
 
-from giwrvu.contract import change_week, read_contract, releases
+from giwrvu.contract import DATE_BASES, change_week, read_contract, releases
 from giwrvu.engine.pay import Period, rounded, shift
 from giwrvu.intake import connect
 from giwrvu.reports.hospital import save_month
+from giwrvu.reports.hospital_lines import dated_cases
 from giwrvu.reports.month import month_report
 
 
@@ -32,17 +33,17 @@ def register_month(app, database, settings, catalog, render):
         today = datetime.now(UTC).astimezone().date()
         with connect(database) as db:
             db.execute("BEGIN")
+            contract = read_contract(db, settings)
             if not month:
                 latest = db.execute(
-                    """SELECT max(m) FROM (
-                       SELECT max(substr(service_date,1,7)) AS m FROM cases WHERE length(service_date)>=7
+                    f"""SELECT max(m) FROM (
+                       SELECT max(substr(credit_date,1,7)) AS m FROM {dated_cases(contract.credit_date_basis)} WHERE length(credit_date)>=7
                        UNION ALL SELECT max(substr(service_date,1,7)) FROM visits WHERE length(service_date)>=7
                        UNION ALL SELECT max(substr(week_start,1,7)) FROM call_weeks
                        UNION ALL SELECT max(month) FROM hospital_months
                        )"""
                 ).fetchone()[0]
                 month = latest or today.isoformat()[:7]
-            contract = read_contract(db, settings)
             try:
                 Period.for_month(month, contract.start_month, today=today)
             except (ValueError, OverflowError):
@@ -61,6 +62,7 @@ def register_month(app, database, settings, catalog, render):
             printing=printing,
             loaded=loaded,
             mode=contract.credit_mode,
+            credit_basis=DATE_BASES[contract.credit_date_basis],
             credit_uplift=contract.credit_uplift,
             number=number,
             before=shift(report.period.month, -1).isoformat()[:7],

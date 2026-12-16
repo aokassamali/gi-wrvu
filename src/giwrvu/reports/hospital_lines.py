@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from itertools import groupby
 
-from giwrvu.contract import releases
+from giwrvu.contract import DATE_BASES, releases
 from giwrvu.engine.value import ZERO
 from giwrvu.pricing import line_credits
 
@@ -141,3 +141,36 @@ def discrepancies(db, period, contract):
         contract.fee_schedule_release,
         _total_effect(same),
     )
+
+
+def dated_cases(basis):
+    """SQL relation shared by the month picker and totals. Never mutate service dates."""
+    if basis == "service_date":
+        return "(SELECT *,service_date AS credit_date,0 AS fallback FROM cases)"
+    if basis not in DATE_BASES:
+        raise ValueError("Unknown credit date basis.")
+    # A different-code candidate is never a source for a credit date.
+    # Avoid assigning a single hospital row to several same-day cases.
+    return f"""(
+        WITH local AS (
+            SELECT DISTINCT c.case_id, c.service_date, l.code
+            FROM cases c JOIN case_lines l USING(case_id)
+            WHERE c.status='confirmed' AND NOT l.dropped
+        ), needed AS (
+            SELECT service_date,code,count(*) AS n FROM local GROUP BY service_date,code
+        ), billed AS (
+            SELECT service_date,billed_code AS code,min({basis}) AS earliest,
+                   max({basis}) AS latest,count(*) AS n
+            FROM current_hospital_lines WHERE length({basis})>=7
+            GROUP BY service_date,billed_code
+        ), agreed AS (
+            SELECT local.case_id,min(billed.earliest) AS credit_date
+            FROM local JOIN needed USING(service_date,code)
+            JOIN billed USING(service_date,code)
+            GROUP BY local.case_id
+            HAVING min(billed.earliest)=max(billed.latest) AND min(billed.n-needed.n)>=0
+        )
+        SELECT c.*,coalesce(a.credit_date,c.service_date) AS credit_date,
+               (c.status='confirmed' AND a.credit_date IS NULL) AS fallback
+        FROM cases c LEFT JOIN agreed a USING(case_id)
+    )"""

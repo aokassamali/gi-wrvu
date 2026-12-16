@@ -8,6 +8,24 @@ from giwrvu.engine.value import MODES, ZERO
 from giwrvu.refdata.fee_schedule import VISIT_MODIFIERS
 from giwrvu.settings import Settings
 
+DATE_BASES = {
+    "service_date": "Date of service",
+    "claim_submitted": "Claim submitted",
+    "claim_posted": "Claim posted",
+    "payment_posted": "Payment posted",
+}
+
+
+def available_bases(db):
+    # A year alone cannot assign work to a month.
+    available = {"service_date"}
+    for basis in DATE_BASES.keys() - available:
+        if db.execute(
+            f"SELECT 1 FROM current_hospital_lines WHERE length({basis}) >= 7 LIMIT 1"
+        ).fetchone():
+            available.add(basis)
+    return available
+
 
 @dataclass(frozen=True, repr=False)
 class Contract:
@@ -60,8 +78,9 @@ def _parse(values, settings, available):
     mode = values.get("credit_mode", settings.credit_mode)
     if mode not in MODES:
         raise ValueError("Choose a credit mode.")
-    if values.get("credit_date_basis", "service_date") != "service_date":
-        raise ValueError("Only date of service is available.")
+    basis = values.get("credit_date_basis", "service_date")
+    if basis not in DATE_BASES:
+        raise ValueError("Choose a credit date basis.")
     default = settings.fee_schedule_release
     if default == "SAMPLE":
         default = next((r for r in available if r != "SAMPLE"), default)
@@ -70,6 +89,7 @@ def _parse(values, settings, available):
     if modifier not in VISIT_MODIFIERS or include not in ("yes", "no"):
         raise ValueError("Choose a visit modifier and whether to include the uplift.")
     return Contract(
+        credit_date_basis=basis,
         visit_modifier=modifier,
         credit_uplift=include == "yes",
         rate_per_wrvu=rate,
@@ -102,6 +122,11 @@ def save_contract(db, settings: Settings, form) -> Contract:
     current = _parse(previous, settings, available)
     values = {f.name: form[f.name].strip() for f in fields(Contract) if f.name in form}
     updated = _parse(previous | values, settings, available)
+    if (
+        updated.credit_date_basis != "service_date"
+        and updated.credit_date_basis not in available_bases(db)
+    ):
+        raise ValueError("The hospital lines do not supply that date.")
     if updated.fee_schedule_release not in {*available, current.fee_schedule_release}:
         raise ValueError("Choose a loaded fee schedule.")
 

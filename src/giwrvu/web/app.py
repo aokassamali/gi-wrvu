@@ -15,7 +15,13 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from giwrvu.catalog import load_catalog
-from giwrvu.contract import read_contract, releases, save_contract
+from giwrvu.contract import (
+    DATE_BASES,
+    available_bases,
+    read_contract,
+    releases,
+    save_contract,
+)
 from giwrvu.demo import DEMO_SITE, demo_settings
 from giwrvu.intake import connect, initialize, intake
 from giwrvu.preferences import coding_defaults, extent_options, save_coding_defaults
@@ -282,6 +288,7 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
             contract = read_contract(db, settings)
             coding = coding_defaults(db, settings)
             available = releases(db)
+            bases = available_bases(db)
             entries = db.execute(
                 "SELECT * FROM reviewed_rows ORDER BY reviewed_on DESC, label"
             ).fetchall()
@@ -298,6 +305,8 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
             contract=contract,
             month_names=month_name,
             releases=available,
+            bases=bases,
+            date_bases=DATE_BASES,
             coding=coding,
             extents=prompts("extent", extent_options(catalog), "eus").options
             if extent_options(catalog)

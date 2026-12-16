@@ -230,3 +230,94 @@ def test_different_units_alone_and_different_code_share_a_day(log):
     assert result.groups[2].items[0].hospital.code == "Z0002"
     assert result.groups[3].items[0].hospital.code == "Z0003"
     assert result.groups[3].effect == 3
+
+
+@pytest.mark.parametrize("precision", ["day", "month"])
+def test_selected_credit_date_moves_matched_case_once_and_keeps_unmatched_visible(
+    log, precision
+):
+    from giwrvu.catalog import load_catalog
+    from giwrvu.contract import available_bases, read_contract, save_contract
+    from giwrvu.reports.month import month_report
+    from giwrvu.settings import load_settings
+
+    catalog = load_catalog(SAMPLE / "catalog")
+    settings = load_settings(ROOT, example=True)
+    day = "2099-01-02" if precision == "day" else "2099-01"
+    add_case(log, day, "Z0002", "2")
+    add_case(log, day, "Z0009", "0.50")
+    add_case(log, day, "Z0003", "3", status="draft")
+    assert available_bases(log) == {"service_date"}
+    import_lines(log, CSV, COLUMNS, precision)
+    assert available_bases(log) == {"service_date", "claim_posted", "claim_submitted"}
+    with pytest.raises(ValueError):
+        save_contract(log, settings, {"credit_date_basis": "payment_posted"})
+    contract = save_contract(
+        log, settings, {"credit_date_basis": "claim_posted", "start_month": "2"}
+    )
+    assert contract == read_contract(log, settings)
+    jan = month_report(log, "2099-01", contract, catalog)
+    feb = month_report(log, "2099-02", contract, catalog)
+    assert jan.month.case_count == 1 and str(jan.month.cases) == "0.50"
+    assert jan.fallback_cases == 1 and feb.fallback_cases == 0 and len(jan.drafts) == 1
+    assert feb.month.case_count == 1 and feb.ytd.cases == feb.month.cases == 2
+    assert feb.by_type[0].current.cases == 1 and feb.top[0].code == "Z0002"
+    assert (
+        log.execute("SELECT service_date FROM cases WHERE case_id=1").fetchone()[0]
+        == day
+    )
+    original = save_contract(log, settings, {"credit_date_basis": "service_date"})
+    assert month_report(log, "2099-01", original, catalog).month.case_count == 2
+
+
+def test_conflicting_credit_dates_never_duplicate_or_split_a_case(log):
+    from giwrvu.catalog import load_catalog
+    from giwrvu.contract import Contract
+    from giwrvu.reports.month import month_report
+
+    catalog = load_catalog(SAMPLE / "catalog")
+    key = add_case(log, "2099-01-02", "Z0002", "2")
+    second = add_case(log, "2099-01-02", "Z0003", "3")
+    log.execute("UPDATE case_lines SET case_id=? WHERE case_id=?", (key, second))
+    log.execute("DELETE FROM cases WHERE case_id=?", (second,))
+    contract = Contract(fee_schedule_release="SAMPLE", credit_date_basis="claim_posted")
+    same_day = CSV.replace("2099-01-03,Z0003", "2099-01-02,Z0003")
+    import_lines(log, same_day, COLUMNS, "day")
+    jan = month_report(log, "2099-01", contract, catalog)
+    assert jan.fallback_cases == 1 and jan.month.total == 5
+    assert month_report(log, "2099-02", contract, catalog).month.case_count == 0
+    import_lines(log, same_day.replace("2099-02-03", "2099-02-02"), COLUMNS, "day")
+    assert month_report(log, "2099-01", contract, catalog).month.case_count == 0
+    feb = month_report(log, "2099-02", contract, catalog)
+    assert feb.month.total == 5 and feb.month.case_count == 1
+
+
+def test_settings_show_only_dates_present_and_month_uses_selected_dates(tmp_path):
+    import shutil
+
+    from fastapi.testclient import TestClient
+
+    from giwrvu.web.app import create_app
+
+    shutil.copytree(SAMPLE, tmp_path / "sample")
+    shutil.copytree(SAMPLE / "catalog", tmp_path / "catalog")
+    database = tmp_path / "app.db"
+    with TestClient(create_app(database, root=tmp_path)) as browser:
+        with connect(database) as db:
+            add_case(db, "2099-01", "Z0002", "2")
+            import_lines(db, CSV, COLUMNS, "month")
+        options = browser.get("/settings").text
+        assert '<option value="claim_posted">Claim posted' in options
+        assert "disabled>Payment posted" in options
+        assert (
+            browser.post(
+                "/settings/contract", data={"credit_date_basis": "payment_posted"}
+            ).status_code
+            == 400
+        )
+        assert browser.post(
+            "/settings/contract", data={"credit_date_basis": "claim_posted"}
+        ).is_success
+        page = browser.get("/month")
+        assert page.context["month"] == "2099-02" and "Claim posted" in page.text
+        assert page.context["report"].month.total == 2

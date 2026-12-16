@@ -33,7 +33,10 @@
       <a class="print-link" href="/month/print?month={{ month }}">Print summary</a>
     {% endif %}
   </div>
-  <p class="subtle asof">Date of service · {{ r.release }} · Contract year from {{ p.start.strftime('%b %d, %Y') }} through {{ p.through.strftime('%b %d, %Y') }} · {{ p.elapsed }} of {{ p.days }} days</p>
+  <p class="subtle asof">{{ credit_basis }} · {{ r.release }} · Contract year from {{ p.start.strftime('%b %d, %Y') }} through {{ p.through.strftime('%b %d, %Y') }} · {{ p.elapsed }} of {{ p.days }} days</p>
+  {% if r.fallback_cases or r.fallback_ytd %}
+    <p class="resolve check">No unique hospital date for {{ r.fallback_cases }} confirmed cases this month and {{ r.fallback_ytd }} year to date. Their credit uses the service date.</p>
+  {% endif %}
   {% if not loaded %}<p class="resolve">Fee schedule unavailable. Credit may be incomplete.</p>{% endif %}
   {% if r.year_only %}<p class="resolve check">{{ r.year_only }} cases have only a year recorded. They cannot be assigned to a month.</p>{% endif %}
 

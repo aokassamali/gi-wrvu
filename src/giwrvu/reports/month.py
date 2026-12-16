@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
+from itertools import groupby
 from typing import NamedTuple
 
 from giwrvu.contract import Contract, releases
@@ -13,6 +14,7 @@ from giwrvu.engine.value import ZERO
 from giwrvu.pricing import line_credits
 from giwrvu.refdata.fee_schedule import lookup
 from giwrvu.reports.hospital import Hospital, compare, statements
+from giwrvu.reports.hospital_lines import dated_cases
 from giwrvu.visits import current_price
 
 
@@ -122,6 +124,8 @@ class Month:
     by_type: list[Breakdown] = field(default_factory=list)
     top: list[Code] = field(default_factory=list)
     trend: list[tuple[date, Decimal | None]] = field(default_factory=list)
+    fallback_cases: int = 0
+    fallback_ytd: int = 0
     year_only: int = 0
     year_only_visits: int = 0
     unvalued_visits: list[tuple[str, str]] = field(default_factory=list)
@@ -252,28 +256,27 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
     statements_by_month = statements(db, period)
     reported_ytd = Work()
     current = []
-    lines = defaultdict(list)
-    for line in db.execute(
-        """SELECT l.case_id,l.code,l.units,l.action_id,l.release,l.modifiers,l.reasons,
-                  l.comparator_code,l.wrvu_full,l.wrvu_adjusted,c.status
-           FROM cases c JOIN case_lines l USING(case_id)
-           WHERE service_date>=? AND service_date<? AND NOT l.dropped
-           ORDER BY l.case_id, l.line_id""",
+    fallback_cases = fallback_ytd = 0
+    rows = db.execute(
+        f"""SELECT c.case_id,c.service_date,c.credit_date,c.fallback,c.family,c.status,
+                   c.duration_minutes,c.complex,c.complex_reason,
+                   l.code,l.units,l.action_id,l.release,l.modifiers,l.reasons,
+                   l.comparator_code,l.wrvu_full,l.wrvu_adjusted
+            FROM {dated_cases(contract.credit_date_basis)} c
+            LEFT JOIN case_lines l ON l.case_id=c.case_id AND NOT l.dropped
+            WHERE c.credit_date>=? AND c.credit_date<? AND length(c.credit_date)>=7
+            ORDER BY c.credit_date,c.case_id,l.line_id""",
         bounds,
-    ):
-        lines[line["case_id"]].append(line)
-    for row in db.execute(
-        """SELECT case_id, service_date, family, status, duration_minutes, complex, complex_reason
-           FROM cases WHERE service_date>=? AND service_date<? AND length(service_date)>=7
-           ORDER BY service_date, case_id""",
-        bounds,
-    ):
-        day = row["service_date"]
+    )
+    for _, case_rows in groupby(rows, key=lambda r: r["case_id"]):
+        grouped = list(case_rows)
+        row = grouped[0]
+        day = row["credit_date"]
         stamp = date.fromisoformat(day[:7] + "-01")
         confirmed = row["status"] == "confirmed"
         if not confirmed and stamp != first:
             continue
-        active = lines[row["case_id"]]
+        active = grouped if row["code"] is not None else []
         prices = line_credits(db, active, release, available)
         selected = [price.credit(mode) for price in prices]
         full = sum((p.full for p in prices if p.full is not None), ZERO)
@@ -282,16 +285,18 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
         if confirmed:
             months[stamp].add(full, adjusted)
             if stamp >= start and day <= period.through.isoformat():
+                fallback_ytd += row["fallback"]
                 ytd.add(full, adjusted)
                 if day[:7] in statements_by_month:
                     reported_ytd.add(full, adjusted)
             if stamp >= prior:
                 groups[family][stamp].add(full, adjusted)
         if stamp == first:
+            fallback_cases += row["fallback"]
             known = [v for v in selected if v is not None]
             case = Case(
                 row["case_id"],
-                day,
+                row["service_date"],
                 family,
                 row["status"],
                 row["duration_minutes"],
@@ -358,6 +363,8 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
         source,
         per_week,
         complete,
+        fallback_cases=fallback_cases,
+        fallback_ytd=fallback_ytd,
     )
     report.year_only = db.execute(
         "SELECT count(*) FROM cases WHERE service_date=?", (month[:4],)
