@@ -27,6 +27,7 @@ from giwrvu.refdata.fee_schedule import (
     release_loaded,
 )
 from giwrvu.refdata.ncci import quarter_for_release
+from giwrvu.reports.coverage import write_coverage
 from giwrvu.settings import PROJECT_ROOT, CodingSettings, load_settings
 
 
@@ -199,6 +200,11 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
     coding.add_argument("text", metavar="TEXT")
     coding.add_argument("--context", choices=CONTEXTS)
     coding.add_argument("--json", action="store_true", help="Print structured results.")
+    coverage = commands.add_parser(
+        "coverage", help="Measure matcher coverage on a local CSV."
+    )
+    coverage.add_argument("--input", type=Path, required=True, metavar="PATH")
+    coverage.add_argument("--out", type=Path, required=True, metavar="PATH")
     command = commands.add_parser("lookup", help="Look up a local fee schedule row.")
     command.add_argument("code", type=str.upper, metavar="CODE")
     command.add_argument(
@@ -228,17 +234,29 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
         "--release", type=str.upper, help="Defaults to local settings or RVU27A."
     )
     args = parser.parse_args(argv)
-    if args.command in ("catalog", "code"):
+    if args.command in ("catalog", "code", "coverage"):
         try:
             table = load_catalog(root / "catalog")
             if args.command == "code":
                 run_code(args, root, table)
+            elif args.command == "coverage":
+                counts = write_coverage(table, args.input, args.out, root / "private")
+                print(f"Cases: {counts.cases}")
+                print(f"With a coded action: {counts.coded}")
+                print(f"Fully mapped: {counts.fully_mapped}")
             else:
                 catalog_check(table, root / DATABASE_PATH, configured_release(root))
         except CatalogError as exc:
             print(exc, file=sys.stderr)
             return 1
         except (OSError, ValueError, TypeError, csv.Error, sqlite3.Error):
+            if args.command == "coverage":
+                print(
+                    "Cannot generate coverage. Check the catalog and CSV columns "
+                    "(sheet, year, text) and choose a separate output in private/reports/.",
+                    file=sys.stderr,
+                )
+                return 1
             print("Cannot read the catalog, settings or fee schedule.", file=sys.stderr)
             return 1
         return 0
