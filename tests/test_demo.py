@@ -158,7 +158,7 @@ def test_every_review_question_has_a_subject_and_resolved_placeholders(project):
         "procedure_type",
         "sweep_result",
         "incomplete_line",
-        "medicare",
+        "colon_extent",
         "sedation_minutes",
         "extent_reached",
         "comparator",
@@ -215,6 +215,7 @@ def test_every_review_question_has_a_subject_and_resolved_placeholders(project):
             ("colon", "triangle | token"),
             ("colon", "bundle | token"),
             ("colon", "plan | style | option"),
+            ("ercp", "ERCP | failed cannulation"),
         ]:
             inspect(
                 client.post(
@@ -230,7 +231,9 @@ def test_every_review_question_has_a_subject_and_resolved_placeholders(project):
         inspect(
             client.post("/review/11/exam_choice", data={"exam": "colon_diagnostic@0/0"})
         )
-        inspect(client.post("/review/11/exam_choice", data={"decision": "reduced"}))
+        inspect(
+            client.post("/review/11/exam_choice", data={"decision": "past_flexure"})
+        )
         inspect(
             client.post(
                 "/review/12/sedation", data={"source": "timer@0", "decision": "self"}
