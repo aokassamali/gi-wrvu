@@ -39,6 +39,7 @@ def work(tmp_path):
     with (sample / "catalog/aliases.csv").open("a") as file:
         file.write("egd,custom,custom,,needs:unlisted,\n")
         file.write("colon,option,option,,,\ncolon,fixed,option,site=right,,\n")
+        file.write("colon,north pole clue,_indication,,,\ncolon,south item,piece,,,\n")
     with (sample / "fee_schedule.csv").open("a") as file:
         file.write("SAMPLE,Z0001,53,SYN,0.50,0.10,0.05,0.01,,2,,,0\n")
         file.write("SAMPLE,Z0018,,SYN,6.00,0.10,0.05,0.01,,2,,,0\n")
@@ -562,7 +563,11 @@ def test_one_answer_at_a_time_does_not_clear_missing_inputs(work):
         ("option | north pole | NORTH pole", "left"),
         ("option south", "right"),
         ("option | north pole | sp south", "left"),
-        ("option | north pole | snare", "left"),
+        ("option | north pole | snare", None),
+        ("option | NORTH pole clue", "left"),
+        ("option | south item", "right"),
+        ("option | north pole clue | sp south item", "left"),
+        ("option | sp north pole clue", None),
         ("option", None),
         ("option north pole and south", None),
     ],

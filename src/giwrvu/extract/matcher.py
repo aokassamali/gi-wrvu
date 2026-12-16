@@ -291,14 +291,17 @@ class Matcher:
         for phrase in phrases:
             for start, end in phrase.covered:
                 remaining[start:end] = "#" * (end - start)
-        sites = set()
         for hit in self.context_pattern.finditer("".join(remaining)):
             for phrase in phrases:
                 if phrase.start < hit.end() and phrase.end > hit.start():
                     phrase.covered.append(hit.span())
-            site = self.context_sites[" ".join(hit[0].casefold().split())]
-            if site:
-                sites.add(site)
+        # The history mask is already in text. A site can be inside an
+        # indication or another matched phrase, even though it left no gap.
+        sites = {
+            site
+            for hit in self.context_pattern.finditer(text)
+            if (site := self.context_sites.get(" ".join(hit[0].casefold().split())))
+        }
         return sites.pop() if len(sites) == 1 else None
 
     def _infer(self, phrases):
