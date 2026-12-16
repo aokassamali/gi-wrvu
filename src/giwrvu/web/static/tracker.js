@@ -39,7 +39,10 @@ function csvText(text) {
   if (!rows.length) return "";
   const headers = rows[0].map(s => s.toLowerCase().replace(/[^a-z0-9]/g, ""));
   const notes = headers.findIndex(h => ["text", "casetext", "rawtext", "notes"].includes(h));
-  const keep = headers.map(h => !/(name|patient|mrn|birth|dob|account|acct|medicalrecord|recordno|recordnumber|identifier|id$|ssn)/.test(h));
+  const keep = headers.map((h, i) => {
+    const idColumn = /(?:^|[^a-z])id(?:$|[^a-z])/i.test(rows[0][i]);
+    return !idColumn && !/(name|patient|mrn|birth|dob|account|acct|medicalrecord|recordno|recordnumber|identifier|(?:case|member|visit|encounter|record|claim)id$|ssn)/.test(h);
+  });
   if (notes === -1 && keep.every(Boolean)) return text;
   return rows.slice(1).map(fields => {
     if (fields.length !== headers.length) throw new Error();

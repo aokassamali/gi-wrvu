@@ -9,7 +9,14 @@ from pathlib import Path
 
 from giwrvu.catalog import CONTEXTS, SPECIAL, Catalog, load_catalog
 from giwrvu.engine.coding import code_match
-from giwrvu.engine.models import CodedCase, MatchResult, flag_keys, level
+from giwrvu.engine.models import (
+    CodedCase,
+    MatchResult,
+    Reason,
+    Unmapped,
+    flag_keys,
+    level,
+)
 from giwrvu.extract.matcher import Matcher
 from giwrvu.privacy import Finding, identifiers
 from giwrvu.refdata.fee_schedule import DATABASE_PATH
@@ -176,6 +183,45 @@ def _save(db, raw, site_id, day, match, case, settings):
     return case_id
 
 
+def _read_cases(matcher, text, context, findings):
+    """An accepted date or long number is context, never a procedure count."""
+    remaining = iter(findings)
+    finding = next(remaining, None)
+    offset = 0
+    for line in text.splitlines(keepends=True):
+        raw = line.splitlines()[0]
+        masked = list(raw)
+        notes = []
+        while finding and finding.start < offset + len(raw):
+            start, end = finding.start - offset, finding.end - offset
+            notes.append(Unmapped(raw[start:end], (start, end)))
+            # Non-word padding keeps offsets and the end of a history span.
+            masked[start:end] = "#" * (end - start)
+            finding = next(remaining, None)
+        offset += len(line)
+        if not raw.strip():
+            continue
+        match = matcher.match("".join(masked), context)
+        notes = [
+            note
+            for note in notes
+            if not any(
+                p.span[0] <= note.span[0] and p.span[1] >= note.span[1]
+                for p in (*match.history, *match.not_coded)
+            )
+        ]
+        if notes:
+            match.not_coded.extend(notes)
+            if "check:not_coded" not in match.flags:
+                match.reasons.append(
+                    Reason(
+                        "check:not_coded",
+                        "Review the accepted text left out of coding.",
+                    )
+                )
+        yield raw, match
+
+
 def intake(
     text: str,
     site_id: int,
@@ -208,10 +254,7 @@ def intake(
     with connect(database) as db:
         if not db.execute("SELECT 1 FROM sites WHERE site_id=?", (site_id,)).fetchone():
             raise ValueError("Choose a site.")
-        for raw in text.splitlines():
-            if not raw.strip():
-                continue
-            match = matcher.match(raw, context)
+        for raw, match in _read_cases(matcher, text, context, findings):
             case = code_match(
                 match,
                 catalog,

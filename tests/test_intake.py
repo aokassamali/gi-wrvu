@@ -119,6 +119,8 @@ def test_store_only_service_date_precision(store, precision, stored):
         "12 Jan 2099",
         "January 12th, 2099",
         "Jan-12-99",
+        "12JAN2099",
+        "010299",
         "20990112",
         "12/31/99",
     ],
@@ -158,6 +160,41 @@ def test_unpriced_and_omitted_actions_keep_evidence(store):
         line["wrvu_credited"] is None and "needs:manual_value" in line["reasons"]
         for line in lines
     )
+
+
+def test_accepted_findings_cannot_set_code_units(store):
+    text = "token 12345678\r\n\r\npin x2 1/2/04"
+    findings = identifiers(text)
+    intake(text, 1, DAY, "ercp", accepted=[f.token for f in findings], **store)
+    first, second = rows(store, "cases")
+    assert (
+        first["raw_text"] == "token 12345678" and second["raw_text"] == "pin x2 1/2/04"
+    )
+    assert "count" not in json.loads(first["details"])[0]["attrs"]
+    assert (
+        len(
+            [
+                r
+                for r in rows(store, "case_lines")
+                if r["action_id"] == "ercp_stent_place"
+            ]
+        )
+        == 2
+    )
+    assert any(
+        span["class"] == "not_coded"
+        and second["raw_text"][span["start"] : span["end"]] == "1/2/04"
+        for span in json.loads(second["spans"])
+    )
+
+
+def test_accepted_date_inside_history_stays_in_history(store):
+    text = "sp emr 12/1/2099 | snare"
+    intake(text, 1, DAY, "colon", accepted=[identifiers(text)[0].token], **store)
+    (case,) = rows(store, "cases")
+    spans = json.loads(case["spans"])
+    assert [s["class"] for s in spans] == ["history", "coded"]
+    assert text[: spans[0]["end"]] == "sp emr 12/1/2099"
 
 
 def test_log_schema_and_foreign_keys(store):
