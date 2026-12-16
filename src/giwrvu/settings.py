@@ -20,11 +20,11 @@ class CodingSettings:
         if self.modifier_51 not in ("on", "off"):
             raise ValueError("modifier_51 must be on or off")
         if not isinstance(self.ercp_image_interpretation_default, bool):
-            raise ValueError("ercp_image_interpretation_default must be a boolean")
+            raise TypeError("ercp_image_interpretation_default must be a boolean")
         if not isinstance(self.default_eus_extent, str) or not isinstance(
             self.default_scope, str
         ):
-            raise ValueError("default_eus_extent and default_scope must be strings")
+            raise TypeError("default_eus_extent and default_scope must be strings")
 
 
 @dataclass(frozen=True)

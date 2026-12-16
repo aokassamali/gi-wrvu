@@ -38,6 +38,7 @@ class MatchResult:
 class Reason:
     key: str
     message: str
+    action_id: str = ""
 
 
 @dataclass(frozen=True)

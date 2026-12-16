@@ -1,0 +1,296 @@
+"""Apply catalog inclusion, practitioner edits and valuation to a single case."""
+
+from collections import Counter, defaultdict
+from collections.abc import Sequence
+from datetime import date
+from itertools import combinations
+from pathlib import Path
+
+from giwrvu.catalog import Catalog
+from giwrvu.engine.check import PAIR_MODIFIERS, MissingData, check
+from giwrvu.engine.models import Absorbed, ActionInstance, CodedCase, Reason, Unmapped
+from giwrvu.engine.resolve import resolve
+from giwrvu.engine.value import value
+from giwrvu.refdata.fee_schedule import DEFAULT_RELEASE, lookup, release_loaded
+from giwrvu.refdata.ncci import quarter_for_release
+from giwrvu.settings import CodingSettings
+
+
+def _absorb(case, source, target, scope):
+    reason = Reason(
+        scope,
+        f"{source.row.code} includes {target.row.code} under the {scope.replace('_', ' ')} rule.",
+    )
+    source.line.explain(reason.key, reason.message)
+    for action in target.sources:
+        case.absorbed.append(
+            Absorbed(action.action_id, action.span, source.row.action_id, reason)
+        )
+    source.line.spans.extend(target.line.spans)
+    for name in target.line.action_ids:
+        if name not in source.line.action_ids:
+            source.line.action_ids.append(name)
+
+
+def _included(case, items, target):
+    # Check each occurrence before merging repeated techniques. One of two
+    # occurrences can be included while the other is on a separate lesion.
+    for source in items:
+        if source is target:
+            continue
+        for name, scope in source.row.absorbs:
+            if name != target.row.action_id:
+                continue
+            if scope != "always":
+                attr = scope.removeprefix("same_")
+                left = source.sources[0].attrs.get(attr)
+                right = target.sources[0].attrs.get(attr)
+                if left and right and left != right:
+                    continue
+                if not left or not right:
+                    source.line.explain(
+                        f"check:assumed_{scope}",
+                        f"Assumed the same {attr} for {source.row.code} and {target.row.code} because a detail is missing.",
+                    )
+            _absorb(case, source, target, scope)
+            return True
+    return False
+
+
+def _combine(items, settings):
+    merged = {}
+    seen = Counter()
+    for item in items:
+        row, attrs = item.row, item.sources[0].attrs
+        key = (row.code, row.modifier)
+        if row.units_rule == "per_duct":
+            key += (attrs.get("duct"),)
+        if row.units_rule == "per_site" or item.unlisted:
+            key += (attrs.get("site"),)
+        # Explicit counts expand into separate units. Repeated references to
+        # one named duct without a count are a single unit.
+        distinct = row.units_rule == "per_stent" or (
+            row.units_rule == "per_duct"
+            and (not attrs.get("duct") or attrs.get("count", 1) > 1)
+        )
+        if distinct:
+            key += (seen[row.code],)
+        if key in merged:
+            merged[key].merge(item)
+            continue
+        merged[key] = item
+        if seen[row.code] and row.units_rule in ("per_stent", "per_duct"):
+            mod = settings.separate_service_modifier
+            item.modify(
+                mod,
+                "check:separate_service",
+                f"Added {mod} to an additional unit of {row.code}.",
+            )
+        seen[row.code] += 1
+    return list(merged.values())
+
+
+def _family_bases(case, items, catalog):
+    bases = defaultdict(set)
+    for item in items:
+        if item.fee and item.fee.endo_base:
+            bases[item.row.family].add(item.fee.endo_base)
+    for variants in catalog.actions.values():
+        for row in variants:
+            if "family base" in row.notes.lower() and row.family not in bases:
+                bases[row.family] = {
+                    r.code
+                    for rows in catalog.actions.values()
+                    for r in rows
+                    if r.family == row.family and "family base" in r.notes.lower()
+                }
+    keep = []
+    for item in items:
+        family = item.row.family
+        if item.row.code in bases[family]:
+            primary = next(
+                (
+                    other
+                    for other in items
+                    if other.row.family == family
+                    and other.row.code not in bases[family]
+                ),
+                None,
+            )
+            if primary:
+                _absorb(case, primary, item, "family_base")
+                continue
+        keep.append(item)
+    return keep
+
+
+def _check_primary_and_exchange(items):
+    primaries = {item.row.family for item in items if item.row.units_rule != "addon"}
+    for item in items:
+        if item.row.units_rule == "addon" and item.row.family not in primaries:
+            item.line.explain(
+                "needs:primary",
+                f"{item.row.code} needs a primary line from the same family.",
+            )
+    for left, right in combinations(items, 2):
+        if {left.row.action_id, right.row.action_id} != {
+            "ercp_stent_removal",
+            "ercp_stent_place",
+        }:
+            continue
+        if any(
+            a.attrs.get("duct") and a.attrs["duct"] == b.attrs.get("duct")
+            for a in left.sources
+            for b in right.sources
+        ):
+            for item in (left, right):
+                item.line.explain(
+                    "check:possible_exchange",
+                    f"Check whether {left.row.code} and {right.row.code} represent an exchange in the same duct.",
+                )
+
+
+def _different(left, right):
+    return any(
+        a.attrs.get(key) and b.attrs.get(key) and a.attrs[key] != b.attrs[key]
+        for a in left.sources
+        for b in right.sources
+        for key in ("duct", "lesion")
+    )
+
+
+def _edits(case, items, database, day, modifier):
+    try:
+        findings = check(
+            [item.line.as_line() for item in items],
+            day,
+            database=database,
+            aggregate_units=True,
+        )
+    except MissingData:
+        case.reasons.append(
+            Reason(
+                "check:ncci_unavailable",
+                "Practitioner checks were unavailable for this quarter.",
+            )
+        )
+        return
+    pairs = combinations(items, 2)
+    for finding in findings:
+        if finding.line_number is not None:
+            items[finding.line_number - 1].line.explain(
+                "needs:unit_limit_exceeded", finding.message
+            )
+            continue
+        left, right = next(pairs)
+        if finding.reason == "never_together":
+            for item in (left, right):
+                item.line.explain("needs:never_together", finding.message)
+        elif finding.reason == "allowed_with_modifier":
+            first, second = (
+                (left, right) if left.row.code == finding.codes[0] else (right, left)
+            )
+            if _different(first, second) and not second.unlisted:
+                second.modify(
+                    modifier,
+                    "check:separate_service",
+                    f"Added {modifier} to {second.row.code} because the duct or lesion differs from {first.row.code}.",
+                )
+            else:
+                second.line.explain(
+                    "check:allowed_with_modifier",
+                    f"Review {first.row.code} and {second.row.code}. A modifier requires a justified separate service.",
+                )
+
+
+def _secondary(items):
+    procedures = [
+        i
+        for i in items
+        if not i.unlisted
+        and i.row.family not in {"imaging", "sedation"}
+        and i.row.units_rule != "addon"
+        and i.fee
+        and i.fee.has_value
+        and i.fee.work_rvu is not None
+    ]
+    if not procedures:
+        return
+    highest = max(procedures, key=lambda i: i.fee.work_rvu)
+    for item in procedures:
+        if (
+            item is not highest
+            and item.fee.mult_proc in {"2", "3"}
+            and PAIR_MODIFIERS.isdisjoint(item.line.modifiers)
+        ):
+            item.modify(
+                "51",
+                "check:modifier_51",
+                f"Added 51 to secondary line {item.row.code}.",
+            )
+
+
+def code_case(
+    actions: Sequence[ActionInstance],
+    catalog: Catalog,
+    settings: CodingSettings | None = None,
+    *,
+    unmapped: Sequence[Unmapped] = (),
+    database: Path | None = None,
+    release: str = DEFAULT_RELEASE,
+    service_date: date | None = None,
+    mode: str = "full",
+) -> CodedCase:
+    """Keep the evidence for every provisional line. No case is saved."""
+    if settings is None:
+        settings = CodingSettings()
+    case = CodedCase(list(actions), list(unmapped))
+    if unmapped:
+        case.reasons.append(Reason("needs:unmapped", "Review the unmatched text."))
+    items = resolve(case, catalog, settings)
+    items = _combine([i for i in items if not _included(case, items, i)], settings)
+    priced = database is not None and release_loaded(database, release)
+    if priced:
+        for item in items:
+            item.fee = lookup(database, release, item.row.code, item.row.modifier)
+    items = _family_bases(case, items, catalog)
+    _check_primary_and_exchange(items)
+    if not items:
+        case.reasons.append(
+            Reason("needs:no_lines", "There are no coded lines to confirm.")
+        )
+        return case
+    if database is not None and database.is_file():
+        if service_date is None:
+            quarter = quarter_for_release(release)
+            service_date = date(int(quarter[:4]), 3 * int(quarter[-1]) - 2, 1)
+        _edits(case, items, database, service_date, settings.separate_service_modifier)
+    else:
+        case.reasons.append(
+            Reason("check:ncci_unavailable", "Practitioner checks are unavailable.")
+        )
+    if settings.modifier_51 == "on":
+        _secondary(items)
+    for item in items:
+        if item.unlisted:
+            item.line.explain(
+                "needs:unlisted", "Confirm the site, comparison code and manual value."
+            )
+        case.lines.append(item.line)
+    if priced:
+        case.valuation = value(
+            [line.as_line() for line in case.lines], release, mode, database=database
+        )
+        for line, amount in zip(case.lines, case.valuation.lines, strict=True):
+            if amount.credited is None:
+                line.explain(
+                    "needs:manual_value", f"{line.code} needs a manual work value."
+                )
+    else:
+        case.reasons.append(
+            Reason(
+                "check:fees_unavailable",
+                "Work values are unavailable for this release.",
+            )
+        )
+    return case

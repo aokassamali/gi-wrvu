@@ -1,0 +1,243 @@
+"""Turn action instances into provisional lines with their catalog evidence."""
+
+from dataclasses import dataclass, replace
+
+from giwrvu.catalog import SPECIAL, Action, Catalog
+from giwrvu.engine.models import ActionInstance, CodedCase, CodedLine, Reason
+from giwrvu.refdata.fee_schedule import Fee
+from giwrvu.settings import CodingSettings
+
+IMAGE = "ercp_image_interpretation"
+FLAG_MESSAGES = {
+    "check:assumed_default": "Confirm the assumed default.",
+    "check:count_and_duct": "Check the count and duct.",
+    "check:debris_found": "Confirm that material was removed.",
+    "check:payer": "Confirm the payer.",
+    "check:removal_plus_placement": "Check for a possible exchange in the same duct.",
+    "check:variant": "Confirm the selected variant.",
+    "needs:choice": "A choice is still required.",
+    "needs:no_code": "No dedicated code is supplied.",
+    "needs:incomplete_exam": "Choose reduced or discontinued exam and record the extent reached.",
+    "needs:unlisted": "Confirm the site, comparison code and manual value.",
+}
+
+
+def flag_message(key: str) -> str:
+    return FLAG_MESSAGES.get(key, "Review the catalog flag for this entry.")
+
+
+@dataclass
+class Candidate:
+    row: Action
+    sources: list[ActionInstance]
+    line: CodedLine
+    fee: Fee | None = None
+
+    @property
+    def unlisted(self) -> bool:
+        return self.row.family == "unlisted" or self.row.variant_value == "unlisted"
+
+    def modify(self, modifier: str, key: str, message: str):
+        if not self.unlisted and modifier not in self.line.modifiers:
+            self.line.modifiers.append(modifier)
+            self.line.explain(key, message)
+
+    def merge(self, other: "Candidate"):
+        self.sources.extend(other.sources)
+        for action_id in other.line.action_ids:
+            if action_id not in self.line.action_ids:
+                self.line.action_ids.append(action_id)
+        self.line.spans.extend(other.line.spans)
+        for reason in other.line.reasons:
+            self.line.explain(reason.key, reason.message)
+        self.line.explain(
+            "repeat_once", f"Repeated occurrences of {self.row.code} count once."
+        )
+
+
+def _variant(rows, action, defaults):
+    for row in rows:
+        attr = row.variant_attr
+        if not attr:
+            return row, ""
+        value = action.attrs.get(attr)
+        if (value or defaults.get(attr)) == row.variant_value:
+            return row, "" if value else attr
+    return None, ""
+
+
+def _special(case, action):
+    key = action.alias_flag
+    if action.action_id == "_incomplete":
+        key = "needs:incomplete_exam"
+    elif action.action_id == "_included":
+        case.reasons.append(
+            Reason(
+                "included",
+                "This phrase is included and adds no line.",
+                action.action_id,
+            )
+        )
+    if key:
+        case.reasons.append(Reason(key, flag_message(key), action.action_id))
+
+
+def _units(case, row, action):
+    """Yield a source and unit count for each provisional line."""
+    attrs = action.attrs
+    if row.units_rule in ("first_15_min", "each_extra_15_min"):
+        minutes = attrs.get("minutes")
+        if (
+            attrs.get("sedation_by_me") is not True
+            or type(minutes) is not int
+            or minutes < 1
+        ):
+            case.reasons.append(
+                Reason(
+                    "needs:sedation_confirmation",
+                    "Confirm who provided sedation and enter minutes before adding a line.",
+                    row.action_id,
+                )
+            )
+            return
+        if minutes % 15:
+            case.reasons.append(
+                Reason(
+                    "needs:partial_interval",
+                    "Confirm units for the partial interval.",
+                    row.action_id,
+                )
+            )
+        units = 1 if row.units_rule == "first_15_min" else minutes // 15 - 1
+        if units > 0:
+            yield action, units
+    elif row.units_rule in ("per_stent", "per_duct"):
+        count = attrs.get("count", 1)
+        if type(count) is not int or count < 1:
+            case.reasons.append(
+                Reason("needs:count", "Enter a positive unit count.", row.action_id)
+            )
+            return
+        if row.units_rule == "per_duct" and attrs.get("ducts") == "both":
+            for duct in ("biliary", "pancreatic"):
+                yield replace(action, attrs={**attrs, "duct": duct}), 1
+        else:
+            for _ in range(count):
+                yield action, 1
+    else:
+        yield action, 1
+
+
+def _defaults(case, catalog, settings):
+    any_pancreatic = any(
+        a.attrs.get("duct") == "pancreatic"
+        or a.attrs.get("ducts") in ("pancreatic", "both")
+        for a in case.actions
+    )
+    defaults = {
+        "extent": settings.default_eus_extent,
+        "scope": settings.default_scope,
+        "ducts": "both" if any_pancreatic else "biliary",
+    }
+    ids = {a.action_id for a in case.actions}
+    if (
+        settings.ercp_image_interpretation_default
+        and IMAGE not in ids
+        and any(
+            row.family == "ercp"
+            for name in ids
+            for row in catalog.actions.get(name, ())
+        )
+    ):
+        # Leaving the variant unset makes the inferred ducts a reviewable assumption.
+        case.actions.append(ActionInstance(IMAGE))
+    extras = [
+        name
+        for name, rows in catalog.actions.items()
+        if rows[0].units_rule == "each_extra_15_min"
+    ]
+    if len(extras) == 1 and extras[0] not in ids:
+        for source in case.actions:
+            rows = catalog.actions.get(source.action_id)
+            if (
+                rows
+                and rows[0].units_rule == "first_15_min"
+                and source.attrs.get("sedation_by_me") is True
+                and isinstance(source.attrs.get("minutes"), int)
+                and source.attrs["minutes"] >= 30
+            ):
+                case.actions.append(replace(source, action_id=extras[0], origin="rule"))
+                break
+    return defaults
+
+
+def resolve(
+    case: CodedCase, catalog: Catalog, settings: CodingSettings
+) -> list[Candidate]:
+    defaults = _defaults(case, catalog, settings)
+    candidates = []
+    for action in case.actions:
+        name = action.action_id
+        if name in SPECIAL:
+            _special(case, action)
+            continue
+        rows = catalog.actions.get(name, [])
+        row, assumed = _variant(rows, action, defaults)
+        if row is None or not row.code or row.units_rule == "none":
+            key = "needs:variant" if rows and not row else "needs:no_code"
+            message = (
+                "Choose a valid variant."
+                if key == "needs:variant"
+                else flag_message(key)
+            )
+            case.reasons.append(Reason(key, message, name))
+            for flag in dict.fromkeys([action.alias_flag, *(r.flag for r in rows)]):
+                if flag and flag != key:
+                    case.reasons.append(Reason(flag, flag_message(flag), name))
+            continue
+        for source, units in _units(case, row, action):
+            line = CodedLine(
+                row.code, units=units, action_ids=[name], comparator=row.comparator
+            )
+            if source.span is not None:
+                line.spans.append(source.span)
+            item = Candidate(row, [source], line)
+            if assumed:
+                line.explain(
+                    "check:assumed_default",
+                    f"Assumed {assumed} {defaults[assumed]} for {row.code}.",
+                )
+            if row.modifier:
+                item.modify(
+                    row.modifier,
+                    "check:catalog_modifier",
+                    f"The catalog adds {row.modifier} to {row.code}.",
+                )
+            if row.units_rule in ("per_stent", "per_duct"):
+                line.explain(
+                    row.units_rule, f"Each unit of {row.code} gets a separate line."
+                )
+            if row.units_rule in ("first_15_min", "each_extra_15_min"):
+                line.explain(
+                    row.units_rule,
+                    f"Used the recorded minutes for {units} unit(s) of {row.code}.",
+                )
+            if action.alias_flag:
+                line.explain(action.alias_flag, flag_message(action.alias_flag))
+            if action.fuzzy:
+                line.explain("check:typo", "Confirm the approximate phrase match.")
+            if action.origin == "model":
+                line.explain("check:model", "Confirm the model's suggested action.")
+            if row.flag and row.flag not in line.flags:
+                line.explain(row.flag, flag_message(row.flag))
+            if row.status in ("open", "unsourced"):
+                line.explain(
+                    f"needs:{row.status}",
+                    f"The catalog entry for {row.code} is {row.status}.",
+                )
+            else:
+                line.explain(
+                    "check:unreviewed", f"The coding team has not reviewed {row.code}."
+                )
+            candidates.append(item)
+    return candidates

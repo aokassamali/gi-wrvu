@@ -1,6 +1,7 @@
 """Check one case against the practitioner edits for its date of service."""
 
 import sqlite3
+from collections import Counter
 from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import dataclass
@@ -93,6 +94,7 @@ def check(
     service_date: date,
     *,
     database: Path = PROJECT_ROOT / DATABASE_PATH,
+    aggregate_units: bool = False,
 ) -> list[Finding]:
     """Return one finding per input pair, followed by any over-limit lines."""
     quarter = f"{service_date.year}Q{(service_date.month - 1) // 3 + 1}"
@@ -117,17 +119,29 @@ def check(
             findings = [
                 _pair(db, quarter, day, a, b) for a, b in combinations(lines, 2)
             ]
+            # M4 splits some services into one line per unit. Check the daily
+            # total across those lines while retaining each original line number.
+            totals = Counter()
+            if aggregate_units:
+                for line in lines:
+                    totals[line.code] += line.units
             for number, line in enumerate(lines, 1):
                 row = db.execute(
                     "SELECT max_units FROM unit_limits WHERE quarter = ? AND code = ?",
                     (quarter, line.code),
                 ).fetchone()
-                if row and line.units > row[0]:
+                units = totals.get(line.code, line.units)
+                if row and units > row[0]:
+                    subject = (
+                        f"The case has {units} units of {line.code}"
+                        if aggregate_units
+                        else f"Line {number} has {units} units of {line.code}"
+                    )
                     findings.append(
                         Finding(
                             quarter,
                             "unit_limit_exceeded",
-                            f"Line {number} has {line.units} units of {line.code}, above the published limit of {row[0]}.",
+                            f"{subject}, above the published limit of {row[0]}.",
                             (line.code,),
                             line_number=number,
                         )
