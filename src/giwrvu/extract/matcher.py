@@ -80,7 +80,8 @@ def _attributes(
         attrs["duct"] = (
             "pancreatic" if m[0].lower() in {"pd", "pancreatic"} else "biliary"
         )
-        phrase.covered.append(m.span())
+        # Keep anatomy available to longer context phrases until leftovers.
+        phrase.anatomy.append(m.span())
     # A catalog site choice must consider all the context words together.
     # Keep explicit alias attributes and the existing lesion evidence elsewhere.
     if not site_choice and (m := SITE.search(text, start, end)):
@@ -89,7 +90,7 @@ def _attributes(
         lesion = LESION.match(text, m.end(), end)
         stop = lesion.end() if lesion else m.end()
         attrs["lesion"] = text[m.start() : stop].lower()
-        phrase.covered.append((m.start(), stop))
+        phrase.anatomy.append((m.start(), stop))
     if m := MINUTES.search(text, start, end):
         attrs["minutes"] = int(m[1])
         phrase.covered.append(m.span())
@@ -231,6 +232,7 @@ def _qualify(text, phrases):
 def _leftovers(text: str, phrase: Phrase, result: MatchResult, coded: bool):
     used = [
         *phrase.covered,
+        *phrase.anatomy,
         *(m.span() for m in STOP.finditer(text, phrase.start, phrase.end)),
     ]
     gaps = []

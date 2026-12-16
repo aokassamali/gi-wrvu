@@ -729,3 +729,54 @@ def test_inclusion_choice_is_specific_to_the_named_pair(work, scope, answer):
     assert all(not action["attrs"] for action in json.loads(case["details"]))
     work.change(key, "screening", screening="none")
     assert len(snapshot(work, key)[1]) == len(lines)
+
+
+def test_answering_one_inclusion_leaves_only_the_other_pair(work):
+    row = work.catalog.actions["combine"][0]
+    work.catalog.actions["combine"] = [
+        replace(row, absorbs=(("piece", "same_lesion"), ("colon_emr", "same_lesion")))
+    ]
+    key = add(work, "triangle | token | emr")
+
+    def primary():
+        return next(
+            item for item in card(work, key)["lines"] if item["action_id"] == "combine"
+        )
+
+    assert len(primary()["inclusions"]) == 2
+    work.change(
+        key,
+        "inclusion",
+        line_id=primary()["line_id"],
+        target="piece@11",
+        decision="same",
+    )
+    (remaining,) = primary()["inclusions"]
+    assert remaining["target"] == "colon_emr@19"
+    piece = next(
+        item for item in card(work, key)["lines"] if item["action_id"] == "piece"
+    )
+    assert not piece["ask_lesion"]
+    with pytest.raises(ReviewError):
+        work.change(
+            key,
+            "inclusion",
+            line_id=primary()["line_id"],
+            target="piece@11",
+            decision="different",
+        )
+    work.change(
+        key,
+        "inclusion",
+        line_id=primary()["line_id"],
+        target=remaining["target"],
+        decision="different",
+    )
+    assert not primary()["inclusions"] and not primary()["ask_lesion"]
+
+
+def test_site_evidence_does_not_depend_on_phrase_boundary(work):
+    for text in ["option | common bile duct", "option common bile duct"]:
+        key = add(work, text)
+        assert "check:assumed_site" in line(work, key, "option")["reasons"]
+        assert "check:extra_words" not in snapshot(work, key)[0]["reasons"]

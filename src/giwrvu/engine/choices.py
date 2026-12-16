@@ -189,24 +189,33 @@ def exam_options(lines, catalog):
     }
 
 
-def _inclusions(line, lines):
-    """Link an assumed inclusion to its dropped line, even for repeated codes."""
+def _inclusions(line, lines, actions, state):
+    """A single inclusion flag can represent several separate questions."""
     flags = json.loads(line["reasons"])
+    source = line["review_key"].partition("/")[0]
+    answers = state.get("inclusions", {}).get(source, {})
     spans = json.loads(line["spans"])
-    return [
-        {
-            "scope": other["drop_reason"],
-            "target": other["review_key"].partition("/")[0],
-            "code": other["code"],
-        }
-        for other in lines
-        if other["included_by"] == line["code"]
-        and f"check:assumed_{other['drop_reason']}" in flags
-        and all(span in spans for span in json.loads(other["spans"]))
-    ]
+    pending = []
+    for other in lines:
+        scope = other["drop_reason"]
+        if (
+            other["included_by"] != line["code"]
+            or f"check:assumed_{scope}" not in flags
+        ):
+            continue
+        if any(span not in spans for span in json.loads(other["spans"])):
+            continue
+        target = other["review_key"].partition("/")[0]
+        attr = scope.removeprefix("same_")
+        if answers.get(target, {}).get("scope") == scope or (
+            actions[source]["attrs"].get(attr) and actions[target]["attrs"].get(attr)
+        ):
+            continue
+        pending.append({"scope": scope, "target": target, "code": other["code"]})
+    return pending
 
 
-def _detail_fields(lines, actions):
+def _detail_fields(lines, actions, state):
     """Request missing attributes on both sides of an assumed inclusion."""
     fields = {}
     for line in lines:
@@ -218,19 +227,13 @@ def _detail_fields(lines, actions):
             requested.update({"count", "duct"} - attrs.keys())
         if "needs:count" in flags:
             requested.add("count")
-        for field in ("duct", "lesion", "site"):
-            if "check:assumed_same_" + field not in flags:
-                continue
+        for pair in _inclusions(line, lines, actions, state):
+            field = pair["scope"].removeprefix("same_")
             if not attrs.get(field):
                 requested.add(field)
-            for other in lines:
-                if (
-                    other["included_by"] == line["code"]
-                    and other["drop_reason"] == "same_" + field
-                ):
-                    target = other["review_key"].split("/")[0]
-                    if not actions[target]["attrs"].get(field):
-                        fields.setdefault(target, set()).add(field)
+            target = pair["target"]
+            if not actions[target]["attrs"].get(field):
+                fields.setdefault(target, set()).add(field)
     return fields
 
 
@@ -238,7 +241,8 @@ def controls(row, lines, catalog):
     """Tell the UI what evidence is missing, including actions without a line."""
     flags = json.loads(row["reasons"])
     actions = sources(row, lines)
-    details = _detail_fields(lines, actions)
+    state = json.loads(row["review_state"])
+    details = _detail_fields(lines, actions, state)
     missing = []
     needs = sum(k.startswith("needs:") for k in flags)
     gaps = sum(s["class"] == "unmapped" for s in json.loads(row["spans"]))
@@ -258,7 +262,7 @@ def controls(row, lines, catalog):
         line.update(
             source=source,
             by_default=action.get("by_default", False),
-            inclusions=_inclusions(line, lines),
+            inclusions=_inclusions(line, lines, actions, state),
             remember=reviewable_row(catalog, line) is not None,
             acknowledge=bool(acknowledgements(reasons, has_choices=bool(choices))),
             sweep=bool(
@@ -323,11 +327,11 @@ def controls(row, lines, catalog):
             for line in lines
         )
         else {},
-        "risk": json.loads(row["review_state"]).get("risk", ""),
+        "risk": state.get("risk", ""),
         "acknowledge": bool(acknowledgements(flags)),
         "ask_context": "needs:procedure_type" in flags,
         "incomplete": "needs:incomplete_exam" in flags,
-        "pending_exam": json.loads(row["review_state"]).get("pending_exam", {}),
+        "pending_exam": state.get("pending_exam", {}),
         "exams": exam_options(lines, catalog),
     }
 
@@ -442,7 +446,7 @@ def record(state, row, lines, operation, fields, catalog, database):
             state.setdefault("original_codes", {}).setdefault(source, original)
             state.setdefault("variants", {})[source] = choice
         elif operation == "details":
-            wanted = _detail_fields(lines, actions).get(source, set())
+            wanted = _detail_fields(lines, actions, state).get(source, set())
             if "needs:count" in actions[source].get("issues", reasons):
                 wanted.add("count")
             provided = fields.keys() & {"count", "duct", "lesion", "site"}
@@ -488,7 +492,12 @@ def record(state, row, lines, operation, fields, catalog, database):
     elif line and operation == "inclusion":
         target = fields.get("target")
         choice = next(
-            (c for c in _inclusions(line, lines) if c["target"] == target), None
+            (
+                c
+                for c in _inclusions(line, lines, actions, state)
+                if c["target"] == target
+            ),
+            None,
         )
         require(choice and decision in {"same", "different"})
         state.setdefault("inclusions", {}).setdefault(source, {})[target] = {

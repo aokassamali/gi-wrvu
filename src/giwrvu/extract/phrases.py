@@ -80,6 +80,7 @@ class Phrase:
     context: str | None
     actions: list[ActionInstance] = field(default_factory=list)
     covered: list[Span] = field(default_factory=list)
+    anatomy: list[Span] = field(default_factory=list)
 
     @property
     def start(self):
