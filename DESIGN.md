@@ -95,6 +95,8 @@ One SQLite file holds everything, and no table has a field for a patient name, r
 | `education` | date, title, hours, category, certificate\_path |  |
 | `settings` | key, value | Contract and privacy settings |
 
+Four further fields support the review rules: `sites.pos_code` (place of service), `cases.sedation_minutes`, `cases.extent_reached` (for a reduced or discontinued exam) and `case_lines.comparator_code` (for unlisted codes).
+
 ## Coding engine
 
 The engine is a closed action catalog plus twelve rules in code, each with its own test.
@@ -107,7 +109,7 @@ The catalog has one list of actions per family: ERCP, EUS, EGD, esophagoscopy, c
 2. **Inclusion by descriptor.** ERCP stent placement, stent exchange and duct dilation include a sphincterotomy in the same duct.
 3. **Repeats count once.** The same technique repeated in one region is one code and one unit (several biopsies, several snare removals).
 4. **Per-unit codes.** ERCP stent placement and exchange count per stent, and duct dilation counts per duct. Stricture dilation is one unit however many strictures.
-5. **Separate lesions.** Different techniques on different lesions give two codes, the second with modifier 59 or XS, only when her text shows the lesions are separate.
+5. **Separate lesions.** Different techniques on different lesions give two codes, only when her text shows the lesions are separate. The separate-service modifier goes on the column-two code of the Medicare pair, which is the placement every payer accepts.
 6. **Any-method codes.** Control of bleeding is reported once whatever tools were used, and bleeding caused by the procedure itself is not reported.
 7. **Add-on codes.** Cholangioscopy needs a primary ERCP code beside it.
 8. **EUS extent.** The EUS code depends on whether the exam was limited or complete. The app asks when the text does not say.
@@ -116,9 +118,28 @@ The catalog has one list of actions per family: ERCP, EUS, EGD, esophagoscopy, c
 11. **Unit limits.** Units above the daily limit are flagged.
 12. **No dedicated code.** The case is flagged "unlisted". She picks the unlisted code and a comparison code; the engine never force-fits.
 
-### Draft answers for her ten examples
+### Further rules
 
-These are drafts for her and the coding team to confirm. Work values are read from the fee schedule file at build time.
+13. **Unlisted codes.** An unlisted code carries no modifiers, appears once per site per session, and stores a comparison code and a one-line description of the procedure.
+14. **Temporary codes first.** Where a Category III code describes the service, it is used before any unlisted code.
+15. **Reduced or discontinued exam.** She chooses modifier 52 (reduced) or 53 (discontinued) and records how far the exam got. For Medicare, an incomplete screening or diagnostic colonoscopy takes 53. Modifier 52 triggers no automatic change in credit.
+16. **Removal plus placement.** A stent removed and another placed in the same duct is flagged as a possible exchange.
+17. **Sweep with nothing removed.** Stone removal is reported only when stones, sludge or debris came out. A bare "sweep" is flagged for her to confirm.
+18. **Sedation.** Sedation codes are added only when she ticks "sedation by me" and enters the minutes. Cases with an anesthesia team get none.
+19. **Submucosal dissection.** The dissection codes include closure, biopsy of the same lesion, edge ablation and bleeding control, and are never reported with mucosal resection of the same lesion.
+
+### Her defaults
+
+These are settings she can change, and each one shows as a "check" flag when the app applies it.
+
+- **EUS extent:** complete, unless her text says limited.
+- **Separate-service modifier:** 59. XS is the more specific alternative.
+- **Modifier 51:** added to secondary procedure lines, never to add-on, imaging or unlisted lines. The exact placement is for the coding team to confirm.
+- **ERCP image interpretation:** on for every ERCP, with the code chosen by the ducts imaged.
+
+### Answers for her ten examples
+
+She confirmed examples 1 to 7 and 10 on 15 Dec 2026. Examples 8 and 9 each have one point held for the coding team, listed under the table. Work values are read from the fee schedule file at build time.
 
 | # | Case in short | Draft codes | Rule shown |
 | --- | --- | --- | --- |
@@ -127,11 +148,18 @@ These are drafts for her and the coding team to confirm. Work values are read fr
 | 3 | EGD, ulcer treated with injection, cautery and clip | 43255 | Rule 6 |
 | 4 | EUS, needle biopsy of pancreatic mass | 43242 or 43238 | Rule 8 |
 | 5 | EUS showing bile duct stones | 43259 or 43237 | Rule 8 |
-| 6 | Colonoscopy, forceps removal in transverse colon and cold snare in cecum | 45385, 45380-XS | Rule 5 |
-| 7 | Colonoscopy, hot snare in sigmoid; mucosal resection in rectum with avulsion, ablation and clips | 45390, 45385-XS | Rule 5; ablation and closure of the resected lesion are not separate |
+| 6 | Colonoscopy, forceps removal in transverse colon and cold snare in cecum | 45385, 45380-59 | Rule 5 |
+| 7 | Colonoscopy, hot snare in sigmoid; mucosal resection in rectum with avulsion, ablation and clips | 45390-59, 45385 | Rule 5; ablation and closure of the resected lesion are not separate |
 | 8 | ERCP, biliary sphincterotomy, sludge sweep, pancreatic stent, cholangioscopy with brushings, biliary metal stent | 43274 x 2, 43264, +43273, 74330-26 | Rules 2, 4, 7, 9; brushings are included |
 | 9 | ERCP, needle-knife sphincterotomy, debris sweep, right and left hepatic plastic stents | 43274 x 2, 43264, 74328-26 | Rules 2, 4, 9 |
 | 10 | EGD with feeding tube placed through the abdominal wall | 43246 | Single code |
+
+Two points are held for the coding team, and the app follows the code-set rule until they decide:
+
+- **Example 8:** she would also report 43262. The code set says 43262 is not reported with a stent placed in the same duct, and both were in the bile duct.
+- **Example 9:** she would use 74330 for every ERCP. The code definitions assign 74328 to the bile duct, 74329 to the pancreatic duct and 74330 to both.
+
+She can override either on the case card. An override is saved, flagged as differing from the rule, and listed for the coding review.
 
 ## wRVU and pay math
 
@@ -180,6 +208,10 @@ P = r \cdot W \cdot (1 + s) \qquad \text{payout} = \max(0,\; P - B) \qquad W^{*}
 
 The month view shows W against the break-even W\* prorated to date.
 
+**Credit date.** The setting `credit_date_basis` decides which month a case counts in: date of service (the default), claim submitted, claim posted or payment posted. The last three dates come from the hospital report, not from her entry.
+
+**Unlisted work.** Each month lists the cases coded with an unlisted code, with their comparison codes and the comparison work values. Unlisted codes carry no value in the fee schedule, so this list is her material for agreeing credit with her employer.
+
 ## Interface
 
 The interface is a small web app served from her own laptop and opened in the browser, with four screens.
@@ -192,6 +224,30 @@ The interface is a small web app served from her own laptop and opened in the br
 | Credentials | Records a payment, attaches a receipt | What is due and when, what each payment covered, education hours against each requirement |
 
 The Review screen matters most, because it is where a wrong code is caught before it reaches a claim. Its mockup is a separate design step before M5.
+
+### Review, compare and flags
+
+Nothing counts toward a total until she has confirmed it, and anything the app is unsure about is marked on the card.
+
+**Compare view.** Each card shows her original words on one side and the result on the other. Every code is linked to the phrase it came from, and selecting one highlights the other. Text that produced no code stays highlighted, so nothing she wrote is dropped silently.
+
+**Flags.** Every case line carries one of three levels:
+
+| Level | Shown when | What she does |
+| --- | --- | --- |
+| Needs her | Text the app could not map; a procedure with no dedicated code; two codes that can never be billed together; a missing detail the code depends on, such as the number of stents or the ducts imaged; a code with no value in the fee schedule | Opens the case and resolves it before confirming |
+| Check | A phrase read by the model instead of the rule matcher; a catalog entry the coding team has not reviewed; a modifier the app added; a default it assumed, such as a complete EUS exam or her own image interpretation; a code she changed that now differs from the rule | Confirms after a look |
+| Clear | Rule-matched, reviewed entry, nothing adjusted | Confirms in bulk |
+
+**Review queue.** Flagged cases sort first. "Confirm all clear" applies only to cases with no flags. A case can be parked as "review later" with a short reason.
+
+**Her own notes.** Each case has a private notes field for her comments on technique, devices or anything to remember. Notes never affect coding and get the same identifier check as case text.
+
+**Reopening.** A confirmed case can be reopened and changed at any time. Each change is kept in `corrections` with its before and after, and the month totals update.
+
+**Pending work stays visible.** The Month screen lists unconfirmed and parked cases separately with their provisional wRVUs, so a total is never mistaken for final.
+
+**Stored as.** `cases.status` is draft, review\_later or confirmed, and `cases.note` holds her private note. Each case line stores the character span of the phrase it came from, its flag level and its flag reasons.
 
 ## Model and runtime
 
@@ -284,7 +340,7 @@ The first Codex batch is M0 to M2; each milestone is one small session with a te
 | M2 | Load bundling pairs and unit limits; a `check` command | Bundling, modifier indicator, unit limits | The colonoscopy snare and biopsy pair is reported as "allowed with modifier" |
 | M3 | wRVU calculator for a coded case, in both credit modes | Endoscopic families, multiple-procedure rule | Hand-worked examples match to 0.01 |
 | M4 | Action catalog, action-to-code table, the twelve rules, rule matcher, coverage report | Most extensive service, units, inclusion | The ten golden examples produce the draft codes; the coverage report runs on the 1,055 texts |
-| M5 | Case log and the four-screen interface, Review first | Screening vs diagnostic, discontinued procedures | A pasted day of cases can be reviewed and confirmed in the browser |
+| M5 | Case log and the four-screen interface, Review first | Screening vs diagnostic, discontinued procedures | A pasted day of cases can be reviewed in the browser: her text beside the codes, unsure items flagged, clear cases confirmed in bulk, flagged cases resolved one by one, and a confirmed case reopened |
 | M6 | Local model extraction behind the same interface | Why model output is constrained | A side-by-side report scores model and rule matcher on the golden set |
 | M7 | Month view, pay math, call weeks | Productivity pay | Month totals and break-even match a spreadsheet check |
 | M8 | Clinic visits, consults and the 2027 visit-complexity modifier | Visit levels | Visits add to the month total |
@@ -295,17 +351,18 @@ The first Codex batch is M0 to M2; each milestone is one small session with a te
 
 ## Open items
 
-Nothing open blocks M0 to M3; the first item that needs her is the catalog at M4.
+Nothing open blocks the build through M6. The open points affect coding sign-off and how far the pay totals can be trusted.
 
 | Item | Owner | Needed by |
 | --- | --- | --- |
-| Fee schedule data file (PPRRVU27 from the RVU27A zip) | Codex download script | M1 |
-| Confirmation of the ten draft answers | Her, then the coding team | M4 sign-off |
-| What she bills for procedures with no dedicated code: necrosectomy, EUS-guided anastomoses and drainage, portal pressure measurement, wound-vac therapy, septotomy | Her | M4 |
-| Whether she bills her own sedation or anesthesia handles it | Her | M4 |
+| Whether 43262 is reported with a same-duct stent, and whether 74330 is used for every ERCP | Coding team, or the ASGE member coding question service | M4 sign-off |
+| Codes for EUS-guided liver-duct, bile-duct, gallbladder and pancreatic-duct drainage, the EDGE access stage, and portal pressure measurement | Her, or the ASGE service | M4 sign-off |
+| Which ampullectomy coding she uses: snare, mucosal resection or unlisted | Her | M4 sign-off |
+| Whether a same-session drainage is reported beside an unlisted necrosectomy | Coding team | M4 sign-off |
+| Review of the full catalog | Coding team | Before she relies on it |
 | Review-screen mockup | Claude | M5 |
 | Local model choice | Decided on the golden set | M6 |
-| Which fee schedule year the contract uses; whether modifiers reduce credit; whether credit follows date of service or date billed | Hospital admin | M7 totals she can trust |
+| Which fee schedule year the contract uses; whether modifiers reduce credit; which date a case counts on | Hospital admin | M7 totals she can trust |
 | How unlisted codes are credited | Hospital admin | M7 |
 | Benchmark value for the call-week credit and the benchmark line | Hospital admin | M7 |
 | Whether the visit-complexity uplift counts toward her wRVUs | Hospital admin | M8 |
