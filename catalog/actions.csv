@@ -1,0 +1,139 @@
+action_id,family,label,variant_attr,variant_value,code,modifier,units_rule,absorbs,flag,status,source,comparator,notes
+ercp_diagnostic,ercp,"ERCP, looking at the ducts only",,,43260,,one,,,sheet,ASGE-ERCP-2026,,Family base. Dropped when any other ERCP action is present.
+ercp_brushing,ercp,Brushing or washing for cells,,,43260,,one,,,sheet,ASGE-ERCP-2026,,Part of the diagnostic exam. Never a code of its own.
+ercp_biopsy,ercp,Biopsy of a duct or the papilla,,,43261,,one,,,sheet,ASGE-ERCP-2026,,
+ercp_sphincterotomy,ercp,"Sphincterotomy, any knife",,,43262,,one,,,sheet,ASGE-ERCP-2026,,"Needs duct (biliary or pancreatic). Absorbed by a stent, stent exchange or duct dilation in the same duct."
+ercp_manometry,ercp,Sphincter pressure measurement,,,43263,,one,,,sheet,ASGE-ERCP-2026,,
+ercp_stone_removal,ercp,"Removal of stones, sludge or debris",,,43264,,one,,check:debris_found,sheet,ASGE-ERCP-2026;CPT-NOTE-WEB,,"Reported only when stones, sludge or debris were actually removed. A sweep that finds nothing is not reported."
+ercp_lithotripsy,ercp,"Breaking up stones, any method",,,43265,,one,,,sheet,ASGE-ERCP-2026,,
+ercp_cholangioscopy,ercp,Direct look inside the bile or pancreatic duct,,,43273,,addon,,,sheet,ASGE-ERCP-2026,,Add-on. Needs a primary ERCP code on the same case.
+ercp_stent_place,ercp,Stent placed in a bile or pancreatic duct,,,43274,,per_stent,ercp_sphincterotomy@same_duct,,sheet,ASGE-ERCP-2026;CPT-NOTE-WEB,,One line per stent. Lines after the first carry the separate-service modifier. Physician asked to add 43262 with a same-duct stent; code-set note says not reportable. Coding team to decide.
+ercp_stent_removal,ercp,"Stent or foreign body removed from a duct, not replaced",,,43275,,one,,check:removal_plus_placement,sheet,ASGE-ERCP-2026,,"If a stent is removed and another placed in the same duct, the case is a stent exchange."
+ercp_stent_exchange,ercp,Stent removed and replaced in the same duct,,,43276,,per_stent,ercp_sphincterotomy@same_duct,,sheet,ASGE-ERCP-2026;CPT-NOTE-WEB,,
+ercp_dilation,ercp,Balloon dilation of a duct or the ampulla,,,43277,,per_duct,ercp_sphincterotomy@same_duct,,sheet,ASGE-ERCP-2026;NCCI-CH6-2027,,"One unit per duct, however many strictures in it."
+ercp_ablation,ercp,Ablation of a lesion in a duct,,,43278,,one,,,sheet,ASGE-ERCP-2026,,
+ercp_image_interpretation,imaging,Her own reading of the ERCP fluoroscopy images,ducts,biliary,74328,26,one,,check:assumed_default,disputed,CPT-DEF-WEB;MD-2026-12-15,,On by default for every ERCP (she reads her own images; radiology does not bill). Code follows the ducts imaged. Physician prefers 74330 for all cases; code definitions split by duct. Coding team to decide.
+ercp_image_interpretation,imaging,Her own reading of the ERCP fluoroscopy images,ducts,pancreatic,74329,26,one,,check:assumed_default,disputed,CPT-DEF-WEB;MD-2026-12-15,,On by default for every ERCP (she reads her own images; radiology does not bill). Code follows the ducts imaged. Physician prefers 74330 for all cases; code definitions split by duct. Coding team to decide.
+ercp_image_interpretation,imaging,Her own reading of the ERCP fluoroscopy images,ducts,both,74330,26,one,,check:assumed_default,disputed,CPT-DEF-WEB;MD-2026-12-15,,On by default for every ERCP (she reads her own images; radiology does not bill). Code follows the ducts imaged. Physician prefers 74330 for all cases; code definitions split by duct. Coding team to decide.
+ampullectomy,ercp,Removal of a growth at the ampulla,technique,snare,43251,,one,,needs:choice,open,MD-2026-12-15,,Physician has not picked which she uses. EGD-family code reported beside the ERCP codes.
+ampullectomy,ercp,Removal of a growth at the ampulla,technique,emr,43254,,one,,needs:choice,open,MD-2026-12-15,,Physician has not picked which she uses. EGD-family code reported beside the ERCP codes.
+ampullectomy,ercp,Removal of a growth at the ampulla,technique,unlisted,44799,,one,,needs:choice,open,MD-2026-12-15,43251,Physician has not picked which she uses. EGD-family code reported beside the ERCP codes.
+eus_exam,eus,EUS exam without sampling,extent,complete,43259,,one,,,confirmed,ASGE-EUS-2026;MD-2026-12-15,,Default extent is complete unless her text says limited.
+eus_exam,eus,EUS exam without sampling,extent,limited,43237,,one,,,sheet,ASGE-EUS-2026,,Default extent is complete unless her text says limited.
+eus_exam,eus,EUS exam without sampling,extent,esophagus,43231,,one,,,sheet,ASGE-EUS-2026,,Default extent is complete unless her text says limited.
+eus_fna,eus,"EUS-guided needle aspiration or biopsy, any target including liver",extent,complete,43242,,one,eus_exam@always,,confirmed,ASGE-EUS-2026;MD-2026-12-15,,One unit however many passes or targets.
+eus_fna,eus,"EUS-guided needle aspiration or biopsy, any target including liver",extent,limited,43238,,one,eus_exam@always,,sheet,ASGE-EUS-2026,,One unit however many passes or targets.
+eus_fna,eus,"EUS-guided needle aspiration or biopsy, any target including liver",extent,esophagus,43232,,one,eus_exam@always,,sheet,ASGE-EUS-2026,,One unit however many passes or targets.
+eus_injection,eus,"EUS-guided injection or marker placement, e.g. celiac plexus block",,,43253,,one,eus_exam@always,,sheet,ASGE-EUS-2026,,
+eus_cyst_drainage,eus,"Drainage of a pseudocyst through the stomach or duodenum wall, with stent",,,43240,,one,eus_exam@always,,confirmed,ASGE-EUS-2026;MD-2026-12-15;BSC-AXIOS-2023,,Confirmed for pseudocyst. Whether the same code is used for walled-off necrosis was not answered.
+eus_lower_exam,eus,Lower EUS exam without sampling,scope,sigmoidoscopy,45341,,one,,,sheet,ASGE-EUS-2026,,
+eus_lower_exam,eus,Lower EUS exam without sampling,scope,colonoscopy,45391,,one,,,sheet,ASGE-EUS-2026,,
+eus_lower_exam,eus,Lower EUS exam without sampling,scope,stoma,44406,,one,,,sheet,ASGE-EUS-2026,,
+eus_lower_fna,eus,Lower EUS-guided needle aspiration or biopsy,scope,sigmoidoscopy,45342,,one,eus_lower_exam@always,,sheet,ASGE-EUS-2026,,
+eus_lower_fna,eus,Lower EUS-guided needle aspiration or biopsy,scope,colonoscopy,45392,,one,eus_lower_exam@always,,sheet,ASGE-EUS-2026,,
+eus_lower_fna,eus,Lower EUS-guided needle aspiration or biopsy,scope,stoma,44407,,one,eus_lower_exam@always,,sheet,ASGE-EUS-2026,,
+necrosectomy,unlisted,Endoscopic removal of dead pancreatic tissue,,,48999,,per_site,,needs:unlisted,sheet,ASGE-UNLISTED-DEN;MD-2026-12-15;BSC-AXIOS-2023,48105,No dedicated code. Whether a same-session drainage (43240) is also reported is a coding-team question.
+eus_gastrojejunostomy,unlisted,EUS-guided stomach-to-jejunum connection with a stent,,,43999,,per_site,,needs:unlisted,lead,MD-2026-12-15,,
+edge_access,unlisted,EDGE stage 1: EUS-guided access to the excluded stomach with a stent,,,43999,,per_site,,needs:unlisted,open,MD-2026-12-15,,Physician did not name a code for the access stage. The ERCP stage is coded with ordinary ERCP actions.
+eus_hepaticogastrostomy,unlisted,EUS-guided liver-duct-to-stomach drainage,,,47999,,per_site,,needs:unlisted,open,MEMORY,,Unanswered by physician. Site-based unlisted code is a placeholder.
+eus_choledochoduodenostomy,unlisted,EUS-guided bile-duct-to-duodenum drainage,,,47999,,per_site,,needs:unlisted,open,MEMORY,,Unanswered by physician. Placeholder.
+eus_gallbladder_drainage,unlisted,EUS-guided gallbladder drainage,,,47999,,per_site,,needs:unlisted,open,MEMORY,,Unanswered by physician. Placeholder.
+eus_pd_drainage,unlisted,EUS-guided pancreatic duct access or drainage,,,48999,,per_site,,needs:unlisted,open,MEMORY,,Unanswered by physician. Placeholder.
+eus_portal_pressure,unlisted,EUS-guided portal pressure measurement,,,,,none,,needs:no_code,open,TRI-2027,,Physician unsure. Check for a Category III code before any unlisted code.
+transmural_stent_removal,egd,Removal of a drainage stent placed through the stomach wall,,,43247,,one,,,lead,BSC-AXIOS-2023,,
+upper_diagnostic,egd,"Upper endoscopy, looking only",scope,egd,43235,,one,,,sheet,ASGE-EGD-2026,,Family base. Dropped when any other action in the family is present.
+upper_diagnostic,egd,"Upper endoscopy, looking only",scope,esophagoscopy,43200,,one,,,sheet,ASGE-ESO-2026,,Family base. Dropped when any other action in the family is present.
+upper_submucosal_injection,egd,"Injection under the lining, any substance (tattoo, lift, botox)",scope,egd,43236,,one,,,sheet,ASGE-EGD-2026,,Absorbed by mucosal resection or bleeding control on the same lesion.
+upper_submucosal_injection,egd,"Injection under the lining, any substance (tattoo, lift, botox)",scope,esophagoscopy,43201,,one,,,sheet,ASGE-ESO-2026,,Absorbed by mucosal resection or bleeding control on the same lesion.
+upper_biopsy,egd,"Biopsy, one or many",scope,egd,43239,,one,,,confirmed,ASGE-EGD-2026;MD-2026-12-15,,
+upper_biopsy,egd,"Biopsy, one or many",scope,esophagoscopy,43202,,one,,,sheet,ASGE-ESO-2026,,
+upper_tube_placement,egd,Feeding or drainage tube placed through the nose or mouth,scope,egd,43241,,one,,,confirmed,ASGE-EGD-2026;MD-2026-12-15,,
+upper_variceal_injection,egd,Injection treatment of varices,scope,egd,43243,,one,,,sheet,ASGE-EGD-2026,,
+upper_variceal_injection,egd,Injection treatment of varices,scope,esophagoscopy,43204,,one,,,sheet,ASGE-ESO-2026,,
+upper_variceal_banding,egd,Band ligation of varices,scope,egd,43244,,one,,,sheet,ASGE-EGD-2026,,
+upper_variceal_banding,egd,Band ligation of varices,scope,esophagoscopy,43205,,one,,,sheet,ASGE-ESO-2026,,
+upper_dilation_gastroduodenal,egd,"Dilation of a stomach, pylorus, duodenum or anastomosis narrowing",scope,egd,43245,,one,,,sheet,ASGE-EGD-2026,,
+upper_peg,egd,Feeding tube placed through the abdominal wall into the stomach,scope,egd,43246,,one,,,confirmed,ASGE-EGD-2026;MD-2026-12-15,,
+upper_foreign_body,egd,Foreign body or stent retrieval,scope,egd,43247,,one,,,sheet,ASGE-EGD-2026,,
+upper_foreign_body,egd,Foreign body or stent retrieval,scope,esophagoscopy,43215,,one,,,sheet,ASGE-ESO-2026,,
+upper_dilation_wire,egd,Esophageal dilation over a guide wire,scope,egd,43248,,one,,,sheet,ASGE-EGD-2026,,
+upper_dilation_wire,egd,Esophageal dilation over a guide wire,scope,esophagoscopy,43226,,one,,,sheet,ASGE-ESO-2026,,
+upper_dilation_balloon,egd,"Esophageal balloon dilation under 30 mm, through the scope",scope,egd,43249,,one,,,confirmed,ASGE-EGD-2026;MD-2026-12-15;NCCI-CH6-2027,,One unit however many strictures.
+upper_dilation_balloon,egd,"Esophageal balloon dilation under 30 mm, through the scope",scope,esophagoscopy,43220,,one,,,sheet,ASGE-ESO-2026,,One unit however many strictures.
+upper_dilation_balloon_large,egd,Esophageal balloon dilation 30 mm or larger,scope,egd,43233,,one,,,sheet,ASGE-EGD-2026,,
+upper_dilation_balloon_large,egd,Esophageal balloon dilation 30 mm or larger,scope,esophagoscopy,43214,,one,,,sheet,ASGE-ESO-2026,,
+upper_dilation_retrograde,egd,"Esophageal dilation from below, retrograde",scope,esophagoscopy,43213,,one,,,sheet,ASGE-ESO-2026,,
+upper_hot_biopsy,egd,Lesion removal with hot biopsy forceps,scope,egd,43250,,one,,,sheet,ASGE-EGD-2026,,
+upper_hot_biopsy,egd,Lesion removal with hot biopsy forceps,scope,esophagoscopy,43216,,one,,,sheet,ASGE-ESO-2026,,
+upper_snare,egd,Lesion removal with a snare,scope,egd,43251,,one,,,sheet,ASGE-EGD-2026,,
+upper_snare,egd,Lesion removal with a snare,scope,esophagoscopy,43217,,one,,,sheet,ASGE-ESO-2026,,
+upper_endomicroscopy,egd,Optical endomicroscopy,scope,egd,43252,,one,,,sheet,ASGE-EGD-2026,,
+upper_endomicroscopy,egd,Optical endomicroscopy,scope,esophagoscopy,43206,,one,,,sheet,ASGE-ESO-2026,,
+upper_emr,egd,Mucosal resection (lift and resect),scope,egd,43254,,one,upper_submucosal_injection@same_lesion;upper_snare@same_lesion;upper_ablation@same_lesion;upper_hot_biopsy@same_lesion,,sheet,ASGE-EGD-2026,,"Band-assisted resection is still this action, not variceal banding."
+upper_emr,egd,Mucosal resection (lift and resect),scope,esophagoscopy,43211,,one,upper_submucosal_injection@same_lesion;upper_snare@same_lesion;upper_ablation@same_lesion;upper_hot_biopsy@same_lesion,,sheet,ASGE-ESO-2026,,"Band-assisted resection is still this action, not variceal banding."
+upper_bleeding_control,egd,"Control of bleeding, any method (clip, cautery, injection, spray)",scope,egd,43255,,one,upper_submucosal_injection@same_lesion,,confirmed,ASGE-EGD-2026;MD-2026-12-15;NCCI-CH6-2027,,Reported once whatever tools were used. Not reported for bleeding caused by the procedure itself.
+upper_bleeding_control,egd,"Control of bleeding, any method (clip, cautery, injection, spray)",scope,esophagoscopy,43227,,one,upper_submucosal_injection@same_lesion,,sheet,ASGE-ESO-2026,,Reported once whatever tools were used. Not reported for bleeding caused by the procedure itself.
+upper_stretta,egd,Thermal energy to the lower esophageal sphincter for reflux,scope,egd,43257,,one,,,sheet,ASGE-EGD-2026,,
+upper_stent,egd,"Stent placed in the esophagus, stomach or duodenum",scope,egd,43266,,one,,,sheet,ASGE-EGD-2026,,
+upper_stent,egd,"Stent placed in the esophagus, stomach or duodenum",scope,esophagoscopy,43212,,one,,,sheet,ASGE-ESO-2026,,
+upper_ablation,egd,"Ablation of a lesion (radiofrequency, cryo, argon plasma)",scope,egd,43270,,one,,,sheet,ASGE-EGD-2026;MD-2026-12-15,,Physician notes some payers want an unlisted code for cryotherapy.
+upper_ablation,egd,"Ablation of a lesion (radiofrequency, cryo, argon plasma)",scope,esophagoscopy,43229,,one,,,sheet,ASGE-ESO-2026,,Physician notes some payers want an unlisted code for cryotherapy.
+poem,egd,Esophageal muscle-cutting procedure through the mouth (POEM),,,43497,,one,upper_diagnostic@always,,sheet,TRI-2027,,Not reported with a diagnostic upper endoscopy.
+esd_upper,egd,"Submucosal dissection, upper GI tract",,,43498,,one,upper_biopsy@same_lesion;upper_ablation@same_lesion;upper_bleeding_control@same_lesion;upper_emr@same_lesion;endoscopic_suturing@same_lesion,,confirmed,TRI-2027,,"New for 2027. Covers esophagus, stomach or small intestine. Includes closure, same-lesion biopsy, edge ablation and bleeding control. Never with mucosal resection codes."
+gpoem,unlisted,Pylorus muscle-cutting procedure through the mouth (gastric POEM),,,43999,,per_site,,needs:unlisted,sheet,ASGE-UNLISTED-GEN;MD-2026-12-15,,ASGE suggests a surgical pyloroplasty code as the comparison; no code number given.
+zenker_septotomy,unlisted,Flexible endoscopic division of a Zenker diverticulum,,,43499,,per_site,,needs:unlisted,lead,MD-2026-12-15,,
+endovac,unlisted,Endoscopic vacuum (sponge) therapy,site,esophagus,43499,,per_site,,needs:unlisted,lead,MD-2026-12-15;ASGE-UNLISTED-GEN,,Physician says unlisted; site code chosen by location.
+endovac,unlisted,Endoscopic vacuum (sponge) therapy,site,stomach,43999,,per_site,,needs:unlisted,lead,MD-2026-12-15;ASGE-UNLISTED-GEN,,Physician says unlisted; site code chosen by location.
+endoscopic_suturing,unlisted,"Endoscopic suturing or closure of a leak, fistula or perforation, done on its own",site,esophagus,43499,,per_site,,needs:unlisted,lead,BSC-ELS-2024;MD-2026-12-15,,"Closure of a resection defect made in the same session is part of the resection, not this action."
+endoscopic_suturing,unlisted,"Endoscopic suturing or closure of a leak, fistula or perforation, done on its own",site,stomach,43999,,per_site,,needs:unlisted,lead,BSC-ELS-2024;MD-2026-12-15,,"Closure of a resection defect made in the same session is part of the resection, not this action."
+endoscopic_suturing,unlisted,"Endoscopic suturing or closure of a leak, fistula or perforation, done on its own",site,small_intestine,44799,,per_site,,needs:unlisted,lead,BSC-ELS-2024;MD-2026-12-15,,"Closure of a resection defect made in the same session is part of the resection, not this action."
+endoscopic_suturing,unlisted,"Endoscopic suturing or closure of a leak, fistula or perforation, done on its own",site,colon,45399,,per_site,,needs:unlisted,lead,BSC-ELS-2024;MD-2026-12-15,,"Closure of a resection defect made in the same session is part of the resection, not this action."
+endoscopic_suturing,unlisted,"Endoscopic suturing or closure of a leak, fistula or perforation, done on its own",site,rectum,45999,,per_site,,needs:unlisted,lead,BSC-ELS-2024;MD-2026-12-15,,"Closure of a resection defect made in the same session is part of the resection, not this action."
+full_thickness_resection,unlisted,Full-thickness resection with an over-the-scope device,site,esophagus,43499,,per_site,,needs:unlisted,lead,MD-2026-12-15,43254,
+full_thickness_resection,unlisted,Full-thickness resection with an over-the-scope device,site,stomach,43999,,per_site,,needs:unlisted,lead,MD-2026-12-15,43254,
+full_thickness_resection,unlisted,Full-thickness resection with an over-the-scope device,site,small_intestine,44799,,per_site,,needs:unlisted,lead,MD-2026-12-15,43254,
+full_thickness_resection,unlisted,Full-thickness resection with an over-the-scope device,site,colon,45399,,per_site,,needs:unlisted,lead,MD-2026-12-15,45390,
+full_thickness_resection,unlisted,Full-thickness resection with an over-the-scope device,site,rectum,45999,,per_site,,needs:unlisted,lead,MD-2026-12-15,45390,
+pegj,egd,Feeding tube into the jejunum,type,new,44372,,one,,check:variant,lead,MD-2026-12-15,,"New tube through the abdominal wall, or conversion of an existing stomach tube."
+pegj,egd,Feeding tube into the jejunum,type,conversion,44373,,one,,check:variant,lead,MD-2026-12-15,,"New tube through the abdominal wall, or conversion of an existing stomach tube."
+colon_diagnostic,colon,"Colonoscopy, looking only",,,45378,,one,,,sheet,ASGE-COL-2026,,Family base. Dropped when any other colonoscopy action is present.
+colon_foreign_body,colon,Foreign body removal,,,45379,,one,,,sheet,ASGE-COL-2026,,
+colon_biopsy,colon,"Biopsy, or polyp removal with cold forceps",,,45380,,one,,,confirmed,ASGE-COL-2026;MD-2026-12-15,,One unit however many.
+colon_submucosal_injection,colon,"Injection under the lining (tattoo, lift)",,,45381,,one,,,sheet,ASGE-COL-2026,,Absorbed by mucosal resection on the same lesion.
+colon_bleeding_control,colon,"Control of bleeding, any method",,,45382,,one,colon_submucosal_injection@same_lesion,,sheet,ASGE-COL-2026;NCCI-CH6-2027,,Not reported for bleeding caused by the procedure itself.
+colon_hot_biopsy,colon,Lesion removal with hot biopsy forceps,,,45384,,one,,,sheet,ASGE-COL-2026,,
+colon_snare,colon,"Polyp or lesion removal with a snare, hot or cold",,,45385,,one,,,confirmed,ASGE-COL-2026;MD-2026-12-15;NCCI-CH6-2027,,"One unit however many polyps. With a biopsy of a separate lesion, both are reported and the biopsy carries the separate-service modifier."
+colon_dilation,colon,Balloon dilation of a narrowing,,,45386,,one,,,sheet,ASGE-COL-2026;NCCI-CH6-2027,,One unit however many strictures.
+colon_ablation,colon,Ablation of a lesion,,,45388,,one,,,sheet,ASGE-COL-2026,,
+colon_stent,colon,Stent placement,,,45389,,one,,,sheet,ASGE-COL-2026,,
+colon_emr,colon,Mucosal resection (lift and resect),,,45390,,one,colon_submucosal_injection@same_lesion;colon_snare@same_lesion;colon_ablation@same_lesion;colon_hot_biopsy@same_lesion,,confirmed,ASGE-COL-2026;MD-2026-12-15,,"Avulsion, edge ablation and clip closure of the same lesion add nothing (confirmed)."
+colon_decompression,colon,"Decompression, with or without a tube",,,45393,,one,,,sheet,ASGE-COL-2026,,
+colon_banding,colon,Band ligation,,,45398,,one,,,sheet,ASGE-COL-2026,,
+esd_lower,colon,"Submucosal dissection, lower GI tract",,,45991,,one,colon_biopsy@same_lesion;colon_ablation@same_lesion;colon_bleeding_control@same_lesion;colon_emr@same_lesion;endoscopic_suturing@same_lesion,,confirmed,TRI-2027,,"New for 2027. Includes closure, same-lesion biopsy, edge ablation and bleeding control. Never with mucosal resection codes."
+colon_screening_medicare,colon,Medicare screening colonoscopy with nothing done,risk,high,G0105,,one,,check:payer,sheet,ASGE-COL-2026,,"If the screening exam becomes therapeutic, the procedure code is reported with PT (Medicare) or 33 (other payers)."
+colon_screening_medicare,colon,Medicare screening colonoscopy with nothing done,risk,average,G0121,,one,,check:payer,sheet,ASGE-COL-2026,,"If the screening exam becomes therapeutic, the procedure code is reported with PT (Medicare) or 33 (other payers)."
+sig_diagnostic,sig,"Flexible sigmoidoscopy, looking only",,,45330,,one,,,sheet,NCCI-CH6-2027,,
+sig_biopsy,sig,Biopsy,,,45331,,one,,,unsourced,MEMORY,,No society sheet in hand for this family.
+sig_foreign_body,sig,Foreign body removal,,,45332,,one,,,sheet,NCCI-CH6-2027,,
+sig_hot_biopsy,sig,Lesion removal with hot biopsy forceps,,,45333,,one,,,unsourced,MEMORY,,No society sheet in hand for this family.
+sig_bleeding_control,sig,Control of bleeding,,,45334,,one,,,sheet,NCCI-CH6-2027,,
+sig_submucosal_injection,sig,Injection under the lining,,,45335,,one,,,unsourced,MEMORY,,No society sheet in hand for this family.
+sig_decompression,sig,Decompression,,,45337,,one,,,unsourced,MEMORY,,No society sheet in hand for this family.
+sig_snare,sig,Lesion removal with a snare,,,45338,,one,,,unsourced,MEMORY,,No society sheet in hand for this family.
+sig_dilation,sig,Balloon dilation,,,45340,,one,,,sheet,NCCI-CH6-2027,,
+sig_ablation,sig,Ablation of a lesion,,,45346,,one,,,unsourced,MEMORY,,No society sheet in hand for this family.
+sig_stent,sig,Stent placement,,,45347,,one,,,unsourced,MEMORY,,No society sheet in hand for this family.
+sig_emr,sig,Mucosal resection,,,45349,,one,,,sheet,TRI-2027,,
+sig_banding,sig,Band ligation,,,45350,,one,,,sheet,NCCI-CH6-2027,,
+sedation_first,sedation,"Moderate sedation she gives herself, first 15 minutes",payer,medicare,G0500,,first_15_min,,check:payer,sheet,ASGE-EGD-2026,,
+sedation_first,sedation,"Moderate sedation she gives herself, first 15 minutes",payer,other,99152,,first_15_min,,check:payer,unsourced,ASGE-EGD-2026;MEMORY,,Sheets give the range 99151-99157 by age and time; the exact code here is from memory.
+sedation_additional,sedation,Each further 15 minutes of her own moderate sedation,,,99153,,each_extra_15_min,,,sheet,ASGE-EGD-2026,,
+unlisted_other,unlisted,Any other procedure with no dedicated code,site,esophagus,43499,,per_site,,needs:unlisted,sheet,ASGE-UNLISTED-GEN,,She describes the procedure and picks a comparison code.
+unlisted_other,unlisted,Any other procedure with no dedicated code,site,stomach,43999,,per_site,,needs:unlisted,sheet,ASGE-UNLISTED-GEN,,She describes the procedure and picks a comparison code.
+unlisted_other,unlisted,Any other procedure with no dedicated code,site,small_intestine,44799,,per_site,,needs:unlisted,sheet,ASGE-UNLISTED-GEN,,She describes the procedure and picks a comparison code.
+unlisted_other,unlisted,Any other procedure with no dedicated code,site,colon,45399,,per_site,,needs:unlisted,sheet,ASGE-UNLISTED-GEN,,She describes the procedure and picks a comparison code.
+unlisted_other,unlisted,Any other procedure with no dedicated code,site,rectum,45999,,per_site,,needs:unlisted,sheet,ASGE-UNLISTED-GEN,,She describes the procedure and picks a comparison code.
+unlisted_other,unlisted,Any other procedure with no dedicated code,site,liver,47399,,per_site,,needs:unlisted,sheet,ASGE-UNLISTED-GEN,,She describes the procedure and picks a comparison code.
+unlisted_other,unlisted,Any other procedure with no dedicated code,site,biliary,47999,,per_site,,needs:unlisted,sheet,ASGE-UNLISTED-GEN,,She describes the procedure and picks a comparison code.
+unlisted_other,unlisted,Any other procedure with no dedicated code,site,pancreas,48999,,per_site,,needs:unlisted,sheet,ASGE-UNLISTED-GEN,,She describes the procedure and picks a comparison code.
+unlisted_other,unlisted,Any other procedure with no dedicated code,site,gi_diagnostic,91299,,per_site,,needs:unlisted,sheet,ASGE-UNLISTED-GEN,,She describes the procedure and picks a comparison code.

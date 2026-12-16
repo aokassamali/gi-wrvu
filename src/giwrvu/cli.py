@@ -1,12 +1,14 @@
 """Look up fee schedule rows, check practitioner edits and value coded cases."""
 
 import argparse
+import csv
 import re
 import sqlite3
 import sys
 from datetime import date
 from pathlib import Path
 
+from giwrvu.catalog import CatalogError, load_catalog
 from giwrvu.engine.check import Line, MissingData, check
 from giwrvu.engine.value import MODES, CaseValue, value
 from giwrvu.refdata.fee_schedule import (
@@ -16,6 +18,7 @@ from giwrvu.refdata.fee_schedule import (
     configured_pricing,
     configured_release,
     lookup,
+    release_loaded,
 )
 from giwrvu.refdata.ncci import quarter_for_release
 from giwrvu.settings import PROJECT_ROOT
@@ -111,9 +114,22 @@ def run_check(args, root):
     return 0
 
 
+def catalog_check(catalog, database, release):
+    rows = sum(map(len, catalog.actions.values()))
+    print(f"Catalog valid. {rows} action rows and {len(catalog.aliases)} aliases.")
+    if not release_loaded(database, release):
+        print(f"Fee schedule {release} not loaded. Price checks skipped.")
+        return
+    missing, unpriced = catalog.fee_findings(database, release)
+    print(f"{release} codes not found: {', '.join(missing) or 'none'}")
+    print(f"No value outside the unlisted family: {', '.join(unpriced) or 'none'}")
+
+
 def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
     parser = argparse.ArgumentParser(prog="giwrvu", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    catalog = commands.add_parser("catalog", help="Validate the action catalog.")
+    catalog.add_subparsers(dest="operation", required=True).add_parser("check")
     command = commands.add_parser("lookup", help="Look up a local fee schedule row.")
     command.add_argument("code", type=str.upper, metavar="CODE")
     command.add_argument(
@@ -143,6 +159,20 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
         "--release", type=str.upper, help="Defaults to local settings or RVU27A."
     )
     args = parser.parse_args(argv)
+    if args.command == "catalog":
+        try:
+            catalog_check(
+                load_catalog(root / "catalog"),
+                root / DATABASE_PATH,
+                configured_release(root),
+            )
+        except CatalogError as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        except (OSError, ValueError, TypeError, csv.Error, sqlite3.Error):
+            print("Cannot read the catalog, settings or fee schedule.", file=sys.stderr)
+            return 1
+        return 0
     if args.command == "check":
         return run_check(args, root)
     try:

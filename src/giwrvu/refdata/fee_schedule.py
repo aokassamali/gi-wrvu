@@ -196,6 +196,24 @@ def load_fee_schedule(source: Path, database: Path, release: str) -> int:
         return count
 
 
+def release_loaded(database: Path, release: str) -> bool:
+    """Probe an optional release without creating a database on a clean clone."""
+    if not database.is_file():
+        return False
+    uri = database.resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        if not db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE name='fee_schedule'"
+        ).fetchone():
+            return False
+        return (
+            db.execute(
+                "SELECT 1 FROM fee_schedule WHERE release = ? LIMIT 1", (release,)
+            ).fetchone()
+            is not None
+        )
+
+
 def lookup(database: Path, release: str, code: str, modifier: str = "") -> Fee | None:
     uri = database.resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as db:
