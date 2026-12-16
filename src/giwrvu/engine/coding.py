@@ -8,8 +8,16 @@ from pathlib import Path
 
 from giwrvu.catalog import Catalog
 from giwrvu.engine.check import PAIR_MODIFIERS, MissingData, check
-from giwrvu.engine.models import Absorbed, ActionInstance, CodedCase, Reason, Unmapped
-from giwrvu.engine.resolve import resolve
+from giwrvu.engine.models import (
+    Absorbed,
+    ActionInstance,
+    CodedCase,
+    DroppedLine,
+    MatchResult,
+    Reason,
+    Unmapped,
+)
+from giwrvu.engine.resolve import flag_message, resolve
 from giwrvu.engine.value import value
 from giwrvu.refdata.fee_schedule import DEFAULT_RELEASE, lookup, release_loaded
 from giwrvu.refdata.ncci import quarter_for_release
@@ -22,6 +30,7 @@ def _absorb(case, source, target, scope):
         f"{source.row.code} includes {target.row.code} under the {scope.replace('_', ' ')} rule.",
     )
     source.line.explain(reason.key, reason.message)
+    case.dropped.append(DroppedLine(target.line, reason, source.row.code))
     for action in target.sources:
         case.absorbed.append(
             Absorbed(action.action_id, action.span, source.row.action_id, reason)
@@ -294,4 +303,24 @@ def code_case(
                 "Work values are unavailable for this release.",
             )
         )
+    return case
+
+
+def code_match(
+    matched: MatchResult, catalog: Catalog, settings: CodingSettings, **options
+) -> CodedCase:
+    """Keep text evidence with the coded result, including flags on absorbed actions."""
+    case = code_case(
+        matched.actions, catalog, settings, unmapped=matched.unmapped, **options
+    )
+    case.not_coded.extend(matched.not_coded)
+    case.history.extend(matched.history)
+    case.size_notes.extend(matched.size_notes)
+    case.reasons.extend(matched.reasons)
+    reported = set(case.flags)
+    for action in matched.actions:
+        for key in action.flags:
+            if key not in reported:
+                case.reasons.append(Reason(key, flag_message(key), action.action_id))
+                reported.add(key)
     return case

@@ -3,7 +3,13 @@
 from dataclasses import dataclass, replace
 
 from giwrvu.catalog import SPECIAL, Action, Catalog
-from giwrvu.engine.models import ActionInstance, CodedCase, CodedLine, Reason
+from giwrvu.engine.models import (
+    ActionInstance,
+    CodedCase,
+    CodedLine,
+    DroppedLine,
+    Reason,
+)
 from giwrvu.refdata.fee_schedule import Fee
 from giwrvu.settings import CodingSettings
 
@@ -174,6 +180,17 @@ def _defaults(case, catalog, settings):
     return defaults
 
 
+def _line(row, source, units=1):
+    return CodedLine(
+        row.code,
+        units=units,
+        action_ids=[row.action_id],
+        comparator=row.comparator,
+        spans=[source.span] if source.span is not None else [],
+        label=row.label,
+    )
+
+
 def resolve(
     case: CodedCase, catalog: Catalog, settings: CodingSettings
 ) -> list[Candidate]:
@@ -202,32 +219,28 @@ def resolve(
             row.flag == "check:debris_found"
             and action.attrs.get("debris_found") is False
         ):
-            case.reasons.append(
-                Reason(
-                    "nothing_removed",
-                    f"Omitted {row.code} because nothing was removed.",
-                    name,
-                )
+            reason = Reason(
+                "nothing_removed",
+                f"Omitted {row.code} because nothing was removed.",
+                name,
             )
+            case.reasons.append(reason)
+            case.dropped.append(DroppedLine(_line(row, action), reason))
             continue
         if (
             name.endswith("_bleeding_control")
             and action.attrs.get("procedure_caused") is True
         ):
-            case.reasons.append(
-                Reason(
-                    "procedure_bleeding",
-                    f"Omitted {row.code} because the procedure caused the bleeding.",
-                    name,
-                )
+            reason = Reason(
+                "procedure_bleeding",
+                f"Omitted {row.code} because the procedure caused the bleeding.",
+                name,
             )
+            case.reasons.append(reason)
+            case.dropped.append(DroppedLine(_line(row, action), reason))
             continue
         for source, units in _units(case, row, action):
-            line = CodedLine(
-                row.code, units=units, action_ids=[name], comparator=row.comparator
-            )
-            if source.span is not None:
-                line.spans.append(source.span)
+            line = _line(row, source, units)
             item = Candidate(row, [source], line)
             if assumed:
                 line.explain(

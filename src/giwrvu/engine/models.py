@@ -113,6 +113,7 @@ class CodedLine:
     spans: list[Span] = field(default_factory=list)
     comparator: str = ""
     reasons: list[Reason] = field(default_factory=list)
+    label: str = ""
 
     @property
     def flags(self) -> list[str]:
@@ -131,6 +132,13 @@ class CodedLine:
         return Line(self.code, tuple(self.modifiers), self.units)
 
 
+@dataclass(frozen=True)
+class DroppedLine:
+    line: CodedLine
+    reason: Reason
+    included_by: str | None = None
+
+
 @dataclass
 class CodedCase:
     actions: list[ActionInstance]
@@ -139,6 +147,7 @@ class CodedCase:
     absorbed: list[Absorbed] = field(default_factory=list)
     reasons: list[Reason] = field(default_factory=list)
     valuation: CaseValue | None = None
+    dropped: list[DroppedLine] = field(default_factory=list)
     not_coded: list[Unmapped] = field(default_factory=list)
     history: list[HistorySpan] = field(default_factory=list)
     size_notes: list[SizeNote] = field(default_factory=list)

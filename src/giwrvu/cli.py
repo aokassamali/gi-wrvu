@@ -12,9 +12,8 @@ from pathlib import Path
 
 from giwrvu.catalog import CONTEXTS, CatalogError, load_catalog
 from giwrvu.engine.check import Line, MissingData, check
-from giwrvu.engine.coding import code_case
-from giwrvu.engine.models import CodedCase, Reason
-from giwrvu.engine.resolve import flag_message
+from giwrvu.engine.coding import code_match
+from giwrvu.engine.models import CodedCase
 from giwrvu.engine.value import MODES, CaseValue, value
 from giwrvu.extract.matcher import Matcher
 from giwrvu.refdata.fee_schedule import (
@@ -125,26 +124,14 @@ def run_code(args, root, catalog):
         settings = load_settings(root)
         release, mode = settings.fee_schedule_release, settings.credit_mode
     matched = Matcher(catalog).match(args.text, args.context)
-    case = code_case(
-        matched.actions,
+    case = code_match(
+        matched,
         catalog,
         settings,
-        unmapped=matched.unmapped,
         database=root / DATABASE_PATH,
         release=release,
         mode=mode,
     )
-    case.not_coded.extend(matched.not_coded)
-    case.history.extend(matched.history)
-    case.size_notes.extend(matched.size_notes)
-    case.reasons.extend(matched.reasons)
-    # Keep evidence from absorbed actions visible even when no separate line remains.
-    reported = set(case.flags)
-    for action in matched.actions:
-        for key in action.flags:
-            if key not in reported:
-                case.reasons.append(Reason(key, flag_message(key), action.action_id))
-                reported.add(key)
     if args.json:
         data = asdict(case)
         data.update(
