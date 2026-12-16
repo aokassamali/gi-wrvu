@@ -2,7 +2,12 @@
 name = "giwrvu"
 version = "0.1.0"
 requires-python = "==3.12.*"
-dependencies = []
+dependencies = [
+    "fastapi>=0.168.1",
+    "jinja2>=3.1.6",
+    "python-multipart>=0.0.34",
+    "uvicorn>=0.57.0",
+]
 
 [project.scripts]
 giwrvu = "giwrvu.cli:main"
@@ -13,6 +18,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.18.1",
     "pytest>=9,<10",
     "ruff>=0.14,<1",
 ]
