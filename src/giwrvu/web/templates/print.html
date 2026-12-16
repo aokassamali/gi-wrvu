@@ -5,12 +5,21 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>{{ month }} · Procedure summary</title>
   <link rel="stylesheet" href="/static/tracker.css">
+  <meta name="htmx-config" content='{"historyCacheSize":0,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true}'>
+  <script defer src="/static/htmx-2.0.8.min.js"></script>
   <script defer src="/static/tracker.js"></script>
 </head>
 <body class="printing">
   <main class="wrap">
     <div class="bar screen-only">
       <a href="/month?month={{ month }}">Back to Month</a><span class="spacer"></span>
+      {% if report.pay and report.hospital.ytd %}
+        <input id="print-month" type="hidden" name="month" value="{{ month }}">
+        <label><input type="checkbox" name="include_pay" value="1" autocomplete="off"
+          hx-get="/month/print" hx-include="#print-month" hx-select="#hospital"
+          hx-target="#hospital" hx-swap="outerHTML" hx-disabled-elt="this, [data-print]"
+          {% if include_pay %}checked{% endif %}> Include pay figures</label>
+      {% endif %}
       <button type="button" class="primary" data-print>Print summary</button>
     </div>
     {% block content %}{% endblock %}

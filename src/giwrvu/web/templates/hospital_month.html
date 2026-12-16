@@ -1,6 +1,6 @@
 {% set h = r.hospital %}
 {% set f = hospital_fields %}
-{% set show_dollars = pay and not printing %}
+{% set show_dollars = pay and (not printing or include_pay) %}
 {% if not printing or h.ytd %}
 <section class="ledger hospital" id="hospital">
   <h2>What the hospital reported <span>{{ p.month.strftime('%B %Y') }}</span></h2>
@@ -31,7 +31,7 @@
     <table class="numbers hospital-gaps">
       <thead>
         <tr><th>Period</th><th>Measure</th><th>My log</th><th>Hospital</th><th>Gap</th>
-          {% if show_dollars %}<th>Gap at my rate</th>{% endif %}</tr>
+          {% if show_dollars %}<th>Gap at my rate{% if printing %} · estimate{% endif %}</th>{% endif %}</tr>
       </thead>
       {% for label, item in [('Month',h.month), ('Contract YTD',h.ytd)] if item %}
       <tbody>

@@ -1032,3 +1032,26 @@ def test_hospital_source_is_checked_and_invalid_totals_do_not_replace_an_entry(
             and row["visit_count"] is None
         )
     assert "2099-02" == client.get("/month").context["month"]
+
+
+def test_print_hospital_pay_gap_is_an_estimate_only_when_selected(client):
+    client.post(
+        "/settings/contract", data={"rate_per_wrvu": "22", "base_salary": "10000"}
+    )
+    client.post(
+        "/month/hospital", data={"month": "2099-01", "case_count": "1", "wrvu": "1.5"}
+    )
+    url = "/month/print?month=2099-01"
+    default = client.get(url).text
+    assert "Include pay figures" in default and 'name="include_pay"' in default
+    assert "$" not in default and "checked" not in default
+    assert (
+        "What the hospital reported" in default and "Possible explanations" in default
+    )
+    selected = client.get(url + "&include_pay=1").text
+    assert "Include pay figures" in selected and "checked" in selected
+    assert (
+        "$33.00" in selected and "Gap at my rate" in selected and "estimate" in selected
+    )
+    assert "Performance pay" not in selected and "10,000" not in selected
+    assert "$" not in client.get(url).text

@@ -60,6 +60,7 @@ def register_month(app, database, settings, catalog, render):
             report=report,
             month=month,
             printing=printing,
+            include_pay=printing and request.query_params.get("include_pay") == "1",
             loaded=loaded,
             mode=contract.credit_mode,
             credit_basis=DATE_BASES[contract.credit_date_basis],
