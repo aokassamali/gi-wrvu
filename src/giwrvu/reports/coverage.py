@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import TextIO
 
+from giwrvu.agreements import saved_agreements
 from giwrvu.catalog import Catalog
 from giwrvu.engine.coding import code_match
 from giwrvu.extract.matcher import Matcher
@@ -148,6 +149,7 @@ def measure(
     report = Coverage()
     reviewed = saved_reviews(database)
     comparisons = saved_comparisons(database)
+    agreed = saved_agreements(database)
     coding = saved_coding_defaults(database, settings or CodingSettings())
     release, why, loaded = _select_release(database, release, settings)
     report.release_message = (
@@ -178,6 +180,7 @@ def measure(
             database=database,
             reviewed=reviewed,
             comparisons=comparisons,
+            agreements=agreed,
             release=release,
             coverage_edits=edits,
             mode=settings.credit_mode if settings else "full",

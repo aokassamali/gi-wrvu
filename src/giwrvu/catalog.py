@@ -45,6 +45,10 @@ class Action:
     comparator: str
     notes: str
 
+    @property
+    def unlisted(self):
+        return self.family == "unlisted" or self.variant_value == "unlisted"
+
 
 @dataclass(frozen=True)
 class Alias:

@@ -6,6 +6,8 @@ from datetime import date
 from itertools import combinations
 from pathlib import Path
 
+from giwrvu.agreements import key as agreement_key
+from giwrvu.agreements import saved_agreements
 from giwrvu.catalog import Catalog
 from giwrvu.engine.check import PAIR_MODIFIERS, MissingData, check
 from giwrvu.engine.models import (
@@ -290,6 +292,33 @@ def _secondary(items):
             )
 
 
+def _unlisted(item, decisions, comparisons, agreements):
+    line = item.line
+    site = item.sources[0].attrs.get("site", "")
+    answer = decisions.comparison(line, site) if decisions else None
+    if answer is None:
+        if decisions and decisions.changed_option(line):
+            return
+        answer = comparisons.get((item.row.action_id, site))
+    agreement = agreements.get(agreement_key(item.row))
+    if agreement is None and answer is None:
+        return
+    line.reasons[:] = [
+        r for r in line.reasons if r.key not in {"needs:unlisted", "needs:manual_value"}
+    ]
+    if agreement:
+        line.agreed_wrvu = agreement.work_rvu
+        line.agreed_on = agreement.agreed_on
+        line.comparator = answer or line.comparator
+        line.explain("agreed_value", f"Agreed value, entered {agreement.agreed_on}")
+    else:
+        line.comparator = answer
+        line.explain(
+            "comparison_answered",
+            "Comparison selected." if answer else "Left without a value.",
+        )
+
+
 def code_case(
     actions: Sequence[ActionInstance],
     catalog: Catalog,
@@ -303,6 +332,7 @@ def code_case(
     decisions=None,
     reviewed=None,
     comparisons=None,
+    agreements=None,
     coverage_edits: LoadedEdits | None = None,
 ) -> CodedCase:
     """Keep the evidence for every provisional line. No case is saved."""
@@ -359,16 +389,30 @@ def code_case(
         if item.unlisted:
             item.line.explain("needs:unlisted", flag_message("needs:unlisted"))
         case.lines.append(item.line)
-    if priced:
+    if comparisons is None:
+        comparisons = saved_comparisons(database)
+    if agreements is None and any(item.unlisted for item in items):
+        agreements = saved_agreements(database)
+    agreed_values = {}
+    for index, item in enumerate(items):
+        if item.unlisted:
+            _unlisted(item, decisions, comparisons, agreements)
+            if item.line.agreed_wrvu is not None:
+                agreed_values[index] = item.line.agreed_wrvu
+    if priced or agreed_values:
         case.valuation = value(
             [line.as_line() for line in case.lines],
             release,
             mode,
-            database=database,
+            database=database if priced else None,
+            agreed_values=agreed_values,
             both=True,
         )
+    if priced:
         for line, amount in zip(case.lines, case.valuation.lines, strict=True):
-            if amount.credited is None:
+            if amount.credited is None and not any(
+                r.key == "comparison_answered" for r in line.reasons
+            ):
                 line.explain(
                     "needs:manual_value", f"{line.code} needs a manual work value."
                 )
@@ -379,28 +423,6 @@ def code_case(
                 "Work values are unavailable for this release.",
             )
         )
-    if comparisons is None:
-        comparisons = saved_comparisons(database)
-    for item in items:
-        if not item.unlisted:
-            continue
-        line = item.line
-        site = item.sources[0].attrs.get("site", "")
-        answer = decisions.comparison(line, site) if decisions else None
-        if answer is None:
-            answer = comparisons.get((item.row.action_id, site))
-        if answer is not None:
-            # A comparison supports review. It never supplies a work value.
-            line.comparator = answer
-            line.reasons[:] = [
-                r
-                for r in line.reasons
-                if r.key not in {"needs:unlisted", "needs:manual_value"}
-            ]
-            line.explain(
-                "comparison_answered",
-                "Comparison selected." if answer else "Left without a value.",
-            )
     return case
 
 
@@ -423,13 +445,13 @@ def code_match(
     answered = [
         line
         for line in case.lines
-        if any(r.key == "comparison_answered" for r in line.reasons)
+        if line.agreed_on or any(r.key == "comparison_answered" for r in line.reasons)
     ]
     for action in matched.actions:
         if options.get("decisions") and action.reference in dropped:
             continue
         for key in action.flags:
-            if key == "needs:unlisted" and any(
+            if key in {"needs:unlisted", "needs:manual_value"} and any(
                 action.action_id in line.action_ids
                 and (
                     action.span in line.spans

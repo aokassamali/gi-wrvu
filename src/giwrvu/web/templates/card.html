@@ -44,6 +44,7 @@
                   {% set inclusion = guidebook.inclusion(line.drop_reason) %}
                   <div class="reason">{% if inclusion %}<a href="/guide#{{ inclusion }}">{{ line.why }}</a>{% else %}{{ line.why }}{% endif %}{% if line.included_by %} ({{ line.included_by }}){% endif %}</div>
                 {% else %}
+                  {% if line.agreed_on %}<div class="subtle">Agreed value, entered {{ line.agreed_on }}</div>{% endif %}
                   {% if line.comparator_code %}<div>Comparator {{ line.comparator_code }}</div>{% endif %}
                 {% endif %}
                 {% for flag in line.flags %}
@@ -54,7 +55,7 @@
               {% if editable %}{% include "line_controls.html" %}{% endif %}
             </td>
             <td class="num">{{ line.units }}</td>
-            <td class="num">{{ '—' if line.dropped else line.credit }}</td>
+            <td class="num"{% if line.agreed_on %} title="agreed value"{% endif %}>{{ '—' if line.dropped else line.credit }}</td>
           </tr>
         {% endfor %}
       </tbody>

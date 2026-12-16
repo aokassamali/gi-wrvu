@@ -26,14 +26,23 @@ def line_credits(db, active, release, available):
             Line(row["code"], tuple(json.loads(row["modifiers"])), row["units"])
             for row in active
         ]
-        result = value(codes, release, "modifier_adjusted", database=db)
+        # The per-unit amount is part of the line snapshot, even if the
+        # hospital agreement or the active fee release has since changed.
+        agreed = {
+            i: Decimal(row["agreed_wrvu"])
+            for i, row in enumerate(active)
+            if row["agreed_wrvu"] is not None
+        }
+        result = value(
+            codes, release, "modifier_adjusted", database=db, agreed_values=agreed
+        )
         return [Price(item.full, item.adjusted) for item in result.lines]
     return [
         Price(
             Decimal(row["wrvu_full"]) if row["wrvu_full"] is not None else None,
             Decimal(row["wrvu_adjusted"]) if row["wrvu_adjusted"] is not None else None,
         )
-        if row["release"] == release
+        if row["release"] == release or row["agreed_wrvu"] is not None
         else Price(None, None)
         for row in active
     ]

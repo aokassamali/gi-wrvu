@@ -1,6 +1,7 @@
 """Source offsets are half-open character offsets in the original case text."""
 
 from dataclasses import dataclass, field, replace
+from decimal import Decimal
 from typing import Literal
 
 from giwrvu.engine.check import Line
@@ -142,6 +143,8 @@ class CodedLine:
     label: str = ""
     review_key: str = ""
     origin: Literal["suggested", "edited"] = "suggested"
+    agreed_wrvu: Decimal | None = None
+    agreed_on: str | None = None
 
     @property
     def flags(self) -> list[str]:

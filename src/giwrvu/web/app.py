@@ -14,6 +14,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from giwrvu import agreements
 from giwrvu.catalog import load_catalog
 from giwrvu.contract import (
     DATE_BASES,
@@ -290,6 +291,8 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
             coding = coding_defaults(db, settings)
             available = releases(db)
             bases = available_bases(db)
+            agreed = agreements.read_agreements(db, include_estimates=True)
+            count_agreed = agreements.enabled(db)
             entries = db.execute(
                 "SELECT * FROM reviewed_rows ORDER BY reviewed_on DESC, label"
             ).fetchall()
@@ -314,6 +317,10 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
             else {},
             entries=entries,
             comparisons=comparisons,
+            count_agreed=count_agreed,
+            agreed_rows=[
+                (r, agreed.get(agreements.key(r))) for r in agreements.options(catalog)
+            ],
         )
 
     def save_preferences(request, group, fields):
@@ -321,12 +328,15 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
             with connect(database) as db:
                 if group == "coding":
                     save_coding_defaults(db, catalog, fields)
+                elif group == "agreed":
+                    reviewer.update_agreements(db, fields)
                 else:
                     save_contract(db, settings, fields)
         except ValueError as exc:
             return settings_page(request, error=str(exc))
         return RedirectResponse(f"/settings?saved={group}#{group}", 303)
 
+    @app.post("/settings/agreed")
     @app.post("/settings/contract")
     @app.post("/settings/coding")
     async def save_choices(request: Request):

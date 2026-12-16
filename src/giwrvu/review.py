@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 
+from giwrvu.agreements import line_key, read_agreements, save_agreement
 from giwrvu.catalog import Catalog
 from giwrvu.engine.choices import (
     ReviewError,
@@ -119,6 +120,33 @@ class Review:
             )
         return []
 
+    def update_agreements(self, db, fields):
+        # Only recalculate unconfirmed cases whose effective agreement changed.
+        before = read_agreements(db)
+        save_agreement(db, self.catalog, fields)
+        after = read_agreements(db)
+        changed = {
+            k for k in before.keys() | after.keys() if before.get(k) != after.get(k)
+        }
+        if not changed:
+            return
+        rows = db.execute(
+            """SELECT c.case_id,c.details,l.action_id,l.code,l.review_key
+               FROM cases c JOIN case_lines l USING(case_id)
+               WHERE c.status!='confirmed' AND NOT l.dropped"""
+        )
+        cases = {
+            r["case_id"]
+            for r in rows
+            if line_key(self.catalog, r, r["details"]) in changed
+        }
+        for case_id in cases:
+            row = _case(db, case_id)
+            self._recalculate(db, row, json.loads(row["review_state"]))
+            db.execute(
+                "UPDATE cases SET revision=revision+1 WHERE case_id=?", (case_id,)
+            )
+
     def confirm_clear(self, case_id, expected=None):
         """Bulk confirmation is scoped to exactly the displayed site and date."""
         with connect(self.database) as db:
@@ -185,6 +213,16 @@ class Review:
                     db.execute(
                         "UPDATE cases SET status='draft' WHERE case_id=?", (case_id,)
                     )
+                    current = read_agreements(db)
+                    if any(
+                        not line["dropped"]
+                        and (
+                            line["agreed_on"]
+                            or line_key(self.catalog, line, row["details"]) in current
+                        )
+                        for line in lines
+                    ):
+                        self._recalculate(db, row, json.loads(row["review_state"]))
                 else:
                     self._rerun(db, row, lines, operation, fields)
                 updated = _case(db, case_id)
@@ -218,6 +256,9 @@ class Review:
             )
             if answer:
                 remember_comparison(db, *answer)
+        self._recalculate(db, row, state)
+
+    def _recalculate(self, db, row, state):
         decisions = Decisions(state, self.catalog)
         raw = row["raw_text"]
         _, match = next(
@@ -245,6 +286,7 @@ class Review:
             decisions=decisions,
             reviewed=reviewed_rows(db),
             comparisons=comparison_answers(db),
+            agreements=read_agreements(db),
         )
         save_case(
             db,

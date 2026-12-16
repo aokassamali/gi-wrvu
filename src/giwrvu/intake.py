@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
+from giwrvu.agreements import read_agreements
 from giwrvu.catalog import CONTEXTS, SPECIAL, Catalog, load_catalog
 from giwrvu.engine.coding import code_match
 from giwrvu.engine.models import (
@@ -73,6 +74,12 @@ def initialize(
         if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='visits'").fetchone():
             db.executescript(
                 MIGRATION.with_name("010_visits.sql").read_text(encoding="utf-8")
+            )
+        if not db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE name='agreed_values'"
+        ).fetchone():
+            db.executescript(
+                MIGRATION.with_name("013_agreed_values.sql").read_text(encoding="utf-8")
             )
         if new_log and not use_golden_settings:
             db.execute(
@@ -170,6 +177,8 @@ def _line_rows(case, release):
             "action_id": line.action_ids[0],
             "label": line.label,
             "comparator_code": line.comparator or None,
+            "agreed_wrvu": _decimal(line.agreed_wrvu),
+            "agreed_on": line.agreed_on,
             "flag_level": line.level,
             "reasons": json.dumps(line.flags),
             "spans": json.dumps(sorted(set(spans))),
@@ -352,6 +361,7 @@ def intake(
         settings = coding_defaults(db, settings)
         reviewed = reviewed_rows(db)
         comparisons = comparison_answers(db)
+        agreed = read_agreements(db)
         for raw, match in _read_cases(matcher, text, context, findings):
             case = code_match(
                 match,
@@ -363,6 +373,7 @@ def intake(
                 mode=settings.credit_mode,
                 reviewed=reviewed,
                 comparisons=comparisons,
+                agreements=agreed,
             )
             if preview:
                 row = _case_row(

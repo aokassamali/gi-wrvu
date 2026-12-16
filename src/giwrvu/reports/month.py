@@ -7,6 +7,7 @@ from decimal import Decimal
 from itertools import groupby
 from typing import NamedTuple
 
+from giwrvu.agreements import line_key, read_agreements
 from giwrvu.contract import Contract, releases
 from giwrvu.engine.choices import unlisted
 from giwrvu.engine.pay import Pay, Period, pay, rounded, shift
@@ -78,6 +79,8 @@ class MissingLine:
     code: str
     comparison: str | None
     work: Decimal | None
+    agreed: Decimal | None = None
+    using_agreed: bool = False
 
 
 @dataclass
@@ -86,6 +89,7 @@ class Code:
     count: int = 0
     units: int = 0
     credit: Decimal | None = None
+    using_agreed: bool = False
 
 
 class Figures(NamedTuple):
@@ -123,6 +127,8 @@ class Month:
     unlisted: list[MissingLine] = field(default_factory=list)
     unvalued: list[MissingLine] = field(default_factory=list)
     unlisted_estimate: Decimal = ZERO
+    agreed_estimate: Decimal = ZERO
+    agreed_credited: Decimal = ZERO
     by_type: list[Breakdown] = field(default_factory=list)
     top: list[Code] = field(default_factory=list)
     trend: list[tuple[date, Decimal | None]] = field(default_factory=list)
@@ -217,14 +223,22 @@ def _record_code(codes, code, units, amount):
         frequent.credit = (frequent.credit or ZERO) + amount
 
 
-def _record_lines(report, codes, db, lines, catalog, selected, available):
+def _record_lines(report, codes, db, lines, catalog, selected, available, estimates):
     for row, amount in zip(lines, selected, strict=True):
         code = row["code"]
-        if row["status"] == "confirmed":
+        confirmed = row["status"] == "confirmed"
+        using_agreed = row["agreed_wrvu"] is not None
+        if confirmed:
             _record_code(codes, code, row["units"], amount)
+            if using_agreed:
+                codes[code].using_agreed = True
+                report.agreed_credited += amount
         comparator = row["comparator_code"]
         listed = (
-            comparator or unlisted(catalog, row) or "needs:unlisted" in row["reasons"]
+            using_agreed
+            or comparator
+            or unlisted(catalog, row)
+            or "needs:unlisted" in row["reasons"]
         )
         if not listed and amount is not None:
             continue
@@ -235,8 +249,16 @@ def _record_lines(report, codes, db, lines, catalog, selected, available):
         line = MissingLine(row["case_id"], row["status"], code, comparator, work)
         if listed:
             report.unlisted.append(line)
+            if using_agreed:
+                line.agreed = amount
+                line.using_agreed = True
+                continue
             if work is not None:
                 report.unlisted_estimate += work
+            agreement = estimates.get(line_key(catalog, row, row["details"]))
+            if agreement:
+                line.agreed = agreement.work_rvu * row["units"]
+                report.agreed_estimate += line.agreed
         else:
             report.unvalued.append(line)
 
@@ -249,7 +271,8 @@ def _dated_cases(db, bounds, basis):
     rows = db.execute(
         """SELECT c.case_id,c.service_date,c.family,c.status,c.duration_minutes,c.details,
                   c.complex,c.complex_reason,l.line_id,l.code,l.units,l.action_id,
-                  l.release,l.modifiers,l.reasons,l.comparator_code,l.wrvu_full,l.wrvu_adjusted
+                  l.release,l.modifiers,l.reasons,l.comparator_code,l.wrvu_full,l.wrvu_adjusted,
+                  l.review_key,l.agreed_wrvu
            FROM cases c LEFT JOIN case_lines l ON l.case_id=c.case_id AND NOT l.dropped
            WHERE length(c.service_date)>=7
              AND ((c.service_date>=? AND c.service_date<?) OR (? AND c.status='confirmed'))
@@ -439,6 +462,7 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
     report.year_only_visits = db.execute(
         "SELECT count(*) FROM visits WHERE service_date=?", (month[:4],)
     ).fetchone()[0]
+    estimates = read_agreements(db, include_estimates=True)
     for case, complex_case, active, selected in current:
         if case.status == "draft":
             report.drafts.append(case)
@@ -453,7 +477,9 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
             and case.duration * 2 >= case.typical * 3
         ):
             report.ran_long.append(case)
-        _record_lines(report, codes, db, active, catalog, selected, available)
+        _record_lines(
+            report, codes, db, active, catalog, selected, available, estimates
+        )
     report.top = sorted(codes.values(), key=lambda x: (-x.count, x.code))[:10]
     for i in range(-3, 1):
         m = shift(first, i)

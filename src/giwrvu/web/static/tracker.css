@@ -465,3 +465,12 @@ dialog h2 { margin: 0; font-size: 18px; }
 .line-group { margin:14px 0; font-variant-numeric:tabular-nums; }
 .line-group .numbers :is(th,td):not(:last-child) { text-align:left; }
 .line-group .numbers td small { margin-top:2px; }
+
+.agreed-toggle { margin-top: 0; }
+.agreed-toggle label { display: flex; align-items: center; gap: 8px; }
+.agreed-toggle input[type=checkbox] { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
+.agreements { margin-block: 12px; min-width: 790px; }
+.agreements th:first-child { width: 32%; }
+.agreements input[type=number] { width: 6em; }
+.agreements input[type=text] { min-width: 10em; width: 100%; }
+.agreements td:last-child { white-space: nowrap; }

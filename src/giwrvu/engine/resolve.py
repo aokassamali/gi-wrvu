@@ -88,7 +88,7 @@ class Candidate:
 
     @property
     def unlisted(self) -> bool:
-        return self.row.family == "unlisted" or self.row.variant_value == "unlisted"
+        return self.row.unlisted
 
     def modify(self, modifier: str, key: str, message: str, *, other=None):
         if (

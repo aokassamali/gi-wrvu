@@ -185,20 +185,32 @@
     {% else %}<p class="subtle">No confirmed cases in these four months.</p>{% endif %}
   </section>
 
-  {% if not printing %}<h2 class="group">Earned nothing</h2>{% endif %}
   <section class="ledger">
-    <h2>Unlisted lines <span>Separate from credit</span></h2>
+    <h2>Unlisted lines</h2>
     {% if r.unlisted %}
-      <table class="numbers">
-        <thead><tr><th>Case</th><th>Status</th><th>Code</th><th>Comparison</th><th>Work wRVUs</th></tr></thead>
-        <tbody>
-          {% for item in r.unlisted %}<tr><td>{{ ref(item) }}</td><td>{{ item.status|replace('_',' ') }}</td><td>{{ item.code }}</td><td>{{ item.comparison or '—' }}</td><td>{{ number(item.work) }}</td></tr>{% endfor %}
-        </tbody>
-      </table>
+      <div class="scroll-table">
+        <table class="numbers">
+          <thead><tr><th>Case</th><th>Status</th><th>Code</th><th>Comparison</th><th>Comparison wRVUs</th><th>Agreed wRVUs</th></tr></thead>
+          <tbody>
+            {% for item in r.unlisted %}
+              <tr>
+                <td>{{ ref(item) }}</td><td>{{ item.status|replace('_',' ') }}</td>
+                <td>{{ item.code }}</td><td>{{ item.comparison or '—' }}</td><td>{{ number(item.work) }}</td>
+                <td>{{ number(item.agreed) }}{% if item.using_agreed %} · agreed value{% elif item.agreed is not none %} · estimate{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
     {% else %}<p class="subtle">No unlisted lines this month.</p>{% endif %}
-    <div class="ledger-row sum">Estimate of unvalued work <strong>{{ number(r.unlisted_estimate) }} wRVUs</strong></div>
+    {% if r.unlisted|selectattr('using_agreed')|list %}
+      <div class="ledger-row sum">Confirmed credit from agreed values <strong>{{ number(r.agreed_credited) }} wRVUs</strong></div>
+    {% endif %}
+    <div class="ledger-row">Estimate of unvalued work · comparison codes <strong>{{ number(r.unlisted_estimate) }} wRVUs</strong></div>
+    <div class="ledger-row">Estimate of unvalued work · agreed values <strong>{{ number(r.agreed_estimate) }} wRVUs</strong></div>
   </section>
   {% if not printing %}
+  <h2 class="group">Earned nothing</h2>
   <section class="ledger">
     <h2>Other lines with no value</h2>
     {% for day, code in r.unvalued_visits %}
@@ -241,7 +253,7 @@
     <table class="numbers">
       <thead><tr><th>Code</th><th>Count</th><th>Units</th><th>Credited wRVUs</th></tr></thead>
       <tbody>{% for item in r.top %}
-        <tr><td>{{ item.code }}</td><td>{{ item.count }}</td><td>{{ item.units }}</td><td>{{ number(item.credit) }}</td></tr>
+        <tr><td>{{ item.code }}{% if item.using_agreed %}<small>includes agreed value</small>{% endif %}</td><td>{{ item.count }}</td><td>{{ item.units }}</td><td>{{ number(item.credit) }}</td></tr>
       {% endfor %}</tbody>
     </table>
     {% else %}<p class="subtle">No confirmed codes this month.</p>{% endif %}

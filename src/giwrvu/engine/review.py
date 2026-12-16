@@ -178,7 +178,7 @@ class Decisions:
                 _edited(line)
             elif source.reference in self.state.get("variants", {}):
                 original = self.state.get("original_codes", {}).get(source.reference)
-                _edited(line, original != line.code)
+                _edited(line, original != line.code or self.changed_option(line))
             if "units" in edit:
                 _edited(line, edit["units"] != line.units)
                 line.units = edit["units"]
@@ -288,6 +288,9 @@ class Decisions:
         if "51" not in line.modifiers:
             _discard(line.reasons, {"check:modifier_51", "saved_default_51"})
         _edited(line, original != line.modifiers)
+
+    def changed_option(self, line):
+        return line.review_key in self.state.get("changed_options", {})
 
     def comparison(self, line, site):
         choice = self.state.get("comparisons", {}).get(line.review_key, {})

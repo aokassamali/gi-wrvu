@@ -1,0 +1,43 @@
+<h2 class="group" id="agreed">Agreed values for unlisted procedures</h2>
+<section class="panel preferences">
+  <form class="form-end agreed-toggle" method="post" action="/settings/agreed">
+    <input type="hidden" name="operation" value="toggle">
+    <label><input type="checkbox" name="enabled"{% if count_agreed %} checked{% endif %}> Count agreed values toward credit</label>
+    <button class="primary">Save setting</button>
+  </form>
+  <p class="subtle">Confirmed cases keep their credit until reopened. When off, agreed values on new cases appear as estimates only.</p>
+  {% if saved == "agreed" %}<p role="status">Agreed values saved</p>{% endif %}
+  <details{% if saved == "agreed" %} open{% endif %}>
+    <summary>Manage agreed values · {{ agreed_rows|selectattr("1")|list|length }} saved</summary>
+    <div class="scroll-table">
+      <table class="reference agreements">
+        <thead><tr><th>Procedure and option</th><th>wRVUs per unit</th><th>Source note</th><th>Date</th><th></th></tr></thead>
+        <tbody>
+          {% for row, value in agreed_rows %}
+            {% set id = 'agreement-' ~ loop.index %}
+            {% set option = question(row.variant_attr,{row.variant_value:row.variant_value|replace('_',' ')|capitalize},row.family).options[row.variant_value] if row.variant_attr else '' %}
+            {% set label = row.label ~ (' · ' ~ option if option else '') %}
+            <tr>
+              <td>
+                <form id="{{ id }}" method="post" action="/settings/agreed" autocomplete="off">
+                  {% for field in ['action_id','variant_attr','variant_value','code'] %}
+                    <input type="hidden" name="{{ field }}" value="{{ row[field] }}">
+                  {% endfor %}
+                  {{ row.label }} <span class="mono">{{ row.code or '—' }}</span>
+                  {% if option %}<div class="subtle">{{ option }}</div>{% endif %}
+                </form>
+              </td>
+              <td><input aria-label="{{ label }} · wRVUs per unit" form="{{ id }}" name="work_rvu" type="number" min="0" step="any" required value="{{ value.work_rvu if value else '' }}"></td>
+              <td><input aria-label="{{ label }} · Source note" form="{{ id }}" name="source" type="text" maxlength="160" required value="{{ value.source if value else '' }}"></td>
+              <td><input aria-label="{{ label }} · Date" form="{{ id }}" name="agreed_on" type="date" required value="{{ value.agreed_on if value else '' }}"></td>
+              <td>
+                <button form="{{ id }}" class="small" name="operation" value="save">Save</button>
+                {% if value %}<button form="{{ id }}" class="small" name="operation" value="delete" formnovalidate>Remove</button>{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+</section>

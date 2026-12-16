@@ -119,7 +119,8 @@ def value(
     release: str,
     mode: str,
     *,
-    database: Path | sqlite3.Connection = PROJECT_ROOT / DATABASE_PATH,
+    database: Path | sqlite3.Connection | None = PROJECT_ROOT / DATABASE_PATH,
+    agreed_values: dict[int, Decimal] | None = None,
     both: bool = False,
 ) -> CaseValue:
     """Apply family adjustments before ranking groups, then recombine each line."""
@@ -129,15 +130,23 @@ def value(
     results = []
     groups: list[list[_Unit]] = []
     families: dict[str, list[_Unit]] = {}
-    for line in lines:
+    for index, line in enumerate(lines):
         result = LineValue(line, release, None, None)
         results.append(result)
+        if agreed_values and index in agreed_values:
+            result.full = result.credited = agreed_values[index] * line.units
+            result.reasons.append(Reason("agreed_value", "agreed value"))
+            continue
         pricing = set(line.modifiers).intersection(MODIFIERS[1:])
         if len(pricing) > 1:
             result.manual("Multiple pricing modifiers were supplied.")
             continue
         modifier = next(iter(pricing), "")
-        fee = lookup(database, release, line.code, modifier)
+        fee = (
+            lookup(database, release, line.code, modifier)
+            if database is not None
+            else None
+        )
         work = _work(fee)
         if work is None:
             detail = (
@@ -189,7 +198,11 @@ def value(
             result.adjusted = result.credited
         if mode == "full" and both and result.full is not None:
             result.credited = result.full
-            result.reasons = [r for r in result.reasons if r.code == "pricing_modifier"]
+            result.reasons = [
+                r
+                for r in result.reasons
+                if r.code in {"pricing_modifier", "agreed_value"}
+            ]
 
     # Add the exact unit credits before rounding each displayed line.
     full_total = _total(result.full for result in results)

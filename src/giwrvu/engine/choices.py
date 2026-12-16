@@ -84,8 +84,7 @@ def is_colon(row):
 
 def unlisted(catalog, line):
     return any(
-        r.code == line["code"]
-        and (r.family == "unlisted" or r.variant_value == "unlisted")
+        r.code == line["code"] and r.unlisted
         for r in catalog.actions.get(line["action_id"], [])
     )
 
@@ -97,7 +96,12 @@ def reviewable_row(catalog, line):
         (
             r
             for r in catalog.actions.get(line["action_id"], ())
-            if r.code == line["code"] and r.status in REVIEWABLE
+            if r.code == line["code"]
+            and r.status in REVIEWABLE
+            and (
+                not r.variant_attr
+                or r.variant_value == line.get("current", r.variant_value)
+            )
         ),
         None,
     )
@@ -318,17 +322,16 @@ def controls(row, lines, catalog):
             source=source,
             by_default=action.get("by_default", False),
             inclusions=_inclusions(line, lines, actions, state),
-            remember=reviewable_row(catalog, line) is not None,
             acknowledge=bool(acknowledgements(reasons, has_choices=bool(choices))),
             sweep=bool(
                 {"check:debris_found", "needs:nothing_removed"}.intersection(reasons)
             ),
-            comparison=unlisted(catalog, line),
+            comparison=unlisted(catalog, line) and not line.get("agreed_on"),
             needs_comparison="needs:unlisted" in reasons,
             variant_options=choices,
             attribute=row_options[0].variant_attr if row_options else "",
-            current=action["attrs"].get("site")
-            if row_options and row_options[0].variant_attr == "site"
+            current=action["attrs"].get(row_options[0].variant_attr, current)
+            if row_options and row_options[0].variant_attr
             else current,
             choose_variant=bool(
                 choices
@@ -345,6 +348,7 @@ def controls(row, lines, catalog):
             ask_site="site" in requested,
             ask_lesion="lesion" in requested,
         )
+        line["remember"] = reviewable_row(catalog, line) is not None
     for ref, action in actions.items():
         name = action["action_id"]
         rows = catalog.actions.get(name, [])
@@ -560,7 +564,15 @@ def record(state, row, lines, operation, fields, catalog, database):
             require(
                 choice in variants(catalog, name), "Choose one of the listed options."
             )
-            attrs[catalog.actions[name][0].variant_attr] = choice
+            attr = catalog.actions[name][0].variant_attr
+            if actions[source]["attrs"].get(attr) != choice:
+                for existing in lines:
+                    key = existing["review_key"]
+                    if key.startswith(source + "/") and unlisted(catalog, existing):
+                        # A different option may share the original code and site.
+                        state.get("comparisons", {}).pop(key, None)
+                        state.setdefault("changed_options", {})[key] = choice
+            attrs[attr] = choice
             original = next(
                 (r["code"] for r in lines if r["review_key"].startswith(source + "/")),
                 None,
@@ -628,7 +640,11 @@ def record(state, row, lines, operation, fields, catalog, database):
             "decision": decision,
         }
     elif line and operation == "comparison":
-        require(unlisted(catalog, line) and ("code" in fields or decision == "leave"))
+        require(
+            unlisted(catalog, line)
+            and not line.get("agreed_on")
+            and ("code" in fields or decision == "leave")
+        )
         if decision == "leave":
             code = ""
         if code:

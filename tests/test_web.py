@@ -1,5 +1,6 @@
 import re
 import shutil
+from decimal import Decimal
 from html import unescape
 from pathlib import Path
 
@@ -39,6 +40,8 @@ def project(tmp_path):
         "colon,medicare,no,Which plan?,Second plan,Plan reason.\n"
         "sedation,sedation_minutes,,How long?,,Time reason.\n"
         "any,extent_reached,,Which point?,,Point reason.\n"
+        "unlisted,fistula,round,Which shape?,Round tile,Shape reason.\n"
+        "unlisted,fistula,square,Which shape?,Square tile,Shape reason.\n"
         "unlisted,comparator,,Which number?,,Number reason.\n"
         "any,same_lesion,same,Match the two? {phrase} and {other_phrase},Together,Pair reason.,Record both shapes.\n"
         "any,same_lesion,different,Match the two? {phrase} and {other_phrase},Apart,Pair reason.,Record both shapes.\n"
@@ -56,7 +59,13 @@ def project(tmp_path):
         file.write(
             "option,unlisted,Right,site,right,Z0019,,per_site,,needs:unlisted,lead,test,,\n"
         )
+        for shape in ("round", "square"):
+            file.write(
+                f"tile,unlisted,Tile,fistula,{shape},Z0010,,per_site,,needs:unlisted,lead,test,Z0003,\n"
+            )
     with (tmp_path / "catalog/aliases.csv").open("a") as file:
+        file.write("colon,round tile,tile,fistula=round,needs:unlisted,\n")
+        file.write("colon,square tile,tile,fistula=square,needs:unlisted,\n")
         file.write("colon,option,option,,,\n")
         file.write("colon,dotted,_included,,check:variant,Dotted shape hint.\n")
         file.write("colon,striped,_included,,check:variant,Striped shape hint.\n")
@@ -1115,3 +1124,228 @@ def test_typical_length_survives_duration_save_and_month_links_to_review(client)
     assert (
         "60 min" in section and "40 min" in section and "/review?case_id=1" in section
     )
+
+
+def agreement(**fields):
+    return {
+        "operation": "save",
+        "action_id": "tile",
+        "variant_attr": "fistula",
+        "variant_value": "round",
+        "code": "Z0010",
+        "work_rvu": "6.25",
+        "source": "Synthetic agreement",
+        "agreed_on": "2098-12-17",
+        **fields,
+    }
+
+
+def set_agreed_credit(client, enabled):
+    data = {"operation": "toggle"}
+    if enabled:
+        data["enabled"] = "on"
+    assert client.post("/settings/agreed", data=data).is_success
+
+
+def tile(project, case_id=1):
+    with connect(project[1]) as db:
+        return db.execute(
+            "SELECT * FROM case_lines WHERE action_id='tile' AND case_id=?", (case_id,)
+        ).fetchone()
+
+
+def test_agreed_setting_off_keeps_choices_and_separates_estimates(client, project):
+    page = client.get("/settings").text
+    assert "Count agreed values toward credit" in page
+    assert "Round tile" in page and "Square tile" in page
+    saved = client.post("/settings/agreed", data=agreement())
+    assert saved.is_success and "Synthetic agreement" in saved.text
+    client.post("/add", data=form("round tile"))
+    line = tile(project)
+    assert line["wrvu_credited"] is None
+    assert all(k in line["reasons"] for k in ("needs:unlisted", "needs:manual_value"))
+    assert client.post(
+        "/review/1/comparison", data={"line_id": line["line_id"], "code": "Z0003"}
+    ).is_success
+    assert client.post("/review/1/confirm").is_success
+    for url in ("/month", "/month/print"):
+        page = client.get(url + "?month=2099-01")
+        result = page.context["report"]
+        assert result.month.total == 1
+        assert result.unlisted_estimate == 3
+        assert result.agreed_estimate == Decimal("6.25")
+        assert result.agreed_credited == 0
+        assert "6.25 wRVUs" in page.text and "3.00 wRVUs" in page.text
+        assert "Synthetic agreement" not in page.text
+    set_agreed_credit(client, True)
+    assert client.get("/month?month=2099-01").context["report"].month.total == 1
+
+
+def test_agreed_credit_units_flags_subtotal_and_confirmation_snapshot(client, project):
+    assert client.post("/settings/agreed", data=agreement()).is_success
+    set_agreed_credit(client, True)
+    preview = client.post("/add", data={**form("round tile"), "action": "preview"})
+    assert "Agreed value, entered 2098-12-17" in preview.text
+    page = client.post("/add", data=form("round tile"))
+    assert "Agreed value, entered 2098-12-17" in page.text
+    assert "Comparator Z0003" in page.text and "Which number?" not in page.text
+    line = tile(project)
+    assert "check:unreviewed" in line["reasons"]
+    assert "needs:unlisted" not in line["reasons"]
+    assert "needs:manual_value" not in line["reasons"]
+    assert Decimal(line["wrvu_credited"]) == Decimal("6.25")
+    updated = client.post(
+        "/review/1/units", data={"line_id": line["line_id"], "units": "2"}
+    )
+    assert "12.50" in updated.text
+    assert client.post("/review/1/confirm").is_success
+    assert client.post("/settings/agreed", data=agreement(work_rvu="9.75")).is_success
+    for url in ("/month", "/month/print"):
+        page = client.get(url + "?month=2099-01")
+        result = page.context["report"]
+        assert result.agreed_credited == Decimal("12.50")
+        assert result.unlisted_estimate == result.agreed_estimate == 0
+        assert result.month.full == result.month.modifier_adjusted == Decimal("13.50")
+        assert result.ytd.total == Decimal("13.50")
+        assert "agreed value" in page.text and "12.50 wRVUs" in page.text
+        assert "Synthetic agreement" not in page.text
+    assert "12.50" in client.get("/review").text
+    assert client.post("/review/1/reopen").is_success
+    assert Decimal(tile(project)["wrvu_credited"]) == Decimal("19.50")
+    assert client.post("/review/1/confirm").is_success
+    assert client.post(
+        "/settings/agreed", data=agreement(operation="delete")
+    ).is_success
+    assert "19.50" in client.get("/review").text
+    assert client.post("/review/1/reopen").is_success
+    assert "needs:unlisted" in tile(project)["reasons"]
+    assert tile(project)["wrvu_credited"] is None
+
+
+def test_agreed_value_is_specific_to_option_and_edits_ask_again(client, project):
+    client.post("/settings/agreed", data=agreement())
+    set_agreed_credit(client, True)
+    client.post("/add", data=form("round tile\nsquare tile"))
+    assert tile(project, 2)["wrvu_credited"] is None
+    assert "needs:unlisted" in tile(project, 2)["reasons"]
+    assert client.post(
+        "/settings/agreed", data=agreement(variant_value="square", work_rvu="8")
+    ).is_success
+    assert Decimal(tile(project, 2)["wrvu_credited"]) == 8
+    page = client.post(
+        "/review/1/variant", data={"source": "tile@0", "variant": "square"}
+    )
+    assert page.is_success and "Which number?" in page.text
+    assert "needs:unlisted" in tile(project)["reasons"]
+    assert tile(project)["wrvu_credited"] is None
+    assert not client.post("/review/1/confirm").is_success
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"source": ""},
+        {"source": "12345678"},
+        {"work_rvu": "NaN"},
+        {"work_rvu": "-2"},
+        {"agreed_on": "2098-02-31"},
+        {"variant_value": "unknown"},
+        {"code": "Z0003"},
+    ],
+)
+def test_agreed_value_checks_inputs(client, project, change):
+    assert client.post("/settings/agreed", data=agreement(**change)).status_code == 400
+    with connect(project[1]) as db:
+        assert db.execute("SELECT count(*) FROM agreed_values").fetchone()[0] == 0
+
+
+def test_agreed_credit_keeps_remembered_comparison_and_fresh_choice_for_a_code_edit(
+    client,
+    project,
+):
+    data = form("option | north pole")
+    client.post("/add", data=data)
+    with connect(project[1]) as db:
+        key = db.execute(
+            "SELECT line_id FROM case_lines WHERE action_id='option'"
+        ).fetchone()[0]
+    assert client.post(
+        "/review/1/comparison",
+        data={"line_id": key, "code": "Z0004", "remember": "yes"},
+    ).is_success
+    assert client.post("/review/1/confirm").is_success
+    for side, code in (("left", "Z0010"), ("right", "Z0019")):
+        assert client.post(
+            "/settings/agreed",
+            data=agreement(
+                action_id="option", variant_attr="site", variant_value=side, code=code
+            ),
+        ).is_success
+    set_agreed_credit(client, True)
+    client.post("/add", data=data)
+    with connect(project[1]) as db:
+        line = db.execute(
+            "SELECT * FROM case_lines WHERE case_id=2 AND action_id='option'"
+        ).fetchone()
+        assert line["comparator_code"] == "Z0004" and line["wrvu_credited"] == "6.25"
+        assert "check:assumed_site" in line["reasons"]
+    for side in ("right", "left"):
+        page = client.post(
+            "/review/2/variant", data={"source": "option@0", "variant": side}
+        )
+        assert page.is_success and "Which number?" in page.text
+        assert not client.post("/review/2/confirm").is_success
+
+
+def test_agreed_review_and_remember_use_the_selected_option_for_a_shared_code(
+    client, project
+):
+    client.post("/settings/agreed", data=agreement(variant_value="square"))
+    set_agreed_credit(client, True)
+    client.post("/add", data=form("square tile"))
+    assert client.post(
+        "/review/1/always", data={"line_id": tile(project)["line_id"]}
+    ).is_success
+    assert "check:unreviewed" not in tile(project)["reasons"]
+    client.post("/add", data=form("round tile"))
+    assert "check:unreviewed" in tile(project, 2)["reasons"]
+    assert tile(project, 2)["agreed_wrvu"] is None
+
+
+def test_agreed_snapshot_survives_a_new_release_and_a_disabled_setting(client, project):
+    client.post("/settings/agreed", data=agreement())
+    set_agreed_credit(client, True)
+    client.post("/add", data=form("round tile"))
+    assert client.post("/review/1/confirm").is_success
+    set_agreed_credit(client, False)
+    with connect(project[1]) as db:
+        db.execute(
+            """INSERT INTO fee_schedule
+               SELECT 'SECOND',code,modifier,status,'7',pe_fac,pe_nonfac,mp,global,mult_proc,endo_base
+               FROM fee_schedule WHERE release='SAMPLE'"""
+        )
+    assert client.post(
+        "/settings/contract", data={"fee_schedule_release": "SECOND"}
+    ).is_success
+    report = client.get("/month?month=2099-01").context["report"]
+    assert report.agreed_credited == Decimal("6.25")
+    assert report.month.total == Decimal("13.25")
+    assert client.post("/review/1/reopen").is_success
+    assert "needs:unlisted" in tile(project)["reasons"]
+
+
+def test_agreed_draft_revaluation_leaves_unrelated_needs_in_place(client, project):
+    client.post("/add", data=form("round tile"))
+    assert client.post("/review/1/manual", data={"code": "Z0099"}).is_success
+    client.post("/settings/agreed", data=agreement())
+    set_agreed_credit(client, True)
+    assert tile(project)["wrvu_credited"] == "6.25"
+    with connect(project[1]) as db:
+        manual = db.execute(
+            "SELECT reasons FROM case_lines WHERE code='Z0099'"
+        ).fetchone()
+        assert "needs:manual_value" in manual["reasons"]
+    assert not client.post("/review/1/confirm").is_success
+    set_agreed_credit(client, False)
+    assert "needs:unlisted" in tile(project)["reasons"]
+    assert tile(project)["wrvu_credited"] is None

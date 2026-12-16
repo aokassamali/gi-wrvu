@@ -2,7 +2,7 @@
   {% if item %}
     {% if item.case_id %}<a href="/review?case_id={{ item.case_id }}#case-{{ item.case_id }}">#{{ item.case_id }}</a>{% endif %}
     <strong class="mono">{{ ([item.code] + item.modifiers|list)|join('-') }} × {{ item.units }}</strong>
-    <small>{{ item.site }} · {{ number(item.amount) if item.amount is not none else 'Unvalued' }}</small>
+    <small>{{ item.site }} · {{ number(item.amount) if item.amount is not none else 'Unvalued' }}{% if item.agreed %} · agreed value{% endif %}</small>
   {% else %}—{% endif %}
 {% endmacro %}
 {% if imported %}
