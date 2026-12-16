@@ -272,6 +272,7 @@ def _card(row, lines, number, catalog):
         "missing": missing,
         "note": row["note"],
         "duration": row["duration_minutes"],
+        "typical": catalog.typical(row["details"]) if catalog else None,
         "complex": row["complex"],
         "reason": row["complex_reason"],
         "copy_codes": "\n".join(

@@ -68,6 +68,7 @@ class Case:
     reason: str
     credit: Decimal | None
     missing: int
+    typical: int | None = None
 
 
 @dataclass
@@ -118,6 +119,7 @@ class Month:
     drafts: list[Case] = field(default_factory=list)
     later: list[Case] = field(default_factory=list)
     complex_cases: list[Case] = field(default_factory=list)
+    ran_long: list[Case] = field(default_factory=list)
     unlisted: list[MissingLine] = field(default_factory=list)
     unvalued: list[MissingLine] = field(default_factory=list)
     unlisted_estimate: Decimal = ZERO
@@ -245,7 +247,7 @@ def _dated_cases(db, bounds, basis):
     dates = credit_dates(db, basis)
     first, end = bounds
     rows = db.execute(
-        """SELECT c.case_id,c.service_date,c.family,c.status,c.duration_minutes,
+        """SELECT c.case_id,c.service_date,c.family,c.status,c.duration_minutes,c.details,
                   c.complex,c.complex_reason,l.line_id,l.code,l.units,l.action_id,
                   l.release,l.modifiers,l.reasons,l.comparator_code,l.wrvu_full,l.wrvu_adjusted
            FROM cases c LEFT JOIN case_lines l ON l.case_id=c.case_id AND NOT l.dropped
@@ -357,6 +359,7 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
                 row["complex_reason"],
                 sum(known, ZERO) if known else None,
                 len(selected) - len(known) if selected else 1,
+                catalog.typical(row["details"]),
             )
             current.append(
                 (case, row["complex"], [active[i] for i in indices], selected)
@@ -443,6 +446,13 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
             report.later.append(case)
         if complex_case:
             report.complex_cases.append(case)
+        if (
+            case.status == "confirmed"
+            and case.duration
+            and case.typical
+            and case.duration * 2 >= case.typical * 3
+        ):
+            report.ran_long.append(case)
         _record_lines(report, codes, db, active, catalog, selected, available)
     report.top = sorted(codes.values(), key=lambda x: (-x.count, x.code))[:10]
     for i in range(-3, 1):

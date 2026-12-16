@@ -506,3 +506,20 @@ def test_invalid_hospital_figures_do_not_save(log, values):
     with pytest.raises(ValueError):
         save_month(log[0], *values)
     assert not log[0].execute("SELECT 1 FROM hospital_months").fetchone()
+
+
+def test_ran_long_uses_longest_action_and_inclusive_threshold(log):
+    db, add, catalog, settings = log
+    key = add("2099-02-01", "token | snare", minutes=60)
+    add("2099-02-02", "token | snare", minutes=59)
+    add("2099-02-03", "token", minutes=90, status="draft")
+    add("2099-02-04", "token", minutes=90, status="review_later")
+    add("2099-02-05", "EGD", minutes=150)
+    report = month_report(db, "2099-02", read_contract(db, settings), catalog)
+    assert [(r.case_id, r.duration, r.typical) for r in report.ran_long] == [
+        (key, 60, 40)
+    ]
+    assert not report.complex_cases
+    assert not db.execute(
+        "SELECT complex FROM cases WHERE case_id=?", (key,)
+    ).fetchone()[0]

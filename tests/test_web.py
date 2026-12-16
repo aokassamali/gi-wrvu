@@ -1098,3 +1098,20 @@ def test_included_checks_and_notes_stay_on_their_own_phrases(client, project):
     assert (
         "Dotted shape hint." not in accepted and "Striped shape hint." not in accepted
     )
+
+
+def test_typical_length_survives_duration_save_and_month_links_to_review(client):
+    page = client.post("/add", data=form("token | snare"))
+    assert "Typical: 40 min" in page.text
+    saved = client.post(
+        "/review/1/complexity",
+        data={"duration_minutes": "60"},
+        headers={"HX-Request": "true"},
+    )
+    assert "Typical: 40 min" in saved.text
+    assert client.post("/review/1/confirm").is_success
+    month = client.get("/month?month=2099-01").text
+    section = month.split("Ran long", 1)[1].split("</section>", 1)[0]
+    assert (
+        "60 min" in section and "40 min" in section and "/review?case_id=1" in section
+    )

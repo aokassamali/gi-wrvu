@@ -1,7 +1,8 @@
 """Load the maintainer's action table and phrase dictionary without editing them."""
 
 import csv
-from dataclasses import dataclass, fields
+import json
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 from giwrvu.refdata.fee_schedule import lookup
@@ -63,10 +64,30 @@ class ContextWord:
 
 
 @dataclass(frozen=True)
+class Typical:
+    action_id: str
+    typical_minutes: int
+    source: str
+
+
+@dataclass(frozen=True)
 class Catalog:
     actions: dict[str, list[Action]]
     aliases: list[Alias]
     context_words: tuple[ContextWord, ...] = ()
+    typical_minutes: dict[str, int] = field(default_factory=dict)
+
+    def typical(self, details):
+        return (
+            max(
+                (
+                    self.typical_minutes.get(a["action_id"], 0)
+                    for a in json.loads(details)
+                ),
+                default=0,
+            )
+            or None
+        )
 
     def fee_findings(self, database: Path, release: str) -> tuple[list[str], list[str]]:
         missing, unpriced = set(), set()
@@ -160,4 +181,20 @@ def load_catalog(directory: Path = PROJECT_ROOT / "catalog") -> Catalog:
         if words.is_file()
         else ()
     )
-    return Catalog(actions, aliases, context_words)
+    times = {}
+    path = directory / "typical_minutes.csv"
+    if path.is_file():
+        for where, data in _rows(path, Typical):
+            name = data["action_id"]
+            minutes = data["typical_minutes"]
+            if (
+                name not in actions
+                or name in times
+                or not minutes.isdecimal()
+                or int(minutes) < 1
+            ):
+                raise CatalogError(
+                    f"{where} needs a unique action and positive whole minutes."
+                )
+            times[name] = int(minutes)
+    return Catalog(actions, aliases, context_words, times)

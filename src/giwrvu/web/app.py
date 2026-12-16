@@ -406,6 +406,10 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
             )
         except ReviewError as exc:
             error = str(exc)
+        with connect(database, read_only=True) as db:
+            case = db.execute(
+                "SELECT details FROM cases WHERE case_id=?", (case_id,)
+            ).fetchone()
         return render(
             request,
             "complexity.html",
@@ -416,6 +420,7 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
             card={
                 "id": case_id,
                 "duration": duration_minutes,
+                "typical": catalog.typical(case["details"]) if case else None,
                 "complex": marked,
                 "reason": complex_reason,
             },

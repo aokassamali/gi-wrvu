@@ -210,6 +210,17 @@
     <div class="ledger-row">Cases still unconfirmed <strong>{{ pending_count }}</strong></div>
   </section>
   {% endif %}
+  {% if not printing and r.ran_long %}
+    <section class="ledger">
+      <h2>Ran long</h2>
+      <p class="subtle">Review these cases to decide whether to mark them more complex than usual.</p>
+      {% for item in r.ran_long %}
+        <div class="ledger-row">{{ ref(item) }} · {{ item.service_date }} · {{ procedures.get(item.family, 'Other') }}
+          <strong>{{ item.duration }} min · Typical: {{ item.typical }} min</strong>
+        </div>
+      {% endfor %}
+    </section>
+  {% endif %}
   <section class="ledger">
     <h2>Complex cases</h2>
     {% if r.complex_cases %}
