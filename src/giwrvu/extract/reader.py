@@ -16,6 +16,7 @@ class Reading:
     abstained: bool = False
     flagged: frozenset[str] = frozenset()
     repeated_unflagged: frozenset[str] = frozenset()
+    leftovers: bool = False
 
     def flag_aware(self):
         """Move flagged occurrences, preserving any other occurrence of the same id."""
@@ -52,4 +53,17 @@ class MatcherReader:
             ),
             flagged=frozenset(flagged),
             repeated_unflagged=frozenset(done & flagged),
+            leftovers=bool(result.unmapped or result.extra or result.not_coded),
         )
+
+
+@dataclass
+class MatcherThen:
+    matcher: Reader
+    fallback: Reader
+
+    def read(self, text: str, context: str | None = None) -> Reading:
+        first = self.matcher.read(text, context)
+        if first.abstained or first.leftovers:
+            return self.fallback.read(text, context)
+        return first

@@ -35,10 +35,29 @@ def add_bench(commands):
             metavar="P",
             help=f"Probability from 0 to 1 (default {default}).",
         )
+    train = operations.add_parser(
+        "train", help="Fit a reader and select it on validation notes."
+    )
+    train.add_argument("--reader", choices=("tfidf",), required=True)
+    train.add_argument(
+        "--sizes", nargs="+", type=int, default=[1000, 5000, 20000, 50000]
+    )
+    train.add_argument("--seed", type=int, default=7)
     scoring = operations.add_parser(
         "score", help="Compare reader actions with synthetic answers."
     )
-    scoring.add_argument("--reader", choices=("matcher",), required=True)
+    scoring.add_argument(
+        "--reader", choices=("matcher", "tfidf", "matcher_then_tfidf"), required=True
+    )
+    selection = scoring.add_mutually_exclusive_group()
+    selection.add_argument(
+        "--size", type=int, help="Training size, defaulting to the validation winner."
+    )
+    selection.add_argument(
+        "--all-sizes",
+        action="store_true",
+        help="Compare all sizes, matcher, fallback and agreement.",
+    )
     scoring.add_argument("--data", type=Path, required=True)
     scoring.add_argument("--out", type=Path, required=True)
     agree = operations.add_parser(
@@ -138,8 +157,13 @@ def run_bench(args, root):
         print(f"Cases: {cases}\nConfirmed: {confirmed}")
         return 0
     try:
-        out = _bench_path(root, args.out)
         catalog = load_catalog(root / "catalog")
+        if args.operation == "train":
+            from giwrvu.ml.training import train
+
+            train(root, catalog, args.sizes, args.seed)
+            return 0
+        out = _bench_path(root, args.out)
         out.parent.mkdir(parents=True, exist_ok=True)
         with NamedTemporaryFile(
             mode="w",
@@ -156,18 +180,34 @@ def run_bench(args, root):
                     raise BenchmarkError(
                         "Choose a report path separate from the notes."
                     )
-                report = score(
-                    data,
-                    MatcherReader(catalog),
-                    root / "tests/golden/golden_cases.json",
-                    bases=action_bases(catalog, root / "bench/action_sets.csv"),
-                )
+                if args.reader == "matcher":
+                    if args.size or args.all_sizes:
+                        raise BenchmarkError(
+                            "Choose tfidf for a training-size comparison."
+                        )
+                    report = score(
+                        data,
+                        MatcherReader(catalog),
+                        root / "tests/golden/golden_cases.json",
+                        bases=action_bases(catalog, root / "bench/action_sets.csv"),
+                    )
+                else:
+                    from giwrvu.ml.evaluation import evaluate
+
+                    report = evaluate(
+                        root, catalog, data, args.reader, args.size, args.all_sizes
+                    )
                 tmp.write(report.markdown())
                 summary = report.headline()
             tmp.close()
             Path(tmp.name).replace(out)
         print(summary)
         return 0
+    except ModuleNotFoundError as exc:
+        print(
+            f"Missing {exc.name}. Run uv sync --group ml for learned readers.",
+            file=sys.stderr,
+        )
     except BenchmarkError as exc:
         print(exc, file=sys.stderr)
     except (OSError, csv.Error, KeyError, ValueError, TypeError):
