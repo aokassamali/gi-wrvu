@@ -49,10 +49,11 @@ class Agreement:
 class Comparison:
     """Render the as-coded results recorded by the M6a scorer."""
 
-    def __init__(self, selection, reports, agreements):
+    def __init__(self, selection, reports, agreements, triggers):
         self.selection = selection
         self.reports = reports
         self.agreements = agreements
+        self.triggers = triggers
 
     def _runs(self):
         for name, report in self.reports.items():
@@ -127,11 +128,12 @@ class Comparison:
 
     def markdown(self):
         best = self.selection["best_size"]
+        cases = self.reports["matcher"].runs["As coded", MODES[0]].total.cases
         lines = [
             "# M6b1 · Reader comparison",
             "",
             (
-                f"Validation selected {best:,} training notes for matcher_then_tfidf. "
+                f"Validation selected {best:,} training notes for both combined readers. "
                 "Each choice maximized mean normalized exact match across both procedure-type runs."
             ),
             "",
@@ -144,6 +146,21 @@ class Comparison:
                 "A dash indicates an empty denominator."
             ),
             "",
+            "## Fallback triggers",
+            "",
+            (
+                "Both combinations consult TF-IDF on abstention, extra words or an uncoded phrase. "
+                "matcher_then_tfidf replaces the entire reading. matcher_plus_tfidf takes the union "
+                "of the done sets and keeps the matcher’s history, not-done and planned sets."
+            ),
+            "",
+            *_table(
+                ("Procedure type", "Cases", "Triggered", "Trigger rate"),
+                (
+                    (mode, cases, n, _pct(_ratio(n, cases)))
+                    for mode, n in self.triggers.items()
+                ),
+            ),
             "## By alias_overlap",
             "",
             "Groups use the original gold phrases before adding typos.",

@@ -4,8 +4,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from giwrvu.catalog import load_catalog
-from giwrvu.extract.reader import MatcherReader, MatcherThen, Reading
+from giwrvu.extract.reader import MatcherPlus, MatcherReader, MatcherThen, Reading
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -42,16 +44,20 @@ class Other:
         return Reading(frozenset({"alternative"}))
 
 
-def test_cascade_keeps_clean_flagged_and_history_only_readings():
+@pytest.mark.parametrize("combine", [MatcherThen, MatcherPlus])
+def test_cascade_keeps_clean_flagged_and_history_only_readings(combine):
     matcher = MatcherReader(load_catalog(ROOT / "sample/catalog"))
     other = Other()
-    combined = MatcherThen(matcher, other)
+    combined = combine(matcher, other)
     for text in (
         "token",
         "double token",
         "prior triangle | token",
         "attempted token",
         "triangl",
+        "token 6 mm",
+        "reason | token",
+        "token | noise",
     ):
         assert combined.read(text, "colon") == matcher.read(text, "colon")
     assert not other.calls
@@ -61,7 +67,11 @@ def test_cascade_keeps_clean_flagged_and_history_only_readings():
         ("token unknown", "colon"),
         ("token | unknown", "colon"),
     ]:
-        assert combined.read(text, context).actions == {"alternative"}
+        answer = combined.read(text, context)
+        expected = {"alternative"}
+        if combine == MatcherPlus:
+            expected.update(matcher.read(text, context).actions)
+        assert answer.actions == expected
         assert other.calls[-1] == (text, context)
     assert len(other.calls) == 4
 
@@ -89,3 +99,31 @@ def test_agreement_handles_no_disagreements():
     rate = Agreement()
     rate.add({"piece"}, {"piece"}, {"piece"}, {})
     assert rate.row() == (1, 1, "100.00%", "100.00%", 0, "—", "—")
+
+
+def test_union_preserves_matcher_categories_and_replacement_uses_whole_reading():
+    first = Reading(
+        frozenset({"piece", "stamp"}),
+        history=frozenset({"past"}),
+        not_done=frozenset({"skipped"}),
+        planned=frozenset({"later"}),
+        abstained=True,
+    )
+    second = Reading(frozenset({"stamp", "new"}), history=frozenset({"other"}))
+
+    class Fixed:
+        def __init__(self, reading):
+            self.reading = reading
+
+        def read(self, text, context=None):
+            return self.reading
+
+    assert MatcherThen(Fixed(first), Fixed(second)).read("note") == second
+    result = MatcherPlus(Fixed(first), Fixed(second)).read("note")
+    assert result.actions == {"piece", "stamp", "new"}
+    assert (result.history, result.not_done, result.planned) == (
+        first.history,
+        first.not_done,
+        first.planned,
+    )
+    assert not result.abstained

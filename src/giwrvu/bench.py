@@ -47,7 +47,9 @@ def add_bench(commands):
         "score", help="Compare reader actions with synthetic answers."
     )
     scoring.add_argument(
-        "--reader", choices=("matcher", "tfidf", "matcher_then_tfidf"), required=True
+        "--reader",
+        choices=("matcher", "tfidf", "matcher_then_tfidf", "matcher_plus_tfidf"),
+        required=True,
     )
     selection = scoring.add_mutually_exclusive_group()
     selection.add_argument(

@@ -18,6 +18,10 @@ class Reading:
     repeated_unflagged: frozenset[str] = frozenset()
     leftovers: bool = False
 
+    @property
+    def needs_fallback(self):
+        return self.abstained or self.leftovers
+
     def flag_aware(self):
         """Move flagged occurrences, preserving any other occurrence of the same id."""
         return replace(
@@ -45,15 +49,14 @@ class MatcherReader:
                 flagged.add(action.action_id)
             else:
                 done.add(action.action_id)
+        flags = set(result.flags)
         return Reading(
             actions=frozenset(done | flagged),
             history=frozenset(a for span in result.history for a in span.action_ids),
-            abstained=bool(
-                {"needs:unmapped", "needs:procedure_type"}.intersection(result.flags)
-            ),
+            abstained=bool(flags & {"needs:unmapped", "needs:procedure_type"}),
             flagged=frozenset(flagged),
             repeated_unflagged=frozenset(done & flagged),
-            leftovers=bool(result.unmapped or result.extra or result.not_coded),
+            leftovers=bool(flags & {"check:extra_words", "check:not_coded"}),
         )
 
 
@@ -64,6 +67,23 @@ class MatcherThen:
 
     def read(self, text: str, context: str | None = None) -> Reading:
         first = self.matcher.read(text, context)
-        if first.abstained or first.leftovers:
+        if first.needs_fallback:
             return self.fallback.read(text, context)
         return first
+
+
+@dataclass
+class MatcherPlus:
+    matcher: Reader
+    fallback: Reader
+
+    def read(self, text: str, context: str | None = None) -> Reading:
+        first = self.matcher.read(text, context)
+        if not first.needs_fallback:
+            return first
+        other = self.fallback.read(text, context)
+        return replace(
+            first,
+            actions=first.actions | other.actions,
+            abstained=first.abstained and other.abstained,
+        )

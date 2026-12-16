@@ -3,7 +3,7 @@
 import json
 
 from giwrvu.extract.benchmark import BenchmarkError
-from giwrvu.extract.reader import MatcherReader, MatcherThen
+from giwrvu.extract.reader import MatcherPlus, MatcherReader, MatcherThen
 from giwrvu.ml.tfidf import TfidfReader
 from giwrvu.ml.training import model_dir
 from giwrvu.reports.benchmark import MODES, Report, action_bases, score
@@ -35,6 +35,15 @@ def _compare(data, golden, matcher, bases, selection, models):
     )
     first = _Predictions(pairs, (matcher.read(*pair) for pair in pairs))
     reports, agreements = {}, {}
+    triggers = {
+        mode: sum(
+            first.read(
+                case["text"], case["context"] if mode == MODES[0] else None
+            ).needs_fallback
+            for case in cases
+        )
+        for mode in MODES
+    }
 
     def evaluate_reader(name, reader):
         report = Report(bases)
@@ -63,7 +72,8 @@ def _compare(data, golden, matcher, bases, selection, models):
                 )
             agreements[name, mode] = tally
     evaluate_reader("matcher_then_tfidf", MatcherThen(first, chosen))
-    return Comparison(selection, reports, agreements)
+    evaluate_reader("matcher_plus_tfidf", MatcherPlus(first, chosen))
+    return Comparison(selection, reports, agreements, triggers)
 
 
 def evaluate(root, catalog, data, name, size, all_sizes):
@@ -87,4 +97,6 @@ def evaluate(root, catalog, data, name, size, all_sizes):
     reader = models[size]
     if name == "matcher_then_tfidf":
         reader = MatcherThen(matcher, reader)
+    elif name == "matcher_plus_tfidf":
+        reader = MatcherPlus(matcher, reader)
     return score(data, reader, golden, bases=bases)

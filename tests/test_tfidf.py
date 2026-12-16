@@ -138,6 +138,7 @@ def test_tiny_training_and_comparison_commands(tmp_path):
         ("tfidf", ["--all-sizes"]),
         ("tfidf", ["--size", "12"]),
         ("matcher_then_tfidf", []),
+        ("matcher_plus_tfidf", []),
     ]:
         assert (
             main(
@@ -163,6 +164,8 @@ def test_tiny_training_and_comparison_commands(tmp_path):
                 "tfidf 12",
                 "tfidf 24",
                 "matcher_then_tfidf",
+                "matcher_plus_tfidf",
+                "Fallback triggers",
                 "alias_overlap",
                 "agree_tfidf",
                 "Learning curve",
