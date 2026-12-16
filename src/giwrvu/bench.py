@@ -41,6 +41,9 @@ def add_bench(commands):
         "zero", help="Run M6b2 Stage A on validation notes only."
     )
     zero.add_argument("--models", nargs="+", choices=tuple(CANDIDATES))
+    zero.add_argument(
+        "--max-batch", type=int, help="Reduce batch size on a shared GPU."
+    )
     interim = operations.add_parser(
         "zero-report",
         help="Compare Stage A validation results without touching the test split.",
@@ -174,7 +177,7 @@ def run_bench(args, root):
         if args.operation == "zero":
             from giwrvu.ml.stage_a import stage_a
 
-            stage_a(root, catalog, args.models)
+            stage_a(root, catalog, args.models, args.max_batch)
             return 0
         if args.operation == "train":
             from giwrvu.ml.training import train

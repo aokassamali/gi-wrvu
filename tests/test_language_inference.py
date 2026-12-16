@@ -67,3 +67,18 @@ def test_cached_greedy_decode_matches_direct_decode(monkeypatch, family):
         cached = inference.generate(model, Tokens(), batch)
         monkeypatch.setattr(inference, "prefix_plan", lambda batch: (0, [], []))
         assert cached == inference.generate(model, Tokens(), batch)
+
+
+def test_cpu_embedding_returns_the_requested_rows_unchanged():
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("accelerate")
+    from accelerate.hooks import AlignDevicesHook, add_hook_to_module
+
+    table = torch.nn.Embedding(16, 4, dtype=torch.bfloat16)
+    inputs = torch.tensor([[0, 2, 2], [1, 0, 5]])
+    expected = table(inputs)
+    add_hook_to_module(table, AlignDevicesHook(execution_device="cpu", offload=True))
+    inference.keep_table_on_cpu(table)
+    assert table.weight.device.type == "cpu"
+    assert torch.equal(table(inputs), expected)
+    assert table.weight.device.type == "cpu"

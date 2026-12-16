@@ -31,6 +31,20 @@ def stops(model_end, chat_end):
     return sorted(set(tokens + [chat_end]) - {None})
 
 
+def keep_table_on_cpu(table):
+    """Gather Gemma's bf16 embedding rows on the host without moving all 4.4 GiB."""
+    from accelerate.hooks import (
+        AlignDevicesHook,
+        add_hook_to_module,
+        remove_hook_from_module,
+    )
+
+    remove_hook_from_module(table)
+    add_hook_to_module(
+        table, AlignDevicesHook(execution_device="cpu", io_same_device=True)
+    )
+
+
 def load(root, name, quantized):
     import torch
     from transformers import (
@@ -59,9 +73,22 @@ def load(root, name, quantized):
     elif name.startswith("gemma"):
         cls = Gemma4ForCausalLM
     options = {}
+    device_map = {"": 0}
+    if cls is Gemma4ForCausalLM:
+        device_map = {
+            "model.embed_tokens_per_layer": "cpu",
+            "model.embed_tokens": 0,
+            "model.layers": 0,
+            "model.rotary_emb": 0,
+            "model.norm": 0,
+            "model.per_layer_model_projection": 0,
+            "model.per_layer_projection_norm": 0,
+            "lm_head": 0,
+        }
     if quantized:
         options["quantization_config"] = BitsAndBytesConfig(
             load_in_4bit=True,
+            llm_int8_enable_fp32_cpu_offload=cls is Gemma4ForCausalLM,
             bnb_4bit_quant_type="nf4",
             bnb_4bit_use_double_quant=True,
             bnb_4bit_compute_dtype=torch.bfloat16,
@@ -70,12 +97,14 @@ def load(root, name, quantized):
         path,
         local_files_only=True,
         dtype=torch.bfloat16,
-        device_map={"": 0},
+        device_map=device_map,
         output_loading_info=True,
         **options,
     )
     if info["missing_keys"] or info["mismatched_keys"]:
         raise BenchmarkError(f"Incomplete text weights for {name}.")
+    if cls is Gemma4ForCausalLM:
+        keep_table_on_cpu(model.model.embed_tokens_per_layer)
     model.generation_config = GenerationConfig(
         do_sample=False,
         num_beams=1,

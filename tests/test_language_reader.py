@@ -191,3 +191,30 @@ def test_existing_validation_batches_survive_smaller_memory_budget():
     assert state["cache_budget"] < 72000
     assert state["answers"]["with_type"] == {"val-1": "{}"}
     assert state["retries"]
+
+
+def test_memory_retry_reduces_batch_before_prompt_chunk_size():
+    from giwrvu.ml.stage_a import smaller_batch
+
+    state = {"batch_limit": 8, "retries": []}
+    assert smaller_batch(state, 8, "with_type")
+    assert state["batch_limit"] == 4 and "chunk" not in state
+    assert smaller_batch(state, 4, "with_type")
+    assert smaller_batch(state, 2, "with_type")
+    assert state["batch_limit"] == 1 and "chunk" not in state
+    for chunk in (512, 256, 128, 64):
+        assert smaller_batch(state, 1, "with_type")
+        assert state["chunk"] == chunk
+    assert not smaller_batch(state, 1, "with_type")
+
+
+def test_wsl_override_cannot_expand_a_previous_memory_limit():
+    from giwrvu.ml.stage_a import apply_limits
+
+    state = {"batch_limit": 32, "retries": []}
+    apply_limits(state, "minicpm5_1b", 7000, 24)
+    assert state["batch_limit"] == 24
+    apply_limits(state, "minicpm5_1b", 7000, 64)
+    assert state["batch_limit"] == 24
+    with pytest.raises(BenchmarkError):
+        apply_limits(state, "minicpm5_1b", 7000, 0)

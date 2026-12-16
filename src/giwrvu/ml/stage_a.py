@@ -54,6 +54,20 @@ def save(path, state):
         Path(f.name).replace(path)
 
 
+def smaller_batch(state, batch, mode):
+    """First shrink batches. Then process the complete prompt in shorter chunks."""
+    if batch > 1:
+        limit = state["batch_limit"] = max(1, batch // 2)
+        state["retries"].append(f"{mode} batch {batch} to {limit}")
+        return True
+    if state.get("chunk", 1024) > 64:
+        state["batch_limit"] = 1
+        state["chunk"] = state.get("chunk", 1024) // 2
+        state["retries"].append(f"{mode} prompt chunks of {state['chunk']} tokens")
+        return True
+    return False
+
+
 def _predict(model, tokenizer, rows, prompts, mode, state, checkpoint):
     import torch
 
@@ -89,12 +103,13 @@ def _predict(model, tokenizer, rows, prompts, mode, state, checkpoint):
                 break
             batch -= 1
         try:
+            model.generation_config.prefill_chunk_size = state.get("chunk")
             values = generate(model, tokenizer, [tokens for _, tokens in pairs[:batch]])
         except torch.cuda.OutOfMemoryError:
-            if batch == 1:
+            if not smaller_batch(state, batch, mode):
                 raise
-            limit = state["batch_limit"] = max(1, batch // 2)
-            state["retries"].append(f"{mode} batch {batch} to {limit}")
+            limit = state["batch_limit"]
+            checkpoint()
         else:
             for (row, _), value in zip(pairs[:batch], values, strict=True):
                 answers[row["id"]] = value
@@ -136,7 +151,15 @@ def available_mib():
         return torch.cuda.mem_get_info()[0] // 2**20
 
 
-def apply_limits(state, name, free):
+def apply_limits(state, name, free, max_batch=None):
+    if max_batch is not None:
+        if max_batch < 1:
+            raise BenchmarkError("Use a positive batch limit.")
+        if max_batch < state["batch_limit"]:
+            state["retries"].append(
+                f"Batch cap {max_batch} after {sum(map(len, state.get('answers', {}).values()))} answers"
+            )
+            state["batch_limit"] = max_batch
     if free >= 5500:
         return
     # Physical headroom for the prompt tensors and the per-note attention state.
@@ -146,7 +169,7 @@ def apply_limits(state, name, free):
         "qwen35_2b": (32, 4800, 35000),
         "minicpm5_2b": (28, 4400, 23000),
         "qwen35_4b": (12, 2600, 9500),
-        "gemma4_e2b": (4, 2000, 4000),
+        "gemma4_e2b": (18, 3500, 21000),
     }[name]
     if state["cache_budget"] > cached:
         state["retries"].append(f"Reduced batch limits with {free} MiB free")
@@ -170,7 +193,7 @@ def signature_for(spec, versions, rows, prompts):
     ).hexdigest()
 
 
-def run_one(root, name, rows, prompts, bases):
+def run_one(root, name, rows, prompts, bases, max_batch):
     import torch
 
     path = local(root, f"bench/out/m6b2/stage-a/{name}.json")
@@ -199,7 +222,7 @@ def run_one(root, name, rows, prompts, bases):
         "metrics": {},
         "seconds": 0,
         "peak_mib": 0,
-        "retries": [],
+        "retries": ["Per-layer embedding on CPU"] if name == "gemma4_e2b" else [],
         "quantized": spec.quantized,
         "batch_limit": 64 if not spec.quantized else 40,
         "token_budget": 14000 if not spec.quantized else 6500,
@@ -209,7 +232,7 @@ def run_one(root, name, rows, prompts, bases):
             "qwen35_2b": 60000,
             "minicpm5_2b": 41000,
             "qwen35_4b": 24000,
-            "gemma4_e2b": 16000,
+            "gemma4_e2b": 48000,
         }[name],
     }
     if path.exists():
@@ -222,7 +245,7 @@ def run_one(root, name, rows, prompts, bases):
             print(f"{name} · already complete", flush=True)
             return
     torch.cuda.empty_cache()
-    apply_limits(state, name, available_mib())
+    apply_limits(state, name, available_mib(), max_batch)
     torch.cuda.reset_peak_memory_stats()
     previous = state["seconds"]
     start = perf_counter()
@@ -262,7 +285,7 @@ def run_one(root, name, rows, prompts, bases):
         torch.cuda.empty_cache()
 
 
-def stage_a(root, catalog, names):
+def stage_a(root, catalog, names, max_batch=None):
     offline(root)
     import torch
 
@@ -276,7 +299,7 @@ def stage_a(root, catalog, names):
     for name in names or CANDIDATES:
         print(f"Starting {name}", flush=True)
         try:
-            run_one(root, name, rows, prompts, bases)
+            run_one(root, name, rows, prompts, bases, max_batch)
         except (ValueError, RuntimeError, OSError) as exc:
             print(f"{name} failed: {exc}", flush=True)
             failed.append(name)
