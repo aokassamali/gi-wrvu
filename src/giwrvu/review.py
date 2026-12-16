@@ -6,11 +6,12 @@ from datetime import date
 from pathlib import Path
 
 from giwrvu.catalog import Catalog
-from giwrvu.engine.choices import ReviewError, record, review_lines
+from giwrvu.engine.choices import ReviewError, record, review_lines, reviewable_row
 from giwrvu.engine.coding import code_match
 from giwrvu.engine.review import Decisions
 from giwrvu.extract.matcher import Matcher
 from giwrvu.intake import _read_cases, connect, save_case
+from giwrvu.preferences import remember, reviewed_rows
 from giwrvu.privacy import identifiers
 from giwrvu.settings import Settings
 
@@ -166,7 +167,19 @@ class Review:
 
     def _rerun(self, db, row, lines, operation, fields):
         state = json.loads(row["review_state"])
-        record(state, row, lines, operation, fields, self.catalog, self.database)
+        if operation == "always":
+            line = next(
+                (r for r in lines if str(r["line_id"]) == str(fields.get("line_id"))),
+                None,
+            )
+            selected = reviewable_row(self.catalog, line) if line else None
+            if not selected:
+                raise ReviewError(
+                    "This entry cannot be remembered. Check the current case."
+                )
+            remember(db, selected)
+        else:
+            record(state, row, lines, operation, fields, self.catalog, self.database)
         decisions = Decisions(state, self.catalog)
         raw = row["raw_text"]
         _, match = next(
@@ -192,6 +205,7 @@ class Review:
             release=row["release"],
             mode=row["credit_mode"],
             decisions=decisions,
+            reviewed=reviewed_rows(db),
         )
         save_case(
             db,

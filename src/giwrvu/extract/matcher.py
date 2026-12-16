@@ -47,6 +47,7 @@ SIZE = re.compile(rf"\bx?{DIMENSION}(?:\s*[x×]\s*{DIMENSION})*\b", re.IGNORECAS
 DUCT = re.compile(r"\b(biliary|bile duct|cbd|hepatic|pd|pancreatic)\b", re.IGNORECASE)
 MINUTES = re.compile(r"\b(\d+)\s*(?:mins?|minutes?)\b", re.IGNORECASE)
 EXTENT = re.compile(r"\b(limited|complete)\b", re.IGNORECASE)
+ESOPHAGUS_ONLY = re.compile(r"\b(?:esophagoscopy|esophagus\s+only)\b", re.IGNORECASE)
 BOTH_SIDES = re.compile(
     r"\b(?:right and left|left and right) hepatic ducts\b", re.IGNORECASE
 )
@@ -352,6 +353,34 @@ class Matcher:
             )
         )
 
+    def _upper_options(self, text, group):
+        # A separate phrase can supply the extent of the same upper exam.
+        evidence = [
+            (p, m) for p in group for m in ESOPHAGUS_ONLY.finditer(text, p.start, p.end)
+        ]
+        for phrase in group:
+            for i, action in enumerate(phrase.actions):
+                options = {
+                    r.variant_value
+                    for r in self.catalog.actions.get(action.action_id, ())
+                    if r.family == "egd" and r.variant_attr == "scope"
+                }
+                if evidence and "esophagoscopy" in options:
+                    for source, match in evidence:
+                        source.covered.append(match.span())
+                    phrase.actions[i] = replace(
+                        action, attrs={**action.attrs, "scope": "esophagoscopy"}
+                    )
+                elif (
+                    not evidence
+                    and "egd" in options
+                    and "scope" not in action.attrs
+                    and "check:variant" in action.flags
+                ):
+                    phrase.actions[i] = replace(
+                        action, cleared_flags=(*action.cleared_flags, "check:variant")
+                    )
+
     def match(self, text: str, context: str | None = None) -> MatchResult:
         original = text
         masked = DATE_MASK.sub(lambda m: " " * len(m[0]), text)
@@ -403,6 +432,8 @@ class Matcher:
                 for phrase in group:
                     self._read(text, phrase, extent, result)
                 self._imply_base(group, name, extent)
+                if name == "egd":
+                    self._upper_options(text, group)
             _qualify(text, phrases)
             result.actions.extend(a for p in phrases for a in p.actions)
         for phrase in phrases:

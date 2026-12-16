@@ -2,7 +2,8 @@
 
 import json
 import shutil
-from datetime import date
+from dataclasses import replace
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -257,12 +258,11 @@ def test_typed_code_has_to_have_value_even_after_looks_right(work):
 
 def test_confirm_all_clear_is_scoped_and_skips_checks_needs_and_parked(work):
     first = add(work, "Colonoscopy")
-    second = add(work, "Colonoscopy")
+    second = add(work, "Colonoscopy | sp emr")
     third = add(work, "token uncertain")
     parked = add(work, "Colonoscopy")
     other = add(work, "Colonoscopy", day=date(2099, 2, 1))
     for key in (first, parked, other):
-        work.change(key, "looks_right", line_id=line(work, key)["line_id"])
         assert snapshot(work, key)[0]["flag_level"] == "clear"
     work.change(parked, "later", reason="Ask tomorrow")
     assert work.confirm_clear(first) == 1
@@ -422,6 +422,7 @@ def test_removing_an_unknown_hand_entry_without_a_schedule_unblocks_review(work)
 
 def test_changes_invalidate_line_approval_and_are_checked_against_pairs(work):
     key = add(work, "token")
+    work.change(key, "units", line_id=line(work, key)["line_id"], units=3)
     work.change(key, "looks_right", line_id=line(work, key)["line_id"])
     work.change(key, "units", line_id=line(work, key)["line_id"], units=2)
     assert "check:edited" in line(work, key)["reasons"]
@@ -433,6 +434,7 @@ def test_changes_invalidate_line_approval_and_are_checked_against_pairs(work):
 
 def test_line_acknowledgement_cannot_clear_an_unmapped_phrase(work):
     key = add(work, "token uncertain")
+    work.change(key, "modifier_add", line_id=line(work, key)["line_id"], modifier="XS")
     work.change(key, "looks_right", line_id=line(work, key)["line_id"])
     assert card(work, key)["needs"] == 1
     with pytest.raises(ReviewError):
@@ -448,3 +450,55 @@ def test_generic_choice_without_catalog_options_uses_looks_right(work):
     work.change(key, "looks_right")
     work.change(key, "confirm")
     assert snapshot(work, key)[0]["status"] == "confirmed"
+
+
+def test_status_checks_and_remembered_row_only(work):
+    for text in ("Colonoscopy", "Colonoscopy | token"):
+        key = add(work, text)
+        assert snapshot(work, key)[0]["flag_level"] == "clear"
+        with pytest.raises(ReviewError):
+            work.change(key, "always", line_id=line(work, key)["line_id"])
+    stamp = add(work, "Colonoscopy")
+    work.change(stamp, "add", action="stamp")
+    assert "check:unreviewed" not in line(work, stamp, "stamp")["reasons"]
+    first = add(work, "shape", "eus")
+    item = line(work, first, "shape")
+    assert set(json.loads(item["reasons"])) == {
+        "check:unreviewed",
+        "check:assumed_default",
+    }
+    work.change(first, "always", line_id=item["line_id"])
+    for key in (first, add(work, "shape", "eus")):
+        assert json.loads(line(work, key, "shape")["reasons"]) == [
+            "check:assumed_default"
+        ]
+    other = add(work, "shape limited", "eus")
+    assert json.loads(line(work, other, "shape")["reasons"]) == ["check:unreviewed"]
+    assert (
+        "check:unreviewed"
+        in line(work, add(work, "ercp", "ercp"), "ercp_image_interpretation")["reasons"]
+    )
+    with connect(work.database) as db:
+        reviewed = db.execute("SELECT * FROM reviewed_rows").fetchall()
+        assert (
+            len(reviewed) == 1
+            and reviewed[0]["reviewed_on"]
+            == datetime.now(UTC).astimezone().date().isoformat()
+        )
+
+
+def test_upper_egd_option_does_not_need_confirmation(work):
+    upper = work.catalog.actions["scope"][0]
+    first = replace(upper, action_id="upper_diagnostic")
+    work.catalog.actions["upper_diagnostic"] = [
+        first,
+        replace(first, variant_value="esophagoscopy", code="Z0004"),
+    ]
+    key = add(work, "EGD", "egd")
+    selected = line(work, key, "upper_diagnostic")
+    assert selected["code"] == "Z0006" and not json.loads(selected["reasons"])
+    assert snapshot(work, key)[0]["flag_level"] == "clear"
+    key = add(work, "EGD | esophagus only", "egd")
+    assert line(work, key, "upper_diagnostic")["code"] == "Z0004"
+    key = add(work, "shape", "eus")
+    assert "check:assumed_default" in line(work, key, "shape")["reasons"]

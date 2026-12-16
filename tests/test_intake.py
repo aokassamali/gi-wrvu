@@ -77,9 +77,7 @@ def test_three_drafts_preserve_fees_spans_flags_and_dropped_lines(store):
     assert active["label"] == "Circle" and active["origin"] == "suggested"
     assert active["wrvu_full"] == active["wrvu_credited"] == "4.00"
     assert active["release"] == "SAMPLE" and active["units"] == 1
-    assert active["flag_level"] == "check" and "check:unreviewed" in json.loads(
-        active["reasons"]
-    )
+    assert active["flag_level"] == "clear" and not json.loads(active["reasons"])
     assert "snare" in [
         first["raw_text"][slice(*s)] for s in json.loads(active["spans"])
     ]

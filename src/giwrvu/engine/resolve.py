@@ -10,6 +10,7 @@ from giwrvu.engine.models import (
     DroppedLine,
     Reason,
 )
+from giwrvu.preferences import REVIEWABLE, row_key
 from giwrvu.refdata.fee_schedule import Fee
 from giwrvu.settings import CodingSettings
 
@@ -231,7 +232,12 @@ def _line(row, source, units=1):
 
 
 def resolve(
-    case: CodedCase, catalog: Catalog, settings: CodingSettings, *, decisions=None
+    case: CodedCase,
+    catalog: Catalog,
+    settings: CodingSettings,
+    *,
+    decisions=None,
+    reviewed=(),
 ) -> list[Candidate]:
     defaults = _defaults(case, catalog, settings)
     if decisions:
@@ -284,7 +290,11 @@ def resolve(
             line = _line(row, source, units)
             line.review_key = f"{source.reference}/{index}"
             item = Candidate(row, [source], line)
-            if assumed:
+            if assumed and not (
+                assumed == "scope"
+                and row.family == "egd"
+                and row.variant_value == "egd"
+            ):
                 line.explain(
                     "check:assumed_default",
                     f"Assumed {assumed} {defaults[assumed]} for {row.code}.",
@@ -316,12 +326,12 @@ def resolve(
                 and row.flag not in action.cleared_flags
             ):
                 line.explain(row.flag, flag_message(row.flag))
-            if row.status in ("open", "unsourced"):
+            if row.status == "open":
                 line.explain(
                     f"needs:{row.status}",
                     f"The catalog entry for {row.code} is {row.status}.",
                 )
-            else:
+            elif row.status in REVIEWABLE and row_key(row) not in reviewed:
                 line.explain(
                     "check:unreviewed", f"The coding team has not reviewed {row.code}."
                 )

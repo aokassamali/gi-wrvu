@@ -5,6 +5,7 @@ import re
 from collections import Counter
 
 from giwrvu.catalog import CONTEXTS
+from giwrvu.preferences import REVIEWABLE
 from giwrvu.privacy import identifiers
 from giwrvu.refdata.fee_schedule import lookup, release_loaded
 from giwrvu.refdata.ncci import CODE
@@ -86,6 +87,19 @@ def unlisted(catalog, line):
         r.code == line["code"]
         and (r.family == "unlisted" or r.variant_value == "unlisted")
         for r in catalog.actions.get(line["action_id"], [])
+    )
+
+
+def reviewable_row(catalog, line):
+    if "check:unreviewed" not in json.loads(line["reasons"]):
+        return None
+    return next(
+        (
+            r
+            for r in catalog.actions.get(line["action_id"], ())
+            if r.code == line["code"] and r.status in REVIEWABLE
+        ),
+        None,
     )
 
 
@@ -225,6 +239,7 @@ def controls(row, lines, catalog):
         )
         line.update(
             source=source,
+            remember=reviewable_row(catalog, line) is not None,
             acknowledge=bool(acknowledgements(reasons, has_choices=bool(choices))),
             sweep=bool(
                 {"check:debris_found", "needs:nothing_removed"}.intersection(reasons)

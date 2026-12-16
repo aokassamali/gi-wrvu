@@ -19,6 +19,7 @@ from giwrvu.engine.models import (
 )
 from giwrvu.engine.resolve import flag_message, resolve
 from giwrvu.engine.value import value
+from giwrvu.preferences import saved_reviews
 from giwrvu.refdata.fee_schedule import DEFAULT_RELEASE, lookup, release_loaded
 from giwrvu.refdata.ncci import quarter_for_release
 from giwrvu.settings import CodingSettings
@@ -250,6 +251,7 @@ def code_case(
     service_date: date | None = None,
     mode: str = "full",
     decisions=None,
+    reviewed=None,
 ) -> CodedCase:
     """Keep the evidence for every provisional line. No case is saved."""
     if settings is None:
@@ -257,7 +259,9 @@ def code_case(
     case = CodedCase(list(actions), list(unmapped))
     if unmapped:
         case.reasons.append(Reason("needs:unmapped", "Review the unmatched text."))
-    items = resolve(case, catalog, settings, decisions=decisions)
+    if reviewed is None:
+        reviewed = saved_reviews(database)
+    items = resolve(case, catalog, settings, decisions=decisions, reviewed=reviewed)
     if decisions:
         items = decisions.candidates(case, items)
     items = _combine([i for i in items if not _included(case, items, i)], settings)

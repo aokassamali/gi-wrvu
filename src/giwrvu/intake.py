@@ -18,6 +18,7 @@ from giwrvu.engine.models import (
     level,
 )
 from giwrvu.extract.matcher import Matcher
+from giwrvu.preferences import reviewed_rows
 from giwrvu.privacy import Finding, identifiers
 from giwrvu.refdata.fee_schedule import DATABASE_PATH
 from giwrvu.settings import PROJECT_ROOT, Settings, load_settings
@@ -43,6 +44,11 @@ def initialize(database: Path, site_name: str = "Local site") -> None:
             db.executescript(
                 MIGRATION.with_name("005_review.sql").read_text(encoding="utf-8")
             )
+        db.executescript(
+            MIGRATION.with_name("006_review_preferences.sql").read_text(
+                encoding="utf-8"
+            )
+        )
         db.execute(
             "INSERT INTO sites(name) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM sites)",
             (site_name,),
@@ -287,6 +293,7 @@ def intake(
     with connect(database) as db:
         if not db.execute("SELECT 1 FROM sites WHERE site_id=?", (site_id,)).fetchone():
             raise ValueError("Choose a site.")
+        reviewed = reviewed_rows(db)
         for raw, match in _read_cases(matcher, text, context, findings):
             case = code_match(
                 match,
@@ -296,6 +303,7 @@ def intake(
                 service_date=service_date,
                 release=settings.fee_schedule_release,
                 mode=settings.credit_mode,
+                reviewed=reviewed,
             )
             result.case_ids.append(
                 save_case(db, raw, site_id, day, match, case, settings)

@@ -57,10 +57,11 @@ def code(catalog):
 def test_variants_and_unresolved_actions(code):
     result = code("shape", "scope")
     assert [line.code for line in result.lines] == ["Z0007", "Z0006"]
-    assert all("check:assumed_default" in line.flags for line in result.lines)
+    assert "check:assumed_default" in result.lines[0].flags
+    assert result.lines[1].flags == []
     assert code("shape", default_eus_extent="limited").lines[0].code == "Z0008"
     limited = code(action("shape", extent="limited")).lines[0]
-    assert limited.level == "needs" and "check:assumed_default" not in limited.flags
+    assert limited.flags == ["check:unreviewed"]
     assert code(action("choose", type="new")).lines[0].level == "needs"
     assert "needs:choice" in code("choose").flags
     assert "needs:no_code" in code("blank").flags
@@ -196,7 +197,7 @@ def test_unlisted_comparator_grouping_and_level(code):
 
 def test_flags_special_actions_and_unmapped(code):
     assert CodedLine("Z0002").level == "clear"
-    assert code("piece").level == "check"
+    assert code("piece").lines[0].level == "clear"
     result = code(
         ActionInstance("piece", alias_flag="check:variant"),
         "_included",
