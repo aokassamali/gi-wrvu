@@ -38,3 +38,22 @@ any,incomplete,reduced,The exam was not completed. How should it be reported?,Re
 any,incomplete,discontinued,The exam was not completed. How should it be reported?,Discontinued (modifier 53),"An incomplete exam is reported with a modifier, and the record should say how far it got."
 sedation,provider,self,Who gave the sedation?,I did,Sedation is reported only when the endoscopist provides it.
 sedation,provider,team,Who gave the sedation?,Anesthesia or another clinician,Sedation is reported only when the endoscopist provides it.
+any,procedure_type,ercp,What kind of procedure was this?,ERCP,The same words can lead to different codes in different procedures.
+any,procedure_type,eus,What kind of procedure was this?,EUS,The same words can lead to different codes in different procedures.
+any,procedure_type,egd,What kind of procedure was this?,Upper endoscopy (EGD),The same words can lead to different codes in different procedures.
+any,procedure_type,colon,What kind of procedure was this?,Colonoscopy,The same words can lead to different codes in different procedures.
+any,procedure_type,sig,What kind of procedure was this?,Flexible sigmoidoscopy,The same words can lead to different codes in different procedures.
+ercp,sweep_result,keep,Did the sweep bring anything out?,"Yes: stone, sludge or debris came out",Stone removal is reported only when something is removed.
+ercp,sweep_result,drop,Did the sweep bring anything out?,"No, nothing came out",Stone removal is reported only when something is removed.
+any,incomplete_line,,Which procedure was cut short?,,The modifier goes on the line that was not completed.
+colon,medicare,yes,Is the patient on Medicare?,Yes,Medicare reports an incomplete colonoscopy as discontinued.
+colon,medicare,no,Is the patient on Medicare?,No,Medicare reports an incomplete colonoscopy as discontinued.
+sedation,sedation_minutes,,How many minutes of sedation did you give?,,Sedation is reported in 15-minute blocks.
+any,extent_reached,,How far did the exam get?,,The record should show the furthest point reached.
+unlisted,comparator,,Which existing code is closest in work?,,An unlisted code has no value. A comparison code supports the claim and lets the month view show an estimate.
+any,same_lesion,same,Was this the same lesion as the other procedure?,Same lesion,"Two techniques on one lesion are reported once. On different lesions both are reported, with a modifier."
+any,same_lesion,different,Was this the same lesion as the other procedure?,A different lesion,"Two techniques on one lesion are reported once. On different lesions both are reported, with a modifier."
+any,same_site,same,Was this at the same site as the other procedure?,Same site,"Work at one site is reported once. At different sites both are reported, with a modifier."
+any,same_site,different,Was this at the same site as the other procedure?,A different site,"Work at one site is reported once. At different sites both are reported, with a modifier."
+ercp,same_duct,same,Was this in the same duct as the other procedure?,Same duct,Some ERCP codes are included in another only when both are in the same duct.
+ercp,same_duct,different,Was this in the same duct as the other procedure?,A different duct,Some ERCP codes are included in another only when both are in the same duct.
