@@ -21,7 +21,9 @@ def test_app_imports_without_learning_dependencies():
 import sys
 class Block:
     def find_spec(self, fullname, path, target=None):
-        if fullname.split('.')[0] in ('sklearn','scipy','numpy','joblib','threadpoolctl'):
+        if fullname.split('.')[0] in ('sklearn','scipy','numpy','joblib','threadpoolctl',
+                                      'torch','transformers','peft','bitsandbytes',
+                                      'huggingface_hub','accelerate'):
             raise AssertionError(fullname)
 sys.meta_path.insert(0, Block())
 import giwrvu.cli
