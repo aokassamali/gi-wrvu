@@ -33,3 +33,12 @@ modifier_51 = "on"
 
 # Suggest the image line for ERCP by default and flag it for review.
 ercp_image_interpretation_default = true
+
+# Starting context for coverage. Add or override sheet names in this table.
+# Other sheets start in colon for lower site words and egd otherwise.
+[sheet_contexts]
+ERCP = "ercp"
+EUS = "eus"
+EGD = "egd"
+Colonoscopy = "colon"
+"Flex sig" = "sig"

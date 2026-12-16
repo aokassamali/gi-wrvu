@@ -1,9 +1,16 @@
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_SHEET_CONTEXTS = {
+    "ERCP": "ercp",
+    "EUS": "eus",
+    "EGD": "egd",
+    "Colonoscopy": "colon",
+    "Flex sig": "sig",
+}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -36,6 +43,7 @@ class Settings(CodingSettings):
     incentive_share: Decimal
     base_salary: Decimal
     avg_weekly_wrvu_prior_year: Decimal
+    sheet_contexts: dict[str, str] = field(default_factory=DEFAULT_SHEET_CONTEXTS.copy)
 
 
 def load_settings(root: Path = PROJECT_ROOT) -> Settings:
@@ -70,4 +78,11 @@ def load_settings(root: Path = PROJECT_ROOT) -> Settings:
     if not 0 <= values["incentive_share"] <= Decimal("0.05"):
         raise ValueError("incentive_share must be between 0 and 0.05")
 
+    sheets = values.get("sheet_contexts", {})
+    if not isinstance(sheets, dict) or any(
+        not key.strip() or value not in DEFAULT_SHEET_CONTEXTS.values()
+        for key, value in sheets.items()
+    ):
+        raise ValueError("sheet_contexts must map sheet names to known procedure types")
+    values["sheet_contexts"] = DEFAULT_SHEET_CONTEXTS | sheets
     return Settings(**values)

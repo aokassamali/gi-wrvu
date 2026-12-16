@@ -89,3 +89,24 @@ def test_coding_defaults_are_optional_and_overridable(project):
     path.write_text(path.read_text().replace('"XS"', '"XX"'))
     with pytest.raises(ValueError, match="separate_service_modifier"):
         load_settings(project)
+
+
+def test_coverage_sheet_contexts_extend_the_defaults(project):
+    expected = {
+        "ERCP": "ercp",
+        "EUS": "eus",
+        "EGD": "egd",
+        "Colonoscopy": "colon",
+        "Flex sig": "sig",
+    }
+    assert load_settings(project).sheet_contexts == expected
+    write_settings(project)
+    assert load_settings(project).sheet_contexts == expected
+    path = project / "private/data/settings.toml"
+    with path.open("a") as out:
+        out.write('\n[sheet_contexts]\n"Group A" = "eus"\n')
+    assert load_settings(project).sheet_contexts == {**expected, "Group A": "eus"}
+    with path.open("a") as out:
+        out.write('"Group B" = "invalid"\n')
+    with pytest.raises(ValueError, match="sheet_contexts"):
+        load_settings(project)
