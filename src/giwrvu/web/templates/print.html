@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{ month }} · Procedure summary</title>
+  <link rel="stylesheet" href="/static/tracker.css">
+  <script defer src="/static/tracker.js"></script>
+</head>
+<body class="printing">
+  <main class="wrap">
+    <div class="bar screen-only">
+      <a href="/month?month={{ month }}">Back to Month</a><span class="spacer"></span>
+      <button type="button" class="primary" data-print>Print summary</button>
+    </div>
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

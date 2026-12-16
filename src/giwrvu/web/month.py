@@ -1,0 +1,76 @@
+"""Month and print share one report. Only the call-week form changes data."""
+
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from typing import Annotated
+
+from fastapi import Form, Request
+from fastapi.responses import PlainTextResponse, RedirectResponse
+
+from giwrvu.contract import change_week, read_contract, releases
+from giwrvu.engine.pay import Period, rounded, shift
+from giwrvu.intake import connect
+from giwrvu.reports.month import month_report
+
+
+def number(amount, signed=False):
+    if amount is None:
+        return "—"
+    value = rounded(Decimal(amount))
+    return ("+" if signed and value > 0 else "") + f"{value:,.2f}"
+
+
+def register_month(app, database, settings, catalog, render):
+    @app.get("/month")
+    @app.get("/month/print")
+    def month_page(request: Request, month: str = ""):
+        printing = request.url.path.endswith("/print")
+        today = datetime.now(UTC).astimezone().date()
+        with connect(database) as db:
+            db.execute("BEGIN")
+            if not month:
+                latest = db.execute(
+                    """SELECT max(m) FROM (
+                       SELECT max(substr(service_date,1,7)) AS m FROM cases WHERE length(service_date)>=7
+                       UNION ALL SELECT max(substr(week_start,1,7)) FROM call_weeks
+                       )"""
+                ).fetchone()[0]
+                month = latest or today.isoformat()[:7]
+            contract = read_contract(db, settings)
+            try:
+                Period.for_month(month, contract.start_month, today=today)
+            except (ValueError, OverflowError):
+                return PlainTextResponse("Choose a month in YYYY-MM format.", 400)
+            report = month_report(db, month, contract, catalog, today=today)
+            loaded = report.release in releases(db)
+        return render(
+            request,
+            "month.html",
+            "Month",
+            report=report,
+            month=month,
+            printing=printing,
+            loaded=loaded,
+            mode=contract.credit_mode,
+            number=number,
+            before=shift(report.period.month, -1).isoformat()[:7],
+            after=shift(report.period.month, 1).isoformat()[:7],
+        )
+
+    @app.post("/month/weeks")
+    def weeks(
+        week_start: Annotated[str, Form()] = "",
+        operation: Annotated[str, Form()] = "add",
+    ):
+        try:
+            day = date.fromisoformat(week_start)
+            if week_start != day.isoformat() or not 3 <= day.year <= 9998:
+                raise ValueError
+        except ValueError:
+            return PlainTextResponse("Choose a valid week start date.", 400)
+        try:
+            with connect(database) as db:
+                change_week(db, day, operation)
+        except ValueError as exc:
+            return PlainTextResponse(str(exc), 400)
+        return RedirectResponse(f"/month?month={week_start[:7]}#call-weeks", 303)

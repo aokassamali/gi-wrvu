@@ -232,3 +232,5 @@ document.addEventListener("htmx:afterSettle", event => {
   if (editing === card.id) showPanel(card, "edit");
   else card.focus();
 });
+
+document.querySelector("[data-print]")?.addEventListener("click", () => window.print());

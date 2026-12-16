@@ -66,6 +66,7 @@ def project(tmp_path):
         "Marks,51: another shape,Purple dot.,\n"
         "Marks,26: outline,Black dot.,\n"
         "Shape notes,Why two codes do not add up to their sum,Yellow rectangle.,\n"
+        "Shape notes,ERCP,Route comparison.,\n"
     )
     database = tmp_path / "test.sqlite3"
     load_fee_schedule(SAMPLE / "fee_schedule.csv", database, "SAMPLE")
@@ -118,7 +119,7 @@ def test_navigation_headers_empty_state_and_local_assets(client):
     for url in assets:
         assert client.get(url).status_code == 200
     assert "No cases" in client.get("/review").text
-    assert "M7" in client.get("/month").text
+    assert "Monthly review" in client.get("/month").text
     assert "M10" in client.get("/credentials").text
     assert client.get("/docs").status_code == 404
 
@@ -593,6 +594,7 @@ def test_guide_keeps_help_first_and_all_entries_grouped_in_file_order(client):
         "White circle.",
         "Blue rectangle.",
         "Yellow rectangle.",
+        "Route comparison.",
         "Orange triangle.",
         "Green dot.",
         "Red dot.",
@@ -654,3 +656,180 @@ def test_guide_links_depend_on_drop_reason_and_credited_fee_family(client):
         "/add", data={**form("token | EUS | shape"), "service_date": "2099-02-15"}
     ).text
     assert f'href="/guide#{total}"' not in separate
+
+
+def test_contract_form_persists_only_in_its_log_and_changes_credit(
+    client, project, caplog
+):
+    root, database = project
+    page = client.get("/settings").text
+    for label in (
+        "Contract",
+        "Weekly average from the hospital",
+        "Weekly benchmark",
+        "Credit mode",
+        "Date of service",
+        "Contract year starts",
+        "Fee schedule release",
+    ):
+        assert label in page
+    for label in ("Claim submitted", "Claim posted", "Payment posted"):
+        assert re.search(r"<option[^>]*disabled[^>]*>" + label, page)
+    page = client.get("/month?month=2099-01").text
+    assert "Pay figures need" in page and "$" not in page
+    client.post("/add", data=form("Colonoscopy | token | snare"))
+    assert client.post("/review/1/confirm").is_success
+    data = {
+        "rate_per_wrvu": "62.75",
+        "base_salary": "123456.00",
+        "credit_mode": "modifier_adjusted",
+        "incentive": "0.025",
+        "start_month": "4",
+        "benchmark_weekly": "17",
+        "hospital_weekly": "51",
+    }
+    saved = client.post("/settings/contract", data=data)
+    assert saved.is_success and 'value="62.75"' in saved.text
+    assert (
+        client.post("/settings/contract", data={"incentive": "0.07"}).status_code == 400
+    )
+    assert "62.75" not in caplog.text and "123456" not in caplog.text
+    with TestClient(create_app(database, root=root)) as restarted:
+        page = restarted.get("/month?month=2099-01")
+        assert page.context["report"].month.total == 5
+        assert page.context["report"].month.full == 6
+        assert "Pay figures need" not in page.text and "Projected payout" in page.text
+        assert "Modifier-adjusted" in page.text and "Full" in page.text
+        assert "5.00 wRVU" in restarted.get("/review").text
+        restarted.post("/add", data=form("token | snare"))
+    with connect(database) as db:
+        assert (
+            db.execute("SELECT credit_mode FROM cases WHERE case_id=2").fetchone()[0]
+            == "modifier_adjusted"
+        )
+    with TestClient(create_app(root / "another.db", root=root)) as other:
+        assert "Pay figures need" in other.get("/month").text
+
+
+def test_coding_defaults_apply_to_new_cases_and_reruns(client, project):
+    assert "Coding defaults" in client.get("/settings").text
+    chosen = {
+        "modifier_51": "on",
+        "separate_service_modifier": "XS",
+        "default_eus_extent": "limited",
+        "ercp_image_interpretation_default": "off",
+    }
+    assert client.post("/settings/coding", data=chosen).is_success
+    page = client.post("/add", data=form("Colonoscopy | token | snare")).text
+    assert "Added by your default" in page and ">51</a>" in page
+    assert "Check the secondary procedure modifier" not in page
+    assert (
+        client.post(
+            "/settings/coding", data={**chosen, "modifier_51": "invalid"}
+        ).status_code
+        == 400
+    )
+    with TestClient(create_app(project[1], root=project[0])) as restarted:
+        page = restarted.get("/settings").text
+        assert 'value="XS" selected' in page
+        restarted.post("/add", data={**form("EUS | shape"), "context": "eus"})
+        restarted.post("/add", data={**form("ERCP | sweep"), "context": "ercp"})
+        restarted.post("/settings/coding", data={**chosen, "modifier_51": "off"})
+        restarted.post("/review/1/screening", data={"screening": "none"})
+    with connect(project[1]) as db:
+        assert db.execute(
+            "SELECT 1 FROM case_lines WHERE case_id=2 AND code='Z0008' AND NOT dropped"
+        ).fetchone()
+        assert not db.execute(
+            "SELECT 1 FROM case_lines WHERE case_id=3 AND action_id='ercp_image_interpretation'"
+        ).fetchone()
+        assert not db.execute(
+            """SELECT 1 FROM case_lines WHERE case_id=1 AND modifiers LIKE '%51%'"""
+        ).fetchone()
+
+
+def test_same_duct_links_to_ercp(client):
+    page = client.post(
+        "/add", data={**form("ERCP | pin | cannulation"), "context": "ercp"}
+    )
+    assert 'href="/guide#entry-ercp"' in page.text
+
+
+def test_nonoverlapping_call_weeks_by_start_date_only(client, project):
+    client.post("/settings/contract", data={"hospital_weekly": "10.02"})
+
+    def call(day, operation="add"):
+        return client.post(
+            "/month/weeks", data={"week_start": day, "operation": operation}
+        )
+
+    page = call("2099-01-31")
+    assert page.is_success and "Hospital" in page.text
+    assert "7.52" in page.text
+    for invalid in ("2099-01-31", "2099-01-25", "2099-02-06", "bad", "2099-02-29"):
+        assert call(invalid).status_code == 400
+    assert call("2099-02-07").is_success
+    page = client.get("/month?month=2099-02")
+    assert str(page.context["report"].month.calls) == "7.52"
+    assert str(page.context["report"].ytd.calls) == "15.04"
+    assert call("2099-01-31", "remove").context["report"].month.calls == 0
+    assert client.get("/month?month=2099-00").status_code == 400
+
+
+def test_month_and_print_are_independent_of_private_fields(client, project):
+    client.post(
+        "/add", data=form("Colonoscopy | snare secretoriginal\ntoken\ntriangle")
+    )
+    with connect(project[1]) as db:
+        db.execute("""UPDATE cases SET note='secretnote',status='confirmed', duration_minutes=45,
+            complex=1,complex_reason='More shapes' WHERE case_id=1""")
+        db.execute(
+            "UPDATE cases SET status='review_later',later_reason='secretlater' WHERE case_id=3"
+        )
+    screen = client.get("/month?month=2099-01")
+    assert screen.is_success
+    for label in (
+        "Monthly review",
+        "Pending work",
+        "Review later",
+        "Draft",
+        "wRVUs per hour",
+        "Complex cases",
+        "Earned nothing",
+        "Most frequent codes",
+        "Print summary",
+    ):
+        assert label in screen.text
+    assert screen.context["report"].month.total == 4
+    printed = client.get("/month/print?month=2099-01")
+    assert printed.is_success
+    for hidden in (
+        "secretoriginal",
+        "secretnote",
+        "secretlater",
+        "<form",
+        "/review/",
+        "Pending work",
+    ):
+        assert hidden not in printed.text
+    for label in (
+        "More shapes",
+        "45",
+        "Colonoscopy",
+        "By procedure type",
+        "Unlisted",
+        "4.00",
+        "Prepared from my own procedure log. Codes are my working record, not a billing statement.",
+    ):
+        assert label in printed.text
+
+
+def test_call_week_when_benchmark_is_unknown_and_estimate_label(client):
+    response = client.post(
+        "/month/weeks", data={"week_start": "2099-03-02", "operation": "add"}
+    )
+    assert "Enter a weekly" in response.text
+    client.post("/settings/contract", data={"benchmark_weekly": "125"})
+    estimate = client.get("/month?month=2099-03").text
+    assert "Benchmark · estimate" in estimate and "93.75" in estimate
+    assert "Pay figures need" in estimate

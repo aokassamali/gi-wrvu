@@ -109,3 +109,23 @@ def save_contract(db, settings: Settings, form) -> Contract:
         ],
     )
     return updated
+
+
+def change_week(db, start, operation):
+    """Check both sides of a seven-day interval under the same write lock."""
+    db.execute("BEGIN IMMEDIATE")
+    if operation == "remove":
+        db.execute("DELETE FROM call_weeks WHERE week_start=?", (start.isoformat(),))
+    elif operation == "add":
+        day = start.isoformat()
+        if db.execute(
+            """SELECT 1 FROM call_weeks
+               WHERE week_start BETWEEN date(?, '-6 days') AND date(?, '+6 days')""",
+            (day, day),
+        ).fetchone():
+            raise ValueError(
+                "Call weeks cannot overlap. Choose a start at least seven days apart."
+            )
+        db.execute("INSERT INTO call_weeks(week_start) VALUES (?)", (day,))
+    else:
+        raise ValueError("Choose Add or Remove.")

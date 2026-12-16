@@ -23,6 +23,7 @@ from giwrvu.refdata.fee_schedule import DATABASE_PATH
 from giwrvu.review import Review, ReviewError
 from giwrvu.settings import PROJECT_ROOT, load_settings
 from giwrvu.web.guide import Guide
+from giwrvu.web.month import register_month
 from giwrvu.web.review import LEVELS, PROCEDURES, example_card, review_page
 from giwrvu.web.wording import FLAGS, UNKNOWN, Picker, Prompts
 
@@ -380,15 +381,7 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
             queue, request, case_id, error=error, focus=case_id
         )
 
-    @app.get("/month")
-    def month(request: Request):
-        return render(
-            request,
-            "placeholder.html",
-            "Month",
-            milestone="M7",
-            feature="Monthly work totals and pay",
-        )
+    register_month(app, database, settings, catalog, render)
 
     @app.get("/credentials")
     def credentials(request: Request):
