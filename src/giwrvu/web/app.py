@@ -23,12 +23,14 @@ from giwrvu.contract import (
     releases,
     save_contract,
 )
+from giwrvu.credentials.ledger import due_count
 from giwrvu.demo import DEMO_SITE, demo_settings
 from giwrvu.intake import connect, initialize, intake
 from giwrvu.preferences import coding_defaults, extent_options, save_coding_defaults
 from giwrvu.refdata.fee_schedule import DATABASE_PATH
 from giwrvu.review import Review, ReviewError
 from giwrvu.settings import PROJECT_ROOT, load_settings
+from giwrvu.web.credentials import register_credentials
 from giwrvu.web.guide import Guide
 from giwrvu.web.hospital import register_hospital
 from giwrvu.web.month import register_month
@@ -114,6 +116,7 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
 
     def render(request, template, title, status=200, **values):
         with connect(database) as db:
+            due = due_count(db, datetime.now(UTC).astimezone().date())
             pending = db.execute(
                 "SELECT count(*) FROM cases WHERE status!='confirmed' AND flag_level!='clear'"
             ).fetchone()[0]
@@ -123,6 +126,7 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
             dict(
                 title=title,
                 pending=pending,
+                due=due,
                 procedures=PROCEDURES,
                 headings=PROCEDURES
                 | {
@@ -475,15 +479,7 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
         app, database, settings, root / "catalog/visits.csv", render, _warning_parts
     )
 
-    @app.get("/credentials")
-    def credentials(request: Request):
-        return render(
-            request,
-            "placeholder.html",
-            "Credentials",
-            milestone="M10",
-            feature="Credential deadlines, payments and reminders",
-        )
+    register_credentials(app, database, root, render)
 
     return app
 

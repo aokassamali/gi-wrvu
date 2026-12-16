@@ -138,7 +138,7 @@ def test_navigation_headers_empty_state_and_local_assets(client):
         assert client.get(url).status_code == 200
     assert "No cases" in client.get("/review").text
     assert "Monthly review" in client.get("/month").text
-    assert "M10" in client.get("/credentials").text
+    assert "Download calendar file" in client.get("/credentials").text
     assert client.get("/docs").status_code == 404
 
 
