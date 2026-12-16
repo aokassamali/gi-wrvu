@@ -103,7 +103,7 @@ def _rows(path, record):
 def _absorption(value, where):
     for item in value.split(";") if value else ():
         target, _, scope = item.partition("@")
-        if scope not in {"always", "same_duct", "same_lesion"}:
+        if scope not in {"always", "same_duct", "same_lesion", "same_site"}:
             raise CatalogError(f"{where} has an invalid absorbs scope.")
         yield target, scope
 

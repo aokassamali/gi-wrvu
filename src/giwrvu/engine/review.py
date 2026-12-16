@@ -180,6 +180,14 @@ class Decisions:
             keep.append(item)
         return keep
 
+    def inclusion(self, source, target, scope):
+        """An explicit relationship is evidence for just these two actions."""
+        answers = self.state.get("inclusions", {}).get(source.sources[0].reference, {})
+        answer = answers.get(target.sources[0].reference, {})
+        if answer.get("scope") == scope:
+            return answer["decision"]
+        return None
+
     def exam(self, case, items):
         """Apply the catalog screening policy and design rule 15 before pricing."""
         colon = [i for i in items if i.row.family == "colon" and not i.unlisted]

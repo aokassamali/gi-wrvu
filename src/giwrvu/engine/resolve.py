@@ -1,6 +1,6 @@
 """Turn action instances into provisional lines with their catalog evidence."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from giwrvu.catalog import SPECIAL, Action, Catalog
 from giwrvu.engine.models import (
@@ -83,6 +83,7 @@ class Candidate:
     sources: list[ActionInstance]
     line: CodedLine
     fee: Fee | None = None
+    separate_from: set[str] = field(default_factory=set)
 
     @property
     def unlisted(self) -> bool:
@@ -95,6 +96,7 @@ class Candidate:
 
     def merge(self, other: "Candidate"):
         self.sources.extend(other.sources)
+        self.separate_from.update(other.separate_from)
         for action_id in other.line.action_ids:
             if action_id not in self.line.action_ids:
                 self.line.action_ids.append(action_id)

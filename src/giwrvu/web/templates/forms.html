@@ -40,9 +40,8 @@
   {% endcall %}
 {% endmacro %}
 
-{% macro entry(field, label, numeric=False, value="", limit=60) %}
-  {% set prompt = question(field, {"":label}) %}
-  {{ heading(prompt) }}
+{% macro entry(field, label, numeric=False, value="", limit=60, attr=None, ask=True) %}
+  {% if ask %}{{ heading(question(attr or field, {"":label})) }}{% endif %}
   <label>{{ label }} <input name="{{ field }}" value="{{ value }}" required autocomplete="off"
     {% if numeric %}type="number" min="1"{% else %}type="text" size="14" maxlength="{{ limit }}"{% endif %}></label>
   <button class="small">Save</button>

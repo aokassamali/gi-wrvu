@@ -189,6 +189,23 @@ def exam_options(lines, catalog):
     }
 
 
+def _inclusions(line, lines):
+    """Link an assumed inclusion to its dropped line, even for repeated codes."""
+    flags = json.loads(line["reasons"])
+    spans = json.loads(line["spans"])
+    return [
+        {
+            "scope": other["drop_reason"],
+            "target": other["review_key"].partition("/")[0],
+            "code": other["code"],
+        }
+        for other in lines
+        if other["included_by"] == line["code"]
+        and f"check:assumed_{other['drop_reason']}" in flags
+        and all(span in spans for span in json.loads(other["spans"]))
+    ]
+
+
 def _detail_fields(lines, actions):
     """Request missing attributes on both sides of an assumed inclusion."""
     fields = {}
@@ -241,6 +258,7 @@ def controls(row, lines, catalog):
         line.update(
             source=source,
             by_default=action.get("by_default", False),
+            inclusions=_inclusions(line, lines),
             remember=reviewable_row(catalog, line) is not None,
             acknowledge=bool(acknowledgements(reasons, has_choices=bool(choices))),
             sweep=bool(
@@ -467,6 +485,16 @@ def record(state, row, lines, operation, fields, catalog, database):
         else:
             require(not any(r["review_key"].startswith(source + "/") for r in lines))
             state.setdefault("omit", []).append(source)
+    elif line and operation == "inclusion":
+        target = fields.get("target")
+        choice = next(
+            (c for c in _inclusions(line, lines) if c["target"] == target), None
+        )
+        require(choice and decision in {"same", "different"})
+        state.setdefault("inclusions", {}).setdefault(source, {})[target] = {
+            "scope": choice["scope"],
+            "decision": decision,
+        }
     elif line and operation == "comparison":
         require(unlisted(catalog, line) and ("code" in fields or decision == "leave"))
         if decision == "leave":

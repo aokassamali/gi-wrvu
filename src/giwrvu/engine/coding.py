@@ -42,7 +42,7 @@ def _absorb(case, source, target, scope):
             source.line.action_ids.append(name)
 
 
-def _included(case, items, target):
+def _included(case, items, target, decisions):
     # Check each occurrence before merging repeated techniques. One of two
     # occurrences can be included while the other is on a separate lesion.
     for source in items:
@@ -57,7 +57,17 @@ def _included(case, items, target):
                 right = target.sources[0].attrs.get(attr)
                 if left and right and left != right:
                     continue
-                if not left or not right:
+                answer = (
+                    decisions.inclusion(source, target, scope) if decisions else None
+                )
+                if answer == "different":
+                    source.separate_from.add(target.sources[0].reference)
+                    source.line.explain(
+                        "different_" + attr,
+                        f"Reviewed {source.row.code} and {target.row.code} as separate.",
+                    )
+                    continue
+                if not answer and (not left or not right):
                     source.line.explain(
                         f"check:assumed_{scope}",
                         f"Assumed the same {attr} for {source.row.code} and {target.row.code} because a detail is missing.",
@@ -161,6 +171,12 @@ def _check_primary_and_exchange(items):
 
 
 def _different(left, right):
+    if any(
+        action.reference in source.separate_from
+        for source, other in ((left, right), (right, left))
+        for action in other.sources
+    ):
+        return True
     return any(
         a.attrs.get(key) and b.attrs.get(key) and a.attrs[key] != b.attrs[key]
         for a in left.sources
@@ -204,7 +220,7 @@ def _edits(case, items, database, day, modifier):
                 second.modify(
                     modifier,
                     "check:separate_service",
-                    f"Added {modifier} to {second.row.code} because the duct or lesion differs from {first.row.code}.",
+                    f"Added {modifier} to {second.row.code} for a separate service from {first.row.code}.",
                 )
             else:
                 second.line.explain(
@@ -265,7 +281,9 @@ def code_case(
     items = resolve(case, catalog, settings, decisions=decisions, reviewed=reviewed)
     if decisions:
         items = decisions.candidates(case, items)
-    items = _combine([i for i in items if not _included(case, items, i)], settings)
+    items = _combine(
+        [i for i in items if not _included(case, items, i, decisions)], settings
+    )
     priced = database is not None and release_loaded(database, release)
     if priced:
         for item in items:

@@ -1,6 +1,6 @@
 {% if card.ask_context %}
   {% call post(card, "context", css="resolve") %}
-    {{ options("context", procedures) }}
+    {{ options("procedure_type", procedures, field="context") }}
   {% endcall %}
 {% endif %}
 {% for part in card.parts %}
@@ -27,7 +27,7 @@
       {% if action.by_me %}
         {% call post(card, "sedation", source=action.source) %}
           <input type="hidden" name="decision" value="self">
-          {{ entry("minutes", "Minutes", True, action.minutes) }}
+          {{ entry("minutes", "Minutes", True, action.minutes, attr="sedation_minutes") }}
         {% endcall %}
       {% endif %}
     {% elif action.count %}
@@ -41,7 +41,7 @@
 {% if card.incomplete %}
   <div class="resolve">
     {% if card.exams|length > 1 %}
-      {% call post(card, "exam_choice") %}{{ options("exam", card.exams, card.pending_exam.exam) }}{% endcall %}
+      {% call post(card, "exam_choice") %}{{ options("incomplete_line", card.exams, card.pending_exam.exam, "exam") }}{% endcall %}
     {% endif %}
     {% call post(card, "exam_choice") %}
       {{ options("incomplete", {"reduced":"Reduced","discontinued":"Discontinued"}, card.pending_exam.decision, "decision") }}
@@ -49,12 +49,11 @@
     {% if card.pending_exam.decision and (card.exams|length <= 1 or card.pending_exam.exam) %}
       {% if card.colon %}
         {% call post(card, "exam_choice") %}
-          <span>Medicare diagnostic exam</span>
           {{ options("medicare", {"yes":"Yes","no":"No"}, card.pending_exam.medicare) }}
         {% endcall %}
       {% endif %}
       {% call post(card, "incomplete") %}
-        {{ entry("extent", "Extent reached", limit=160) }}
+        {{ entry("extent", "Extent reached", limit=160, attr="extent_reached") }}
       {% endcall %}
     {% endif %}
   </div>

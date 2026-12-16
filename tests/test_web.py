@@ -24,6 +24,23 @@ def project(tmp_path):
         "other,scope,stoma,Which path?,Path B,Two paths.\n"
         "upper,scope,egd,Which route?,Route A,Two routes.\n"
         "ercp,count,,How many?,,One per item.\n"
+        "any,procedure_type,colon,Pick a group?,C group,Group reason.\n"
+        "any,procedure_type,egd,Pick a group?,G group,Group reason.\n"
+        "any,procedure_type,ercp,Pick a group?,R group,Group reason.\n"
+        "any,procedure_type,eus,Pick a group?,U group,Group reason.\n"
+        "any,procedure_type,sig,Pick a group?,S group,Group reason.\n"
+        "ercp,sweep_result,drop,Keep the item?,Discard item,Item reason.\n"
+        "ercp,sweep_result,keep,Keep the item?,Retain item,Item reason.\n"
+        "any,incomplete_line,,Which row?,,Row reason.\n"
+        "colon,medicare,yes,Which plan?,First plan,Plan reason.\n"
+        "colon,medicare,no,Which plan?,Second plan,Plan reason.\n"
+        "sedation,sedation_minutes,,How long?,,Time reason.\n"
+        "any,extent_reached,,Which point?,,Point reason.\n"
+        "unlisted,comparator,,Which number?,,Number reason.\n"
+        "any,same_lesion,same,Match the two?,Together,Pair reason.\n"
+        "any,same_lesion,different,Match the two?,Apart,Pair reason.\n"
+        "ercp,same_duct,same,One route?,Same route,Route reason.\n"
+        "ercp,same_duct,different,One route?,Separate routes,Route reason.\n"
         "any,site,left,Which side?,First side,Pick a side.\n"
         "any,site,right,Which side?,Other side,Pick a side.\n"
         "ercp,duct,biliary,Which duct?,Left,Two choices.\n"
@@ -438,3 +455,44 @@ def test_comparison_remember_and_undo_from_settings(client, project, decision):
             )
         ]
     assert ["needs:unlisted" in flag for flag in flags] == [False, False, True]
+
+
+@pytest.mark.parametrize(
+    ("text", "context", "question", "answer", "why"),
+    [
+        ("token", "", "Pick a group?", "G group", "Group reason."),
+        ("sweep", "ercp", "Keep the item?", "Discard item", "Item reason."),
+        (
+            "option | north pole",
+            "colon",
+            "Which number?",
+            "Comparison code",
+            "Number reason.",
+        ),
+        ("triangle | token", "colon", "Match the two?", "Apart", "Pair reason."),
+        ("pin | cannulation", "ercp", "One route?", "Separate routes", "Route reason."),
+    ],
+)
+def test_supplied_review_questions(client, text, context, question, answer, why):
+    page = client.post("/add", data={**form(text), "context": context}).text
+    assert question in page and answer in page and why in page
+    if "triangle" in text:
+        assert page.index("Apart") < page.index('name="lesion"')
+        assert 'value="different"' in page and 'name="target"' in page
+
+
+def test_empty_prompt_value_preserves_dynamic_options_and_input_names(client):
+    page = client.post("/add", data=form("Colonoscopy | halt | EGD")).text
+    assert "Which row?" in page and "Row reason." in page
+    assert 'name="exam" value="colon_diagnostic@0/0">Z0001' in page
+    client.post("/review/1/exam_choice", data={"exam": "colon_diagnostic@0/0"})
+    page = client.post("/review/1/exam_choice", data={"decision": "reduced"}).text
+    assert "Which plan?" in page and "First plan" in page and "Plan reason." in page
+    assert (
+        "Which point?" in page and "Point reason." in page and 'name="extent"' in page
+    )
+    client.post("/add", data=form("timer"))
+    page = client.post(
+        "/review/2/sedation", data={"source": "timer@0", "decision": "self"}
+    ).text
+    assert "How long?" in page and "Time reason." in page and 'name="minutes"' in page

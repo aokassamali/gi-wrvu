@@ -688,3 +688,44 @@ def test_remembered_no_site_choice_resolves_alias_and_row_flags(work):
         )
         with pytest.raises(ReviewError):
             work.change(case_id, "confirm")
+
+
+@pytest.mark.parametrize("scope", ["same_lesion", "same_site", "same_duct"])
+@pytest.mark.parametrize("answer", ["same", "different"])
+def test_inclusion_choice_is_specific_to_the_named_pair(work, scope, answer):
+    row = work.catalog.actions["combine"][0]
+    work.catalog.actions["combine"] = [
+        replace(row, code="Z0004", absorbs=(("piece", scope),))
+    ]
+    key = add(work, "triangle | token")
+    primary = line(work, key, "combine")
+    opts = next(r for r in card(work, key)["lines"] if r["action_id"] == "combine")
+    (choice,) = opts["inclusions"]
+    assert choice["scope"] == scope and choice["code"] == "Z0002"
+    with pytest.raises(ReviewError):
+        work.change(
+            key,
+            "inclusion",
+            line_id=primary["line_id"],
+            target="missing",
+            decision=answer,
+        )
+    work.change(
+        key,
+        "inclusion",
+        line_id=primary["line_id"],
+        target=choice["target"],
+        decision=answer,
+    )
+    case, lines = snapshot(work, key)
+    assert "check:assumed_" + scope not in case["spans"]
+    assert len(lines) == (2 if answer == "different" else 1)
+    if answer == "different":
+        second = line(work, key, "piece")
+        assert work.settings.separate_service_modifier in json.loads(
+            second["modifiers"]
+        )
+        assert "check:separate_service" in second["reasons"]
+    assert all(not action["attrs"] for action in json.loads(case["details"]))
+    work.change(key, "screening", screening="none")
+    assert len(snapshot(work, key)[1]) == len(lines)

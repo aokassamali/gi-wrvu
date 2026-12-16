@@ -31,6 +31,14 @@ class Prompts:
         if len(groups) == 1:
             group = next(iter(groups))
         if group not in groups:
+            # A question without catalog values labels a typed answer or
+            # options generated from the current case, such as exam lines.
+            generic = self.rows.get((attr, ""), {})
+            row = generic.get(group) or generic.get("any")
+            if not row and len(generic) == 1:
+                row = next(iter(generic.values()))
+            if row:
+                return Question(row["question"], choices, row["why"])
             return Question("Which one applies?", choices, "")
         rows = [m[group] for m in matches]
         return Question(
@@ -70,7 +78,7 @@ ACTIONS = {
     "needs:unmapped": "Pick a procedure or mark the words as Not a procedure.",
     "needs:procedure_type": "Choose the procedure type and check the new suggestions.",
     "needs:unlisted": "Save a comparison code or choose Leave without a value.",
-    "needs:nothing_removed": "Choose Drop line or Keep line.",
+    "needs:nothing_removed": "Answer whether the sweep brought anything out.",
     "needs:incomplete_exam": "Choose an option, enter how far the exam got and save.",
     "needs:variant": "Choose one of the options on the card.",
     "needs:choice": "Answer the question or use Looks right if no options are shown.",
@@ -89,7 +97,7 @@ ACTIONS = {
     "check:assumed_site": "Check the organ and choose another option if needed.",
     "check:not_coded": "Confirm if these words can stay as context.",
     "check:count_and_duct": "Answer each question shown under the code.",
-    "check:debris_found": "Choose Drop line or Keep line.",
+    "check:debris_found": "Answer whether the sweep brought anything out.",
     "check:unreviewed": "Use Looks right this time or Right every time to remember the entry in Settings.",
     "check:edited": "Compare the change with your words and correct it if needed.",
     "check:fees_unavailable": "Check that the release is loaded or review later.",
@@ -97,7 +105,7 @@ ACTIONS = {
 }
 for key in ("assumed_same_duct", "assumed_same_site", "assumed_same_lesion"):
     ACTIONS["check:" + key] = (
-        "Answer the questions on the linked lines or use Looks right."
+        "Choose whether the two procedures were at the same place."
     )
 for key in (
     "screening_modifier",
