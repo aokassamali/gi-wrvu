@@ -1,0 +1,112 @@
+"""Seed the local review demo from the golden texts, never from expected codes."""
+
+import json
+from dataclasses import replace
+from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+
+from giwrvu.catalog import load_catalog
+from giwrvu.intake import connect, initialize, intake
+from giwrvu.refdata.fee_schedule import (
+    DATABASE_PATH,
+    DEFAULT_RELEASE,
+    find_source,
+    load_fee_schedule,
+    release_loaded,
+)
+from giwrvu.refdata.ncci import (
+    load_ptp_edits,
+    load_unit_limits,
+    ncci_sources,
+    quarter_for_release,
+)
+from giwrvu.settings import PROJECT_ROOT, load_settings
+
+DEMO_SITE = "Demo site"
+
+
+def _reference_data(root: Path, database: Path) -> str:
+    folder = root / "private/refdata"
+    release = DEFAULT_RELEASE
+    try:
+        source = find_source(
+            folder / release if (folder / release).is_dir() else folder, release
+        )
+    except FileNotFoundError:
+        archive = folder / f"{release}.zip"
+        if not archive.is_file():
+            sample = root / "sample"
+            load_fee_schedule(sample / "fee_schedule.csv", database, "SAMPLE")
+            load_ptp_edits([sample / "ptp_edits.csv"], database, "2099Q1")
+            load_unit_limits(sample / "unit_limits.csv", database, "2099Q1")
+            return "SAMPLE"
+        with TemporaryDirectory() as tmp, ZipFile(archive) as zipfile:
+            zipfile.extractall(tmp)
+            load_fee_schedule(find_source(Path(tmp), release), database, release)
+    else:
+        load_fee_schedule(source, database, release)
+    quarter = quarter_for_release(release)
+    pairs, limits = ncci_sources(folder, quarter)
+    if all(path.is_file() for path in pairs):
+        load_ptp_edits(pairs, database, quarter)
+    if limits.is_file():
+        load_unit_limits(limits, database, quarter)
+    return release
+
+
+def demo_settings(root: Path, database: Path):
+    golden = json.loads(
+        (root / "tests/golden/golden_cases.json").read_text(encoding="utf-8")
+    )
+    release = DEFAULT_RELEASE if release_loaded(database, DEFAULT_RELEASE) else "SAMPLE"
+    settings = replace(
+        load_settings(root, example=True),
+        fee_schedule_release=release,
+        date_precision="day",
+        **golden["settings"],
+    )
+    return golden["cases"], settings
+
+
+def seed(database: Path, root: Path = PROJECT_ROOT) -> tuple[int, str]:
+    default = root / DATABASE_PATH
+    if database.resolve() == default.resolve() or (
+        database.exists() and default.exists() and database.samefile(default)
+    ):
+        raise ValueError("Use a separate demo database.")
+    initialize(database, DEMO_SITE)
+    with connect(database) as db:
+        site = db.execute(
+            "SELECT site_id FROM sites WHERE name=?", (DEMO_SITE,)
+        ).fetchone()
+        if not site:
+            raise ValueError("Choose a separate demo database.")
+    release = _reference_data(root, database)
+    day = date(2099 if release == "SAMPLE" else 2027, 1, 12)
+    examples, settings = demo_settings(root, database)
+    catalog = load_catalog(root / "catalog")
+    with connect(database) as db:
+        existing = {
+            row[0]
+            for row in db.execute(
+                "SELECT raw_text FROM cases WHERE site_id=? AND service_date=?",
+                (site[0], day.isoformat()),
+            )
+        }
+    for item in examples:
+        if item["text"] in existing:
+            continue
+        result = intake(
+            item["text"],
+            site[0],
+            day,
+            item["context"],
+            database=database,
+            catalog=catalog,
+            settings=settings,
+        )
+        if result.findings:
+            raise ValueError("A demo case requires an identifier check.")
+    return len(examples), release

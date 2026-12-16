@@ -46,10 +46,10 @@ class Settings(CodingSettings):
     sheet_contexts: dict[str, str] = field(default_factory=DEFAULT_SHEET_CONTEXTS.copy)
 
 
-def load_settings(root: Path = PROJECT_ROOT) -> Settings:
+def load_settings(root: Path = PROJECT_ROOT, *, example: bool = False) -> Settings:
     """Use the example only when the local settings file is absent."""
     path = root / "private/data/settings.toml"
-    if not path.exists():
+    if example or not path.exists():
         path = root / "sample/settings.example.toml"
     with path.open("rb") as source:
         values = tomllib.load(source, parse_float=Decimal)

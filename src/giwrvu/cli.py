@@ -9,6 +9,7 @@ import sys
 from dataclasses import asdict
 from datetime import date
 from pathlib import Path
+from zipfile import BadZipFile
 
 from giwrvu.catalog import CONTEXTS, CatalogError, load_catalog
 from giwrvu.engine.check import Line, MissingData, check
@@ -214,6 +215,8 @@ def catalog_check(catalog, database, release):
 def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
     parser = argparse.ArgumentParser(prog="giwrvu", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    demo = commands.add_parser("demo-seed", help="Seed a separate local review demo.")
+    demo.add_argument("--db", type=Path, required=True, metavar="PATH")
     catalog = commands.add_parser("catalog", help="Validate the action catalog.")
     catalog.add_subparsers(dest="operation", required=True).add_parser("check")
     coding = commands.add_parser("code", help="Suggest provisional lines for one case.")
@@ -254,6 +257,16 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
         "--release", type=str.upper, help="Defaults to local settings or RVU27A."
     )
     args = parser.parse_args(argv)
+    if args.command == "demo-seed":
+        from giwrvu.demo import seed
+
+        try:
+            count, release = seed(args.db, root)
+        except (OSError, ValueError, BadZipFile, csv.Error, sqlite3.Error) as exc:
+            print(f"Cannot prepare demo. {exc}", file=sys.stderr)
+            return 1
+        print(f"Demo ready with {count} cases ({release}).")
+        return 0
     if args.command in ("catalog", "code", "coverage"):
         try:
             table = load_catalog(root / "catalog")
