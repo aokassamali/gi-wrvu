@@ -340,7 +340,11 @@ def code_case(
         case.lines.append(item.line)
     if priced:
         case.valuation = value(
-            [line.as_line() for line in case.lines], release, mode, database=database
+            [line.as_line() for line in case.lines],
+            release,
+            mode,
+            database=database,
+            both=True,
         )
         for line, amount in zip(case.lines, case.valuation.lines, strict=True):
             if amount.credited is None:

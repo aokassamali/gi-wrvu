@@ -1,5 +1,6 @@
 """Calculate full and contract-selected work RVUs for an already-coded case."""
 
+import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
@@ -29,6 +30,7 @@ class LineValue:
     credited: Decimal | None
     reasons: list[Reason] = field(default_factory=list)
     family_base: str | None = None
+    adjusted: Decimal | None = None
 
     def manual(self, detail: str) -> None:
         self.credited = None
@@ -68,7 +70,9 @@ def _work(fee: Fee | None) -> Decimal | None:
     return fee.work_rvu if fee is not None and fee.has_value else None
 
 
-def _family(group: list[_Unit], base: str, database: Path, release: str) -> None:
+def _family(
+    group: list[_Unit], base: str, database: Path | sqlite3.Connection, release: str
+) -> None:
     if len(group) == 1:
         return
     base_work = _work(lookup(database, release, base))
@@ -115,7 +119,8 @@ def value(
     release: str,
     mode: str,
     *,
-    database: Path = PROJECT_ROOT / DATABASE_PATH,
+    database: Path | sqlite3.Connection = PROJECT_ROOT / DATABASE_PATH,
+    both: bool = False,
 ) -> CaseValue:
     """Apply family adjustments before ranking groups, then recombine each line."""
     if mode not in MODES:
@@ -151,7 +156,7 @@ def value(
             result.reasons.append(
                 Reason("pricing_modifier", f"Used the fee row for modifier {modifier}.")
             )
-        if mode == "full":
+        if mode == "full" and not both:
             continue
         if fee.mult_proc not in ("2", "3"):
             result.reasons.append(
@@ -176,6 +181,15 @@ def value(
     for base, family in families.items():
         _family(family, base, database, release)
     _rank([group for group in groups if group[0].result.credited is not None])
+
+    # A saved case keeps the unrounded amount for both modes. Keep only
+    # the selected mode's reasons and warnings in the coding result.
+    for result in results:
+        if mode == "modifier_adjusted" or both:
+            result.adjusted = result.credited
+        if mode == "full" and both and result.full is not None:
+            result.credited = result.full
+            result.reasons = [r for r in result.reasons if r.code == "pricing_modifier"]
 
     # Add the exact unit credits before rounding each displayed line.
     full_total = _total(result.full for result in results)

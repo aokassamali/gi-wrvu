@@ -50,6 +50,13 @@ def initialize(database: Path, site_name: str = "Local site") -> None:
             db.executescript(
                 MIGRATION.with_name("008_line_evidence.sql").read_text(encoding="utf-8")
             )
+        if not any(
+            c["name"] == "duration_minutes"
+            for c in db.execute("PRAGMA table_info(cases)")
+        ):
+            db.executescript(
+                MIGRATION.with_name("009_month.sql").read_text(encoding="utf-8")
+            )
         for name in ("006_review_preferences.sql", "007_comparison_answers.sql"):
             db.executescript(MIGRATION.with_name(name).read_text(encoding="utf-8"))
         db.execute(
@@ -131,8 +138,8 @@ def _save_lines(db, case_id, case, release):
             """INSERT INTO case_lines (
                 case_id, code, modifiers, units, wrvu_full, wrvu_credited, release,
                 origin, action_id, label, comparator_code, flag_level, reasons, spans,
-                dropped, drop_reason, included_by, review_key, links, family_base
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                dropped, drop_reason, included_by, review_key, links, family_base, wrvu_adjusted
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 case_id,
                 line.code,
@@ -154,6 +161,7 @@ def _save_lines(db, case_id, case, release):
                 line.review_key,
                 json.dumps(links),
                 amount.family_base if amount else None,
+                _decimal(amount.adjusted) if amount else None,
             ),
         )
 

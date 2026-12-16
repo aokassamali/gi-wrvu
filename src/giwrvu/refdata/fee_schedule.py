@@ -233,13 +233,17 @@ def release_loaded(database: Path, release: str) -> bool:
         )
 
 
-def lookup(database: Path, release: str, code: str, modifier: str = "") -> Fee | None:
-    uri = database.resolve().as_uri() + "?mode=ro"
-    with closing(sqlite3.connect(uri, uri=True)) as db:
-        row = db.execute(
-            f"SELECT {COLUMNS} FROM fee_schedule WHERE release = ? AND code = ? AND modifier = ?",
-            (release, code, modifier),
-        ).fetchone()
+def lookup(
+    database: Path | sqlite3.Connection, release: str, code: str, modifier: str = ""
+) -> Fee | None:
+    if isinstance(database, Path):
+        uri = database.resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            return lookup(db, release, code, modifier)
+    row = database.execute(
+        f"SELECT {COLUMNS} FROM fee_schedule WHERE release = ? AND code = ? AND modifier = ?",
+        (release, code, modifier),
+    ).fetchone()
     if row is None:
         return None
     values = [Decimal(x) if x is not None else None for x in row[4:8]]
