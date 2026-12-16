@@ -18,10 +18,25 @@ MODIFIERS = ("", "26", "TC", "53")
 
 
 def configured_pricing(root: Path) -> tuple[str, str]:
+    release, mode = DEFAULT_RELEASE, "full"
     if (root / "private/data/settings.toml").is_file():
         settings = load_settings(root)
-        return settings.fee_schedule_release, settings.credit_mode
-    return DEFAULT_RELEASE, "full"
+        release, mode = settings.fee_schedule_release, settings.credit_mode
+    database = root / DATABASE_PATH
+    if database.is_file():
+        with closing(
+            sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)
+        ) as db:
+            if db.execute(
+                "SELECT 1 FROM sqlite_schema WHERE name='app_settings'"
+            ).fetchone():
+                choices = dict(
+                    db.execute("""SELECT name,value FROM app_settings
+                    WHERE name IN ('contract.fee_schedule_release','contract.credit_mode')""")
+                )
+                release = choices.get("contract.fee_schedule_release", release)
+                mode = choices.get("contract.credit_mode", mode)
+    return release, mode
 
 
 def configured_release(root: Path) -> str:

@@ -36,15 +36,16 @@ class CodingSettings:
             raise TypeError("default_eus_extent and default_scope must be strings")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class Settings(CodingSettings):
     fee_schedule_release: str
     credit_mode: str
     date_precision: str
-    rate_per_wrvu: Decimal
-    incentive_share: Decimal
-    base_salary: Decimal
-    avg_weekly_wrvu_prior_year: Decimal
+    # Legacy TOML values remain readable for older clients. Month only uses the database.
+    rate_per_wrvu: Decimal | None = None
+    incentive_share: Decimal | None = None
+    base_salary: Decimal | None = None
+    avg_weekly_wrvu_prior_year: Decimal | None = None
     sheet_contexts: dict[str, str] = field(default_factory=DEFAULT_SHEET_CONTEXTS.copy)
 
 
@@ -70,14 +71,18 @@ def load_settings(root: Path = PROJECT_ROOT, *, example: bool = False) -> Settin
         "base_salary",
         "avg_weekly_wrvu_prior_year",
     ):
-        value = values.get(key)
+        if key not in values:
+            continue
+        value = values[key]
         # TOML whole numbers bypass parse_float. Exclude booleans, a subclass of int.
         if type(value) is int:
             value = Decimal(value)
         if not isinstance(value, Decimal) or not value.is_finite():
             raise ValueError(f"{key} must be a finite number")
         values[key] = value
-    if not 0 <= values["incentive_share"] <= Decimal("0.05"):
+    if "incentive_share" in values and not 0 <= values["incentive_share"] <= Decimal(
+        "0.05"
+    ):
         raise ValueError("incentive_share must be between 0 and 0.05")
 
     sheets = values.get("sheet_contexts", {})

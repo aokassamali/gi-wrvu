@@ -11,7 +11,7 @@ from typing import TextIO
 from giwrvu.catalog import Catalog
 from giwrvu.engine.coding import code_match
 from giwrvu.extract.matcher import Matcher
-from giwrvu.preferences import saved_comparisons, saved_reviews
+from giwrvu.preferences import saved_coding_defaults, saved_comparisons, saved_reviews
 from giwrvu.refdata.fee_schedule import DEFAULT_RELEASE, loaded_releases
 from giwrvu.refdata.ncci import latest_edits
 from giwrvu.reports.flags import FlagCensus
@@ -148,7 +148,7 @@ def measure(
     report = Coverage()
     reviewed = saved_reviews(database)
     comparisons = saved_comparisons(database)
-    coding = settings or CodingSettings()
+    coding = saved_coding_defaults(database, settings or CodingSettings())
     release, why, loaded = _select_release(database, release, settings)
     report.release_message = (
         f"Fee schedule {release} ({why}{'' if loaded else ', unavailable'})."

@@ -144,3 +144,43 @@ def test_incomplete_exam_is_a_case_flag_in_json(project, capsys):
     assert data["level"] == "needs" and "needs:incomplete_exam" in data["flags"]
     assert not {"_incomplete", "ring"} & {a["action_id"] for a in data["actions"]}
     assert all(a["span"] is None for a in data["actions"])
+
+
+def test_saved_pricing_and_coding_choices_apply_without_printing_pay(project, capsys):
+    from giwrvu.catalog import load_catalog
+    from giwrvu.contract import save_contract
+    from giwrvu.intake import connect, initialize
+    from giwrvu.preferences import save_coding_defaults
+    from giwrvu.settings import load_settings
+
+    db = project / DATABASE_PATH
+    load_fee_schedule(SAMPLE / "fee_schedule.csv", db, "SAMPLE")
+    initialize(db)
+    with connect(db) as conn:
+        save_contract(
+            conn,
+            load_settings(example=True),
+            {
+                "credit_mode": "modifier_adjusted",
+                "fee_schedule_release": "SAMPLE",
+                "rate_per_wrvu": "41.91",
+            },
+        )
+        save_coding_defaults(
+            conn,
+            load_catalog(project / "catalog"),
+            {
+                "default_eus_extent": "limited",
+                "separate_service_modifier": "XS",
+                "modifier_51": "off",
+                "ercp_image_interpretation_default": "off",
+            },
+        )
+    assert main(["code", "Colonoscopy | snare | token", "--json"], root=project) == 0
+    output = capsys.readouterr().out
+    data = json.loads(output)
+    assert "41.91" not in output
+    assert data["valuation"]["credited_total"] == "5.00"
+    assert all("51" not in line["modifiers"] for line in data["lines"])
+    assert main(["value", "Z0004", "Z0002"], root=project) == 0
+    assert "Credited total: 5.00" in capsys.readouterr().out

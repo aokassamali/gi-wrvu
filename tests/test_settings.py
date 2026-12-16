@@ -110,3 +110,13 @@ def test_coverage_sheet_contexts_extend_the_defaults(project):
         out.write('"Group B" = "invalid"\n')
     with pytest.raises(ValueError, match="sheet_contexts"):
         load_settings(project)
+
+
+def test_local_file_can_omit_legacy_pay_examples(project):
+    path = project / "private/data/settings.toml"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        'fee_schedule_release = "SAMPLE"\ncredit_mode = "full"\ndate_precision = "day"\n'
+    )
+    cfg = load_settings(project)
+    assert cfg.rate_per_wrvu is None and cfg.base_salary is None

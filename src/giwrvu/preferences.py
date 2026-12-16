@@ -123,3 +123,12 @@ def coding_defaults(db, settings):
     return replace(
         settings, **saved, saved_defaults=settings.saved_defaults | frozenset(saved)
     )
+
+
+def saved_coding_defaults(database, settings):
+    if not database or not database.is_file():
+        return settings
+    with closing(
+        sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)
+    ) as db:
+        return coding_defaults(db, settings)

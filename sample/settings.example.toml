@@ -1,4 +1,5 @@
-# All numbers here are placeholders. Use a local copy for actual settings.
+# Coding and date defaults. Saved choices in Settings override these defaults.
+# Enter contract figures in Settings in the local app.
 
 # Fee schedule release to use. SAMPLE matches the synthetic fee table.
 fee_schedule_release = "SAMPLE"
@@ -9,6 +10,7 @@ credit_mode = "full"
 # How precisely to record service dates. Choose "day", "month" or "year".
 date_precision = "month"
 
+# Legacy numeric examples are placeholders. Month ignores these four TOML amounts.
 # Dollars paid per work RVU.
 rate_per_wrvu = 10.00
 

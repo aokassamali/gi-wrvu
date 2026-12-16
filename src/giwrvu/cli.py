@@ -17,9 +17,9 @@ from giwrvu.engine.coding import code_match
 from giwrvu.engine.models import CodedCase
 from giwrvu.engine.value import MODES, CaseValue, value
 from giwrvu.extract.matcher import Matcher
+from giwrvu.preferences import saved_coding_defaults
 from giwrvu.refdata.fee_schedule import (
     DATABASE_PATH,
-    DEFAULT_RELEASE,
     MODIFIERS,
     Fee,
     configured_pricing,
@@ -125,10 +125,10 @@ def print_code(case: CodedCase, context: str | None) -> None:
 
 def run_code(args, root, catalog):
     settings = CodingSettings()
-    release, mode = DEFAULT_RELEASE, "full"
+    release, mode = configured_pricing(root)
     if (root / "private/data/settings.toml").is_file():
         settings = load_settings(root)
-        release, mode = settings.fee_schedule_release, settings.credit_mode
+    settings = saved_coding_defaults(root / DATABASE_PATH, settings)
     matched = Matcher(catalog).match(args.text, args.context)
     case = code_match(
         matched,
@@ -352,9 +352,9 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
             args.mode = args.mode or mode
         else:
             release = args.release or configured_release(root)
-    except (OSError, TypeError, ValueError):
+    except (OSError, TypeError, ValueError, sqlite3.Error):
         print(
-            "Check the release and credit mode in private/data/settings.toml.",
+            "Check the local release and credit mode settings.",
             file=sys.stderr,
         )
         return 1
