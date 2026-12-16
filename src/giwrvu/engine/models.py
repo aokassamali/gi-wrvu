@@ -42,12 +42,20 @@ class Unmapped:
 
 
 @dataclass(frozen=True)
+class HistorySpan:
+    text: str
+    span: Span
+    action_ids: list[str]
+
+
+@dataclass(frozen=True)
 class MatchResult:
     context: str | None
     actions: list[ActionInstance]
     unmapped: list[Unmapped]
     not_coded: list[Unmapped] = field(default_factory=list)
     reasons: list["Reason"] = field(default_factory=list)
+    history: list[HistorySpan] = field(default_factory=list)
 
     @property
     def flags(self) -> list[str]:

@@ -263,3 +263,124 @@ def test_leftover_text_preserves_phrase_and_word_spans(matcher):
         text[slice(*gap.span)] == gap.text for gap in result.unmapped + result.not_coded
     )
     assert matcher.match("unknown words").unmapped[0].text == "unknown words"
+
+
+def test_history_before_procedure_keeps_original_offsets(matcher):
+    text = "polyp sp emr | colonoscopy | snare"
+    result = matcher.match(text)
+    assert [a.action_id for a in result.actions] == ["colon_diagnostic", "colon_snare"]
+    (past,) = result.history
+    assert text[slice(*past.span)] == past.text == "sp emr"
+    assert past.action_ids == ["colon_emr"]
+    assert "check:history_mention" in result.flags
+    assert not result.unmapped
+    assert [gap.text for gap in result.not_coded] == ["polyp"]
+    assert text[slice(*result.actions[-1].span)] == "snare"
+
+
+def test_history_covers_comma_and_connectors_without_leaking_alias_flags(matcher):
+    text = "stricture s/p dilation, and stent placement | ercp | exchange"
+    result = matcher.match(text)
+    assert [a.action_id for a in result.actions] == [
+        "ercp_diagnostic",
+        "ercp_stent_exchange",
+    ]
+    (past,) = result.history
+    assert past.text == "s/p dilation, and stent placement"
+    assert past.action_ids == ["ercp_dilation", "ercp_stent_place"]
+    assert result.flags.count("check:history_mention") == 1
+    assert not {"check:variant", "check:count_and_duct"} & set(result.flags)
+    assert not result.unmapped
+    assert [gap.text for gap in result.not_coded] == ["stricture"]
+
+
+@pytest.mark.parametrize("label", ["sp whipple", "hx of rygb", "prior unknown"])
+def test_history_without_actions_needs_no_review(matcher, label):
+    result = matcher.match(f"{label} | ercp | sweep")
+    (past,) = result.history
+    assert past.text == label and not past.action_ids
+    assert "check:history_mention" not in result.flags
+    assert [a.action_id for a in result.actions] == [
+        "ercp_diagnostic",
+        "ercp_stone_removal",
+    ]
+    assert not result.unmapped and not result.not_coded
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [
+        "SP",
+        "s/P",
+        "status post",
+        "hx",
+        "Hx Of",
+        "history of",
+        "prior",
+        "previous",
+        "previously",
+    ],
+)
+def test_only_history_keeps_the_implied_exam(matcher, marker):
+    text = f"{marker} EMR"
+    result = matcher.match(text, "colon")
+    (base,) = result.actions
+    assert (base.action_id, base.origin) == ("colon_diagnostic", "implied")
+    assert set(result.flags) == {"check:implied_procedure", "check:history_mention"}
+    assert result.history[0].text == text
+    assert result.history[0].action_ids == ["colon_emr"]
+    assert not result.unmapped and not result.not_coded
+
+
+@pytest.mark.parametrize("boundary", ["\n", "\r\n", "|", ";", "."])
+def test_history_ends_at_segment_and_keeps_current_context(matcher, boundary):
+    text = f"token prior ERCP + pin x9{boundary}snare"
+    result = matcher.match(text, "colon")
+    assert [a.action_id for a in explicit(result)] == ["piece", "colon_snare"]
+    assert result.history[0].action_ids == ["ercp_diagnostic", "ercp_stent_place"]
+    assert all("count" not in a.attrs for a in result.actions)
+    assert not result.unmapped and not result.not_coded
+
+
+def test_history_and_date_masks_are_whole_tokens(matcher):
+    result = matcher.match("sparkle hxfoo priority previouslyx | snare [date]", "colon")
+    assert not result.history and not result.unmapped
+    assert [p.text for p in result.not_coded] == ["sparkle hxfoo priority previouslyx"]
+    assert [a.action_id for a in explicit(result)] == ["colon_snare"]
+    assert matcher.match("snare date", "colon").unmapped[0].text == "date"
+
+
+def test_history_does_not_supply_current_markers_attributes_or_counts(matcher):
+    result = matcher.match("sweep hx no stone, right and left hepatic ducts", "ercp")
+    (sweep,) = explicit(result)
+    assert sweep.flags == ["check:debris_found"]
+    assert not sweep.attrs and not result.unmapped and not result.not_coded
+    assert "check:history_mention" not in result.flags
+
+
+def test_history_indication_alias_can_start_before_marker(matcher):
+    result = matcher.match("family hx of token | snare", "colon")
+    assert not result.unmapped and not result.not_coded
+    assert result.history[0].text == "family hx of token"
+    assert not result.history[0].action_ids
+    assert "check:history_mention" not in result.flags
+
+
+def test_history_alone_can_identify_an_unambiguous_exam(matcher):
+    result = matcher.match("sp emr")
+    assert result.context == "colon"
+    (base,) = result.actions
+    assert (base.action_id, base.origin) == ("colon_diagnostic", "implied")
+    assert result.history[0].action_ids == ["colon_emr"]
+
+
+def test_ambiguous_context_still_records_general_history_without_guessing(matcher):
+    result = matcher.match("prior timer")
+    assert not result.actions
+    assert result.history[0].action_ids == ["timer"]
+    assert set(result.flags) == {"check:history_mention", "needs:procedure_type"}
+
+
+def test_date_mask_does_not_break_a_history_alias(matcher):
+    result = matcher.match("hx stent [date] placement", "ercp")
+    assert result.history[0].action_ids == ["ercp_stent_place"]

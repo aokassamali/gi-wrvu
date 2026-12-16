@@ -8,6 +8,13 @@ from giwrvu.engine.models import ActionInstance, Span
 
 WORD = re.compile(r"\w+")
 BREAK = re.compile(r"[\r\n|,;+]|\b(?:with\b|and\b|w/|w\b)", re.IGNORECASE)
+DATE_MASK = re.compile(r"\[date\]", re.IGNORECASE)
+HISTORY_MARKER = re.compile(
+    r"\b(?:sp|s/p|status[ \t]+post|hx(?:[ \t]+of)?|history[ \t]+of|prior|previous(?:ly)?)\b",
+    re.IGNORECASE,
+)
+# A decimal point inside a measurement is not a full stop.
+SEGMENT_END = re.compile(r"[\r\n|;]|(?<!\d)\.|\.(?!\d)")
 STOP = re.compile(
     r"\b(?:with|w|and|for|of|the|a|an|sp|s/p|hx|in|on|to|x|from|post|was|is|at|by|status)\b",
     re.IGNORECASE,
@@ -170,10 +177,33 @@ class AliasIndex:
     def __init__(self, catalog: Catalog):
         self.patterns = {name: [] for name in (*BASE, "any")}
         self.vocabulary = {"removed", *PROCEDURES, "flex", "sig"}
+        history_starts = [HISTORY_MARKER.pattern]
         for alias in catalog.aliases:
             words = WORD.findall(alias.pattern.casefold())
             self.vocabulary.update(words)
             self.patterns[alias.context].append((words, alias))
+            # Keep a whole indication together when the marker is inside it.
+            marker = HISTORY_MARKER.search(alias.pattern)
+            if alias.action_id == "_indication" and marker and marker.start():
+                pattern = r"[ \t]+".join(map(re.escape, alias.pattern.split()))
+                history_starts.append(rf"\b{pattern}\b")
+        self.history_start = re.compile("|".join(history_starts), re.IGNORECASE)
+
+    def separate_history(self, text: str) -> tuple[str, list[Span]]:
+        """Mask earlier segments without shifting offsets in the current case."""
+        current = list(text)
+        spans = []
+        for marker in self.history_start.finditer(text):
+            if spans and marker.start() < spans[-1][1]:
+                continue
+            start = marker.start()
+            boundary = SEGMENT_END.search(text, marker.end())
+            end = boundary.start() if boundary else len(text)
+            end = start + len(text[start:end].rstrip())
+            spans.append((start, end))
+            # Preserve a phrase boundary even when the segment ends at a period.
+            current[start:end] = "|" + " " * (end - start - 1)
+        return "".join(current), spans
 
     def _matches(self, word, pattern, general):
         if word == pattern:
@@ -182,11 +212,12 @@ class AliasIndex:
             return False
         return _close(word, pattern, 2 if len(pattern) >= 7 else 1)
 
-    def hits(self, phrase: Phrase, context: str) -> list[Hit]:
+    def hits(self, phrase: Phrase, context: str | None) -> list[Hit]:
         tokens = phrase.tokens
         candidates = []
+        groups = (context, "any") if context else ("any",)
         for i, token in enumerate(tokens):
-            for group in (context, "any"):
+            for group in groups:
                 for pattern, alias in self.patterns[group]:
                     if i + len(pattern) > len(tokens) or not self._matches(
                         token.word, pattern[0], group == "any"

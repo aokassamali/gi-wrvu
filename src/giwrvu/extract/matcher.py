@@ -7,12 +7,14 @@ from giwrvu.catalog import SPECIAL, Catalog
 from giwrvu.engine.models import (
     ActionInstance,
     Attributes,
+    HistorySpan,
     MatchResult,
     Reason,
     Unmapped,
 )
 from giwrvu.extract.phrases import (
     BASE,
+    DATE_MASK,
     MARKER,
     STOP,
     AliasIndex,
@@ -254,6 +256,24 @@ class Matcher:
         winners = [name for name, score in scores.items() if score == best]
         return winners[0] if best and len(winners) == 1 else None
 
+    def _history(self, original, masked, spans, phrases, start):
+        """Use local alias matches for review only. Never run coding or counts here."""
+        for left, right in spans:
+            context = next(
+                (p.context for p in reversed(phrases) if p.end <= left and p.context),
+                start,
+            )
+            earlier = split_phrases(masked[left:right], context, self.index.vocabulary)
+            if not context:
+                context = earlier[0].context or self._infer(earlier)
+            ids = dict.fromkeys(
+                hit.alias.action_id
+                for phrase in earlier
+                for hit in self.index.hits(phrase, phrase.context or context)
+                if hit.alias.action_id not in SPECIAL
+            )
+            yield HistorySpan(original[left:right], (left, right), list(ids))
+
     def _read(self, text, phrase, extent):
         hits = self.index.hits(phrase, phrase.context)
         phrase.covered.extend((h.start, h.end) for h in hits)
@@ -301,11 +321,28 @@ class Matcher:
         )
 
     def match(self, text: str, context: str | None = None) -> MatchResult:
+        original = text
+        masked = DATE_MASK.sub(lambda m: " " * len(m[0]), text)
+        text, spans = self.index.separate_history(masked)
         phrases = split_phrases(text, context, self.index.vocabulary)
+        # When history is all we have, rule 1 can still identify the base exam.
+        evidence = phrases
+        if not context and not phrases and spans:
+            evidence = split_phrases(masked, None, self.index.vocabulary)
         start = (
-            context or (phrases[0].context if phrases else None) or self._infer(phrases)
+            context
+            or (evidence[0].context if evidence else None)
+            or self._infer(evidence)
         )
         result = MatchResult(start, [], [])
+        result.history.extend(self._history(original, masked, spans, phrases, start))
+        if any(past.action_ids for past in result.history):
+            result.reasons.append(
+                Reason(
+                    "check:history_mention",
+                    "Review earlier procedures and add back any performed today.",
+                )
+            )
         if not start:
             result.reasons.append(
                 Reason("needs:procedure_type", "Choose a procedure type before coding.")

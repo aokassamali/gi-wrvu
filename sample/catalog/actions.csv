@@ -27,3 +27,7 @@ ercp_image_interpretation,imaging,Image,ducts,biliary,Z0011,26,one,,,disputed,te
 ercp_image_interpretation,imaging,Image,ducts,both,Z0012,26,one,,,disputed,test,,
 timer,sedation,Timer,,,Z0013,,first_15_min,,check:payer,sheet,test,,
 more,sedation,More,,,Z0014,,each_extra_15_min,,,sheet,test,,
+colon_emr,colon,Square,,,Z0003,,one,,,sheet,test,,
+colon_snare,colon,Circle,,,Z0004,,one,,,sheet,test,,
+ercp_dilation,ercp,Stretch,,,Z0005,,one,,,sheet,test,,
+ercp_stent_exchange,ercp,Swap,,,Z0008,,one,,,sheet,test,,
