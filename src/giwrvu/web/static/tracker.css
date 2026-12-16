@@ -430,7 +430,7 @@ dialog h2 { margin: 0; font-size: 18px; }
 
 .hospital-form { display:grid; grid-template-columns: 1fr 1fr 1fr 2.3fr auto; align-items:end; gap:12px; }
 .hospital-gaps { margin-top:14px; }
-.hospital-gaps tbody th { text-align:left; }
+.hospital-gaps tbody th, .hospital-gaps thead th:nth-child(2) { text-align:left; }
 .hospital-gaps tbody + tbody { border-top:2px solid var(--line); }
 .hospital h3 { margin-top:16px; }
 .possible { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; margin:0; }
@@ -442,6 +442,12 @@ dialog h2 { margin: 0; font-size: 18px; }
   .hospital-form label:nth-last-child(2) { grid-column:1 / -1; }
 }
 @media print {
+  .printing .ledger { line-height:1.2; }
+  .printing .summary-grid .numbers small { display:inline; padding:0; }
+  .printing .summary-grid .numbers small::before { content:" · "; }
+  .printing .summary-grid .numbers th:first-child { max-width:142pt; }
+  .printing .ledger p.subtle { font-size:8pt; margin:2pt 0; }
+  .printing .ledger.hospital { break-inside:avoid; }
   .printing .hospital h3 { margin:4pt 0 2pt; font-size:9pt; }
   .printing .hospital .possible :is(dt,dd) { font-size:8pt; margin:0; }
   .printing .hospital .possible div { padding-top:2pt; }
@@ -449,6 +455,7 @@ dialog h2 { margin: 0; font-size: 18px; }
   .printing .hospital-gaps { margin-top:0; }
 }
 
+#hospital-map h3 { margin-top:16px; }
 .column-map { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); }
 .dropped-columns { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:14px 0; }
 .dropped-columns [hidden], #hospital-error[hidden] { display:none; }

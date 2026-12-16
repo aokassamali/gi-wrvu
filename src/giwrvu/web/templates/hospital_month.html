@@ -64,8 +64,8 @@
     <h3>Possible explanations <span class="subtle">This month</span></h3>
     <dl class="possible">
       <div><dt>Estimate of unvalued work · unlisted</dt><dd>{{ number(why.unlisted) }} wRVUs</dd></div>
-      <div><dt>Other lines with no value</dt><dd>{{ why.unvalued }} lines</dd></div>
-      <div><dt>Cases still unconfirmed</dt><dd>{{ why.pending }} cases · {{ number(why.provisional) }} known wRVUs</dd></div>
+      <div><dt>Other lines with no value</dt><dd>{{ why.unvalued }} {{ 'line' if why.unvalued == 1 else 'lines' }}</dd></div>
+      <div><dt>Cases still unconfirmed</dt><dd>{{ why.pending }} {{ 'case' if why.pending == 1 else 'cases' }} · {{ number(why.provisional) }} known wRVUs</dd></div>
       <div><dt>Visit uplift</dt><dd>{{ number(why.uplift) }} wRVUs</dd></div>
       <div><dt>Difference between credit modes</dt><dd>{{ number(why.modes) }} wRVUs</dd></div>
     </dl>

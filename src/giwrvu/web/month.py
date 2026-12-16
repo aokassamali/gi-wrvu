@@ -68,6 +68,7 @@ def register_month(app, database, settings, catalog, render):
             loaded=loaded,
             mode=contract.credit_mode,
             credit_basis=DATE_BASES[contract.credit_date_basis],
+            hospital_basis=contract.credit_date_basis != "service_date",
             credit_uplift=contract.credit_uplift,
             number=number,
             before=shift(report.period.month, -1).isoformat()[:7],

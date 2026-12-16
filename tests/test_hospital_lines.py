@@ -527,7 +527,7 @@ def test_month_marks_fallback_lines_conflicts_and_service_date_total(browser):
     ).is_success
     jan = client.get("/month?month=2099-01")
     assert (
-        "1 lines credited by service date because the hospital date is missing"
+        "1 line credited by service date because the hospital date is missing"
         in jan.text
     )
     assert "Z0009" in jan.text and "by service date" in jan.text

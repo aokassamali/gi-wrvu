@@ -75,12 +75,12 @@
   {% if r.ytd.calls is none or r.month.calls is none %}
     <p class="resolve check">Enter a weekly average or benchmark in {% if printing %}Settings{% else %}<a href="/settings#contract">Settings</a>{% endif %} to complete the totals.</p>
   {% endif %}
-  {% if credit_basis != "Date of service" %}
+  {% if hospital_basis and not printing %}
     <section class="ledger">
       <h2>Credit dates <span>{{ credit_basis }}</span></h2>
       {% if r.fallback_lines %}
         <details>
-          <summary>{{ r.fallback_lines|length }} lines credited by service date because the hospital date is missing</summary>
+          <summary>{{ r.fallback_lines|length }} {{ 'line' if r.fallback_lines|length == 1 else 'lines' }} credited by service date because the hospital date is missing</summary>
           {% for line in r.fallback_lines %}
             <div class="ledger-row">{{ ref(line) }} · Line {{ line.line_id }} · {{ line.code }} <strong>{{ line.service_date }} · by service date</strong></div>
           {% endfor %}
@@ -96,6 +96,9 @@
       {% endif %}
       <p class="subtle">A split case counts once in each month with credit and once in the year to date. Visits use their service dates.</p>
     </section>
+  {% endif %}
+  {% if hospital_basis and printing %}
+    <p class="subtle asof">{{ r.fallback_lines|length }} credited by service date because the hospital date is missing · Date conflicts {{ r.date_conflicts|length }}</p>
   {% endif %}
   {% include "hospital_month.html" %}
   {% if not printing %}
