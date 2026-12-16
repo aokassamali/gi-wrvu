@@ -833,7 +833,7 @@ def test_call_week_when_benchmark_is_unknown_and_estimate_label(client):
     response = client.post(
         "/month/weeks", data={"week_start": "2099-03-02", "operation": "add"}
     )
-    assert "Enter a weekly" in response.text
+    assert "Enter a weekly" in response.text and "Pay figures need" in response.text
     client.post("/settings/contract", data={"benchmark_weekly": "125"})
     estimate = client.get("/month?month=2099-03").text
     assert "Benchmark · estimate" in estimate and "93.75" in estimate
@@ -941,3 +941,30 @@ def test_quick_lookup_writes_nothing_even_after_identifier_warning(client, proje
     fresh = client.post("/add", data={**form("snare"), "action": "preview"})
     assert "4.00 wRVU" in fresh.text and database.read_bytes() == original
     assert "lookup-results" not in client.get("/add").text
+
+
+def test_printed_unlisted_comparison_is_separate_from_active_work(client, project):
+    client.post("/add", data=form("option | north pole"))
+    with connect(project[1]) as db:
+        key = db.execute(
+            "SELECT line_id FROM case_lines WHERE action_id='option'"
+        ).fetchone()[0]
+    assert client.post(
+        "/review/1/comparison", data={"line_id": key, "code": "Z0003"}
+    ).is_success
+    assert client.post("/review/1/confirm").is_success
+    for route in ("/month", "/month/print"):
+        response = client.get(route + "?month=2099-01")
+        result = response.context["report"]
+        assert result.unlisted_estimate == 3
+        # The only credited line is the implied synthetic base exam.
+        assert [(line.code, line.credit) for line in result.top] == [
+            ("Z0001", 1),
+            ("Z0010", None),
+        ]
+        assert result.month.total == 1
+        assert all(
+            s in response.text
+            for s in ("Z0010", "Z0003", "3.00 wRVUs", "Estimate of unvalued work")
+        )
+        assert "north pole" not in response.text

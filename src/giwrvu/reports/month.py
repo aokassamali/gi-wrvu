@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
+from typing import NamedTuple
 
 from giwrvu.contract import Contract, releases
 from giwrvu.engine.choices import unlisted
@@ -68,12 +69,11 @@ class Code:
     credit: Decimal | None = None
 
 
-@dataclass
-class Figures:
+class Figures(NamedTuple):
     cases: Decimal
     credit: Decimal
     per_case: Decimal
-    share: Decimal
+    share: Decimal | None
 
 
 @dataclass
@@ -149,8 +149,12 @@ def _figures(work, total, mode):
         Decimal(work.count),
         credit,
         credit / work.count if work.count else ZERO,
-        credit * 100 / total if total else ZERO,
+        None if total is None else credit * 100 / total if total else ZERO,
     )
+
+
+def _mean(values):
+    return None if None in values else sum(values, ZERO) / len(values)
 
 
 def _breakdown(report, groups, timed, mode):
@@ -158,11 +162,12 @@ def _breakdown(report, groups, timed, mode):
         *before, current = [
             _figures(monthly[m], total, mode) for m, total in report.trend
         ]
-        previous = Figures(
-            *(sum(getattr(x, k) for x in before) / 3 for k in vars(current))
-        )
+        previous = Figures(*(_mean(series) for series in zip(*before, strict=True)))
         change = Figures(
-            *(getattr(current, k) - getattr(previous, k) for k in vars(current))
+            *(
+                None if now is None or then is None else now - then
+                for now, then in zip(current, previous, strict=True)
+            )
         )
         credit, minutes = timed[family]
         report.by_type.append(
@@ -223,7 +228,9 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
     current = []
     lines = defaultdict(list)
     for line in db.execute(
-        """SELECT l.*, c.status FROM cases c JOIN case_lines l USING(case_id)
+        """SELECT l.case_id,l.code,l.units,l.action_id,l.release,l.modifiers,l.reasons,
+                  l.comparator_code,l.wrvu_full,l.wrvu_adjusted,c.status
+           FROM cases c JOIN case_lines l USING(case_id)
            WHERE service_date>=? AND service_date<? AND NOT l.dropped
            ORDER BY l.case_id, l.line_id""",
         bounds,
@@ -265,8 +272,8 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
                 len(selected) - len(known) if selected else 1,
             )
             current.append((case, row["complex"], active, selected))
-            if confirmed and case.duration and case.credit is not None:
-                timed[family][0] += case.credit
+            if confirmed and case.duration:
+                timed[family][0] += case.credit or ZERO
                 timed[family][1] += case.duration
 
     weeks = [
@@ -284,11 +291,7 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
         start.isoformat() <= d <= period.through.isoformat() for d in weeks
     )
     year = _totals(ytd, elapsed_weeks, per_week, mode)
-    figures = (
-        pay(contract, monthly.total, year.total, period)
-        if monthly.total is not None and year.total is not None
-        else None
-    )
+    figures = pay(contract, monthly.total, year.total, period)
     report = Month(
         period,
         release,

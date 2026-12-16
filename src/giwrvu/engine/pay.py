@@ -44,18 +44,20 @@ class Period:
 
 @dataclass(frozen=True, repr=False)
 class Pay:
-    performance_month: Decimal
-    performance_ytd: Decimal
-    projected_payout: Decimal
+    performance_month: Decimal | None
+    performance_ytd: Decimal | None
+    projected_payout: Decimal | None
     year_line: Decimal
     month_line: Decimal
     ytd_line: Decimal
-    month_gap: Decimal
-    ytd_gap: Decimal
-    year_gap: Decimal
+    month_gap: Decimal | None
+    ytd_gap: Decimal | None
+    year_gap: Decimal | None
 
 
-def pay(contract: Contract, month: Decimal, ytd: Decimal, period: Period) -> Pay | None:
+def pay(
+    contract: Contract, month: Decimal | None, ytd: Decimal | None, period: Period
+) -> Pay | None:
     base = contract.base_salary
     if contract.rate_per_wrvu is None or base is None:
         return None
@@ -63,15 +65,18 @@ def pay(contract: Contract, month: Decimal, ytd: Decimal, period: Period) -> Pay
     annual = base / rate
     monthly = annual / 12
     prorated = annual * period.elapsed / period.days
-    projected = rate * ytd * period.days / period.elapsed
+    payout = None
+    if ytd is not None:
+        projected = rate * ytd * period.days / period.elapsed
+        payout = rounded(max(ZERO, projected - base))
     return Pay(
-        performance_month=rounded(rate * month),
-        performance_ytd=rounded(rate * ytd),
-        projected_payout=rounded(max(ZERO, projected - base)),
+        performance_month=rounded(rate * month) if month is not None else None,
+        performance_ytd=rounded(rate * ytd) if ytd is not None else None,
+        projected_payout=payout,
         year_line=rounded(annual),
         month_line=rounded(monthly),
         ytd_line=rounded(prorated),
-        month_gap=rounded(month - monthly),
-        ytd_gap=rounded(ytd - prorated),
-        year_gap=rounded(ytd - annual),
+        month_gap=rounded(month - monthly) if month is not None else None,
+        ytd_gap=rounded(ytd - prorated) if ytd is not None else None,
+        year_gap=rounded(ytd - annual) if ytd is not None else None,
     )

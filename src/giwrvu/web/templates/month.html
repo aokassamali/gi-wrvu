@@ -43,7 +43,7 @@
       <table class="numbers">
         <thead><tr><th>Source</th><th>Month</th><th>Year to date</th></tr></thead>
         <tbody>
-          <tr><th>Confirmed cases <small>{{ r.month.case_count }} month · {{ r.ytd.case_count }} YTD</small></th><td>{{ number(r.month.cases) }}</td><td>{{ number(r.ytd.cases) }}</td></tr>
+          <tr><th>Confirmed cases <small>{{ r.month.case_count }} this month · {{ r.ytd.case_count }} YTD</small></th><td>{{ number(r.month.cases) }}</td><td>{{ number(r.ytd.cases) }}</td></tr>
           <tr><th>Visits</th><td>{{ number(r.month.visits) }}</td><td>{{ number(r.ytd.visits) }}</td></tr>
           <tr><th>Call weeks <small>{{ r.call_source }}</small></th><td>{{ number(r.month.calls) }}</td><td>{{ number(r.ytd.calls) }}</td></tr>
           <tr class="sum"><th>Total</th><td>{{ number(r.month.total) }}</td><td>{{ number(r.ytd.total) }}</td></tr>
@@ -70,7 +70,7 @@
     </div>
   </section>
   {% if r.ytd.calls is none or r.month.calls is none %}
-    <p class="resolve check">Enter a weekly average or benchmark in Settings to complete the totals.</p>
+    <p class="resolve check">Enter a weekly average or benchmark in {% if printing %}Settings{% else %}<a href="/settings#contract">Settings</a>{% endif %} to complete the totals.</p>
   {% endif %}
   {% if not printing %}
     {% if pay %}
@@ -89,13 +89,13 @@
       </div>
       <div class="ledger">
         <h2>Performance pay</h2>
-        <div class="ledger-row">This month <strong>${{ number(pay.performance_month) }}</strong></div>
-        <div class="ledger-row">Year to date <strong>${{ number(pay.performance_ytd) }}</strong></div>
-        <div class="ledger-row sum">Projected payout <span class="estimate">Estimate</span><strong>${{ number(pay.projected_payout) }}</strong></div>
+        <div class="ledger-row">This month <strong>{% if pay.performance_month is not none %}${{ number(pay.performance_month) }}{% else %}—{% endif %}</strong></div>
+        <div class="ledger-row">Year to date <strong>{% if pay.performance_ytd is not none %}${{ number(pay.performance_ytd) }}{% else %}—{% endif %}</strong></div>
+        <div class="ledger-row sum">Projected payout <span class="estimate">Estimate</span><strong>{% if pay.projected_payout is not none %}${{ number(pay.projected_payout) }}{% else %}—{% endif %}</strong></div>
         <p class="subtle">At the current daily pace through the end of the contract year, after base salary.</p>
       </div>
     </section>
-    {% elif r.ytd.calls is not none and r.month.calls is not none %}
+    {% else %}
       <p class="setup">Pay figures need the rate per wRVU and base salary in <a href="/settings#contract">Contract settings</a>.</p>
     {% endif %}
     <section class="ledger weeks" id="call-weeks">
@@ -130,10 +130,11 @@
   <section class="ledger breakdown">
     <h2>By procedure type</h2>
     {% if r.by_type %}
+    {% set timed = r.by_type|selectattr('per_hour','ne',none)|list %}
     <div class="scroll-table">
       <table class="numbers">
         <thead><tr><th>Type</th><th>Period</th><th>Cases</th><th>wRVUs</th><th>wRVUs / case</th><th>Share</th>
-          {% if r.by_type|selectattr('per_hour','ne',none)|list %}<th>wRVUs per hour</th>{% endif %}
+          {% if timed %}<th>wRVUs per hour</th>{% endif %}
         </tr></thead>
         {% for group in r.by_type %}
         <tbody>
@@ -143,8 +144,8 @@
             <th>{{ label }}</th>
             <td>{{ item.cases if loop.first else number(item.cases,loop.last) }}</td>
             <td>{{ number(item.credit,loop.last) }}</td><td>{{ number(item.per_case,loop.last) }}</td>
-            <td>{{ number(item.share,loop.last) }}{{ ' pp' if loop.last else '%' }}</td>
-            {% if loop.first and r.by_type|selectattr('per_hour','ne',none)|list %}<td rowspan="3">{{ number(group.per_hour) }}</td>{% endif %}
+            <td>{{ number(item.share,loop.last) }}{% if item.share is not none %}{{ ' pp' if loop.last else '%' }}{% endif %}</td>
+            {% if loop.first and timed %}<td rowspan="3">{{ number(group.per_hour) }}</td>{% endif %}
           </tr>
           {% endfor %}
         </tbody>

@@ -225,7 +225,10 @@ def test_call_week_without_a_benchmark_explains_incomplete_total(log):
     contract = save_contract(db, settings, {"rate_per_wrvu": "1", "base_salary": "10"})
     report = month_report(db, "2099-01", contract, catalog)
     assert report.month.calls is None and report.month.total is None
-    assert report.pay is None and not report.prior_complete
+    assert not report.prior_complete
+    assert report.pay.year_line == D("10.00")
+    assert report.pay.performance_month is None and report.pay.projected_payout is None
+    assert report.pay.month_gap is None
 
 
 def test_unlisted_and_other_missing_values_never_enter_credit(log):
@@ -298,3 +301,44 @@ def test_half_cents_are_only_rounded_after_adding_the_cases(log):
     contract = replace(read_contract(db, settings), credit_mode="modifier_adjusted")
     result = month_report(db, "2099-05", contract, catalog)
     assert result.month.total == D("9.01")
+
+
+def test_prior_average_uses_selected_mode_even_in_side_by_side_totals(log):
+    db, add, catalog, settings = log
+    for n in range(1, 13):
+        add(f"2098-{n:02}-01", "Colonoscopy | snare | token")
+    db.execute("INSERT INTO call_weeks VALUES ('2099-01-02')")
+    contract = replace(read_contract(db, settings), credit_mode="modifier_adjusted")
+    report = month_report(db, "2099-01", contract, catalog)
+    assert report.month.calls == D("0.87")
+    assert report.month.full == report.month.modifier_adjusted == D("0.87")
+    assert month_report(
+        db, "2099-01", replace(contract, credit_mode="full"), catalog
+    ).month.calls == D("1.04")
+
+
+def test_current_month_counts_weeks_as_of_start_and_ytd_through_today(log):
+    db, add, catalog, settings = log
+    add("2099-01-03")
+    add("2099-01-24")
+    db.executemany(
+        "INSERT INTO call_weeks VALUES (?)", [("2099-01-01",), ("2099-01-21",)]
+    )
+    contract = replace(read_contract(db, settings), hospital_weekly=D("8"))
+    report = month_report(db, "2099-01", contract, catalog, today=date(2099, 1, 10))
+    assert report.ytd.total == 7 and report.month.total == 14
+    assert report.period.elapsed == 10
+
+
+def test_pending_work_never_in_by_type_averages_and_missing_months_count(log):
+    db, add, catalog, settings = log
+    add("2099-01-10", "Colonoscopy | token")
+    add("2099-02-10", "Colonoscopy | snare", status="review_later")
+    add("2099-04-05", "Colonoscopy | snare", minutes=20)
+    add("2099-04-06", "Colonoscopy | token", minutes=40)
+    db.execute("INSERT INTO call_weeks VALUES ('2099-04-10')")
+    report = month_report(db, "2099-04", read_contract(db, settings), catalog)
+    (group,) = report.by_type
+    assert group.previous.credit == D(2) / 3 and group.previous.cases == D(1) / 3
+    assert group.current.share is None and group.change.share is None
+    assert group.per_hour == D(6)
