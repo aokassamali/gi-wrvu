@@ -139,7 +139,7 @@ These are settings she can change, and each one shows as a "check" flag when the
 
 ### Reading her text
 
-The matcher turns free text into actions with six rules, and never guesses an action for text it cannot place.
+The matcher turns free text into actions with eight rules, and never guesses an action for text it cannot place.
 
 1. **Procedure type.** Each case has a starting procedure type: the one she picks, the sheet it was imported from, or the first procedure word in the text. The base exam of that type is implied even when the text does not name it, with a `check` flag. With no type and no procedure word, the matcher picks the type whose phrases fit the most text, and a tie is flagged for her.
 2. **Two procedures in one case.** A procedure word later in the text switches the type for the phrases that follow, so "EUS, then ERCP" yields actions from both families. Inside an EUS case, "EGD" does not switch the type, because the EUS codes include the upper endoscopy.
@@ -147,6 +147,8 @@ The matcher turns free text into actions with six rules, and never guesses an ac
 4. **Typos.** Small spelling errors are tolerated against the phrases of the active type, and against general phrases for words of nine letters or more.
 5. **Not done or only attempted.** Words such as "no", "unable", "failed", "attempted" and "aborted" are kept. The action they refer to gets a `check` flag, and a sweep followed by "no stone" is flagged for her under rule 17.
 6. **Leftover text.** Leftover words inside a phrase that produced an action, or any leftover in a case with no coded action, are "unmapped" and need her. A whole phrase with no action, in a case that has other coded actions, is kept as context (usually the reason for the procedure), shown highlighted as "not coded", and gets a `check` flag.
+7. **Earlier procedures.** The markers "sp", "s/p", "status post", "hx", "hx of", "history of", "prior", "previous" and "previously" mean that what follows happened before this case. The marker covers the rest of its segment, where a segment ends at a line break, vertical bar, semicolon or full stop. Actions named there are not coded. The text is kept as context and shown as "history". When it names an action, the case gets a `check` flag so she can add the action back if it was done that day.
+8. **Measurements.** A number followed by mm, cm or Fr, including ranges such as "6-7-8 mm" and pairs such as "10 Fr x 7 cm", is a size. It is not a count and is never unmapped. Catalog phrases that contain a size, such as a 30 mm balloon, are matched first; any other size is kept as a note on the nearest action.
 
 ### Answers for her ten examples
 
