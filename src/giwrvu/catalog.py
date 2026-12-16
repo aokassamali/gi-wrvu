@@ -56,9 +56,17 @@ class Alias:
 
 
 @dataclass(frozen=True)
+class ContextWord:
+    pattern: str
+    kind: str
+    site: str
+
+
+@dataclass(frozen=True)
 class Catalog:
     actions: dict[str, list[Action]]
     aliases: list[Alias]
+    context_words: tuple[ContextWord, ...] = ()
 
     def fee_findings(self, database: Path, release: str) -> tuple[list[str], list[str]]:
         missing, unpriced = set(), set()
@@ -86,8 +94,9 @@ def _rows(path, record):
             )
         for row in reader:
             where = f"{path.name} line {reader.line_num}"
-            if None in row or None in row.values() or not row["action_id"].strip():
-                raise CatalogError(f"{where} needs a complete row and action_id.")
+            required = "pattern" if record is ContextWord else "action_id"
+            if None in row or None in row.values() or not row[required].strip():
+                raise CatalogError(f"{where} needs a complete row and {required}.")
             yield where, {k: row[k].strip() for k in columns}
 
 
@@ -145,4 +154,10 @@ def load_catalog(directory: Path = PROJECT_ROOT / "catalog") -> Catalog:
         if not alias.pattern or alias.context not in (*CONTEXTS, "any"):
             raise CatalogError(f"{where} needs a pattern and a valid context.")
         aliases.append(alias)
-    return Catalog(actions, aliases)
+    words = directory / "context_words.csv"
+    context_words = (
+        tuple(ContextWord(**data) for _, data in _rows(words, ContextWord))
+        if words.is_file()
+        else ()
+    )
+    return Catalog(actions, aliases, context_words)

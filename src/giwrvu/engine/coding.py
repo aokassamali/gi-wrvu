@@ -322,6 +322,7 @@ def code_match(
     case = code_case(
         matched.actions, catalog, settings, unmapped=matched.unmapped, **options
     )
+    case.extra.extend(matched.extra)
     case.not_coded.extend(matched.not_coded)
     case.history.extend(matched.history)
     case.size_notes.extend(matched.size_notes)

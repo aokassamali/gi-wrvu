@@ -96,7 +96,11 @@ def print_code(case: CodedCase, context: str | None) -> None:
         for past in case.history:
             ids = f" ({', '.join(past.action_ids)})" if past.action_ids else ""
             print(f"  [{past.span[0]}:{past.span[1]}] {past.text}{ids}")
-    for title, gaps in (("Unmapped", case.unmapped), ("Not coded", case.not_coded)):
+    for title, gaps in (
+        ("Unmapped", case.unmapped),
+        ("Extra", case.extra),
+        ("Not coded", case.not_coded),
+    ):
         print(title)
         for gap in gaps:
             print(f"  [{gap.span[0]}:{gap.span[1]}] {gap.text}")

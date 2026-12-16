@@ -46,12 +46,12 @@ def test_three_drafts_preserve_fees_spans_flags_and_dropped_lines(store):
     assert first["service_date"] == "2099-01" and first["site_id"] == 1
     assert [row["flag_level"] for row in (first, second, third)] == [
         "check",
-        "needs",
+        "check",
         "check",
     ]
     assert second["raw_text"] == " token hazy | context "
     assert "check:history_mention" in json.loads(first["reasons"])
-    assert "needs:unmapped" in json.loads(second["reasons"])
+    assert "check:extra_words" in json.loads(second["reasons"])
     seen = {}
     for case in (first, second, third):
         for span in json.loads(case["spans"]):
@@ -62,7 +62,7 @@ def test_three_drafts_preserve_fees_spans_flags_and_dropped_lines(store):
             "sp emr": "history",
             "snare": "coded",
             "18 mm": "size",
-            "hazy": "unmapped",
+            "hazy": "extra",
             "context": "not_coded",
         }.items()
     )

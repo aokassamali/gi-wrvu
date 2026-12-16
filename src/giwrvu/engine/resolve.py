@@ -16,6 +16,8 @@ from giwrvu.settings import CodingSettings
 
 IMAGE = "ercp_image_interpretation"
 FLAG_MESSAGES = {
+    "check:extra_words": "Some words beside this procedure had no match",
+    "check:assumed_site": "Organ taken from your words",
     "check:assumed_default": "Confirm the assumed default.",
     "check:count_and_duct": "Check the count and duct.",
     "check:debris_found": "Confirm that material was removed.",

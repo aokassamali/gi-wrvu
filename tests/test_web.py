@@ -1,6 +1,5 @@
 import re
 import shutil
-from html import unescape
 from pathlib import Path
 
 import pytest
@@ -25,9 +24,20 @@ def project(tmp_path):
         "other,scope,stoma,Which path?,Path B,Two paths.\n"
         "upper,scope,egd,Which route?,Route A,Two routes.\n"
         "ercp,count,,How many?,,One per item.\n"
+        "any,site,left,Which side?,First side,Pick a side.\n"
+        "any,site,right,Which side?,Other side,Pick a side.\n"
         "ercp,duct,biliary,Which duct?,Left,Two choices.\n"
         "ercp,duct,pancreatic,Which duct?,Right,Two choices.\n"
     )
+    with (tmp_path / "catalog/actions.csv").open("a") as file:
+        file.write(
+            "option,unlisted,Left,site,left,Z0010,,per_site,,needs:unlisted,lead,test,,\n"
+        )
+        file.write(
+            "option,unlisted,Right,site,right,Z0019,,per_site,,needs:unlisted,lead,test,,\n"
+        )
+    with (tmp_path / "catalog/aliases.csv").open("a") as file:
+        file.write("colon,option,option,,,\n")
     database = tmp_path / "test.sqlite3"
     load_fee_schedule(SAMPLE / "fee_schedule.csv", database, "SAMPLE")
     return tmp_path, database
@@ -85,7 +95,7 @@ def test_navigation_headers_empty_state_and_local_assets(client):
 
 
 def test_review_order_escaping_line_links_and_confirmation_controls(client, project):
-    text = "Colonoscopy | token\nColonoscopy | sp emr | snare 18 mm\ntoken <script>alert(1)</script> | odd"
+    text = "Colonoscopy | token\nColonoscopy | sp emr | snare 18 mm | odd\n<script>alert(1)</script>"
     response = client.post("/add", data=form(text), follow_redirects=False)
     assert response.status_code == 303 and response.headers["location"].startswith(
         "/review"
@@ -113,7 +123,7 @@ def test_review_order_escaping_line_links_and_confirmation_controls(client, proj
     assert 'class="sp size"' in html and "18 mm" in html
     assert 'class="sp unmapped"' in html and 'class="sp not_coded"' in html
     assert "Circle" in html and "Z0004" in html and "4.00" in html
-    assert "Draft total" in html and "8.00" in html and "confirmed 0.00" in html
+    assert "Draft total" in html and "7.00" in html and "confirmed 0.00" in html
     assert "check:unreviewed" not in html and "needs:unmapped" not in html
     assert "<details" in html and "<summary" in html
     assert "Confirm all clear (1)" in html
@@ -199,18 +209,18 @@ def test_server_restricts_binding_and_cli_selects_database(project, monkeypatch)
 
 
 def test_review_htmx_choices_and_conflicts(client, project):
-    client.post("/add", data=form("token hazy"))
+    client.post("/add", data=form("hazy"))
     assert "Confirm · 1 left" in client.get("/review").text
     assert client.post("/review/1/confirm").status_code == 409
     response = client.post(
         "/review/1/not_procedure",
-        data={"start": "6", "revision": "0"},
+        data={"start": "0", "revision": "0"},
         headers={"HX-Request": "true"},
     )
     assert response.status_code == 200 and 'id="queue"' in response.text
     assert 'class="sp not_coded"' in response.text and "<html" not in response.text
     assert client.post("/review/1/confirm", data={"revision": "0"}).status_code == 409
-    assert "confirmed 2.00" in client.post("/review/1/confirm").text
+    assert "confirmed 1.00" in client.post("/review/1/confirm").text
     assert "Reopen" in client.get("/review").text
     assert "confirmed 0.00" in client.post("/review/1/reopen").text
     later = client.post("/review/1/later", data={"reason": "<script>ask</script>"})
@@ -321,9 +331,10 @@ def test_prompt_uses_matching_rows_with_why_and_immediate_save(client, project):
 
 def test_picker_suggestions_and_plain_miss(client):
     page = client.post("/add", data=form("Colonoscopy snarrrre")).text
-    assert "no match" in page and '"snarrrre" did not match a procedure.' in unescape(
-        page
-    )
+    assert "Some words beside this procedure had no match" in page
+    assert 'class="sp extra">snarrrre' in page
+    assert "Pick a procedure" in page and "Not a procedure" in page
+    assert "data-confirm disabled" not in page
     assert (
         "could not read" not in page and "Some words could not be matched" not in page
     )
@@ -373,3 +384,12 @@ def test_guide_dismissal_survives_restart_help_stays_available(client, project):
         in entry
     )
     assert "\n" in re.search(r'<textarea[^>]*placeholder="([^"]+)"', entry)[1]
+
+
+def test_context_plain_text_and_site_option_label(client):
+    page = client.post(
+        "/add", data=form("option | north pole\ntoken of the stomach and duodenum")
+    ).text
+    assert "Organ taken from your words: First side" in page
+    assert "stomach and duodenum" in page
+    assert 'class="sp extra"' not in page and 'class="sp not_coded"' not in page

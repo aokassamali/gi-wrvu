@@ -103,6 +103,8 @@ def _spans(match: MatchResult, case: CodedCase):
         )
     for gap in match.unmapped:
         add("unmapped", gap.span, ["needs:unmapped"])
+    for gap in match.extra:
+        add("extra", gap.span, ["check:extra_words"])
     for gap in match.not_coded:
         add("not_coded", gap.span, ["check:not_coded"])
     return sorted(spans, key=lambda part: part["start"])
@@ -306,6 +308,15 @@ def intake(
                 reviewed=reviewed,
             )
             result.case_ids.append(
-                save_case(db, raw, site_id, day, match, case, settings)
+                save_case(
+                    db,
+                    raw,
+                    site_id,
+                    day,
+                    match,
+                    case,
+                    settings,
+                    state={"context": context},
+                )
             )
     return result

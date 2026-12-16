@@ -1,6 +1,6 @@
 """Source offsets are half-open character offsets in the original case text."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from giwrvu.engine.check import Line
@@ -70,7 +70,24 @@ class MatchResult:
     not_coded: list[Unmapped] = field(default_factory=list)
     reasons: list["Reason"] = field(default_factory=list)
     history: list[HistorySpan] = field(default_factory=list)
+    extra: list[Unmapped] = field(default_factory=list)
     size_notes: list[SizeNote] = field(default_factory=list)
+    context_site: str | None = None
+
+    def infer_sites(self, catalog):
+        """Use the same evidence for named actions and a later manual pick."""
+        if not self.context_site:
+            return
+        for i, action in enumerate(self.actions):
+            if not action.attrs.get("site") and any(
+                row.variant_attr == "site" and row.variant_value == self.context_site
+                for row in catalog.actions.get(action.action_id, ())
+            ):
+                self.actions[i] = replace(
+                    action,
+                    attrs={**action.attrs, "site": self.context_site},
+                    extra_flags=(*action.extra_flags, "check:assumed_site"),
+                )
 
     @property
     def flags(self) -> list[str]:
@@ -159,6 +176,7 @@ class CodedCase:
     dropped: list[DroppedLine] = field(default_factory=list)
     not_coded: list[Unmapped] = field(default_factory=list)
     history: list[HistorySpan] = field(default_factory=list)
+    extra: list[Unmapped] = field(default_factory=list)
     size_notes: list[SizeNote] = field(default_factory=list)
 
     @property

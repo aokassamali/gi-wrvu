@@ -4,9 +4,9 @@
   {% endcall %}
 {% endif %}
 {% for part in card.parts %}
-  {% if part.class == 'unmapped' %}
-    <div class="resolve">
-      <strong>{{ no_match.format(phrase=part.text) }}</strong>
+  {% if part.class in ('unmapped', 'extra') %}
+    <div class="resolve{% if part.class == 'extra' %} check{% endif %}">
+      <strong>{% if part.class == 'extra' %}“{{ part.text }}”{% else %}{{ no_match.format(phrase=part.text) }}{% endif %}</strong>
       {{ pick(card, "pick", part) }}
       {% call post(card, "not_procedure", start=part.start) %}<button class="small">Not a procedure</button>{% endcall %}
     </div>

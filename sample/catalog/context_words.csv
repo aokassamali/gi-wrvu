@@ -1,0 +1,11 @@
+pattern,kind,site
+stomach,anatomy,stomach
+duodenum,anatomy,small_intestine
+north pole,anatomy,left
+north,descriptor,
+south,anatomy,right
+snare,descriptor,right
+sweep,descriptor,
+stone,finding,
+sludge,finding,
+debris,finding,

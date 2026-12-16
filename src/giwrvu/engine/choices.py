@@ -130,6 +130,7 @@ def acknowledgements(flags, *, has_choices=False):
         "needs:unlisted",
         "check:history_mention",
         "check:not_coded",
+        "check:extra_words",
         "check:count_and_duct",
         "check:debris_found",
     }
@@ -247,12 +248,15 @@ def controls(row, lines, catalog):
             comparison=unlisted(catalog, line),
             variant_options=choices,
             attribute=row_options[0].variant_attr if row_options else "",
-            current=current,
+            current=action["attrs"].get("site")
+            if row_options and row_options[0].variant_attr == "site"
+            else current,
             choose_variant=bool(
                 choices
                 and {
                     "check:variant",
                     "check:assumed_default",
+                    "check:assumed_site",
                     "needs:choice",
                     "check:payer",
                 }.intersection(reasons)
@@ -333,12 +337,12 @@ def record(state, row, lines, operation, fields, catalog, database):
         require("needs:procedure_type" in reasons and fields.get("context") in CONTEXTS)
         state["context"] = fields["context"]
     elif operation in ("pick", "not_procedure", "today"):
-        kind = "history" if operation == "today" else "unmapped"
+        kinds = {"history"} if operation == "today" else {"unmapped", "extra"}
         part = next(
             (
                 p
                 for p in json.loads(row["spans"])
-                if p["class"] == kind and str(p["start"]) == str(fields.get("start"))
+                if p["class"] in kinds and str(p["start"]) == str(fields.get("start"))
             ),
             None,
         )

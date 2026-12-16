@@ -50,7 +50,7 @@ def test_longest_case_insensitive_match_spans_flags_and_unknown_text(matcher):
 def test_typo_threshold_and_no_fuzzy_short_general_words(matcher, word, ids):
     result = matcher.match(word, context="colon")
     assert [a.action_id for a in explicit(result)] == ids
-    assert bool(result.not_coded) == (not ids)
+    assert bool(result.unmapped) == (not ids)
     assert not explicit(matcher.match("triangl", "egd"))
 
 
@@ -95,7 +95,7 @@ def test_longest_alias_can_start_later_in_a_phrase(matcher):
     assert [(a.action_id, a.span) for a in explicit(result)] == [
         ("ercp_stent_removal", (5, 16))
     ]
-    assert result.unmapped[0].text == "blue"
+    assert result.extra[0].text == "blue"
 
 
 def test_explicit_extent_applies_to_later_action_in_same_exam(matcher):
@@ -113,7 +113,7 @@ def test_explicit_extent_applies_to_later_action_in_same_exam(matcher):
         ("sig", "sig_diagnostic"),
     ],
 )
-def test_starting_context_implies_one_reviewable_base(matcher, context, base):
+def test_starting_context_implies_one_base_without_a_check(matcher, context, base):
     result = matcher.match("unknown words", context)
     (exam,) = result.actions
     assert (exam.action_id, exam.context, exam.origin, exam.span) == (
@@ -122,9 +122,9 @@ def test_starting_context_implies_one_reviewable_base(matcher, context, base):
         "implied",
         None,
     )
-    assert "check:implied_procedure" in exam.flags
-    assert result.not_coded[0].text == "unknown words"
-    assert "check:not_coded" in result.flags and not result.unmapped
+    assert not exam.flags
+    assert result.unmapped[0].text == "unknown words"
+    assert "needs:unmapped" in result.flags and not result.not_coded
 
 
 def test_unique_longest_coverage_no_match_and_ties(matcher):
@@ -256,11 +256,11 @@ def test_sweep_retains_negative_action_and_clears_only_on_positive_evidence(
 def test_leftover_text_preserves_phrase_and_word_spans(matcher):
     text = "token obscure | unrelated words"
     result = matcher.match(text, "colon")
-    assert [gap.text for gap in result.unmapped] == ["obscure"]
+    assert [gap.text for gap in result.extra] == ["obscure"]
     assert [gap.text for gap in result.not_coded] == ["unrelated words"]
-    assert {"needs:unmapped", "check:not_coded"} <= set(result.flags)
+    assert {"check:extra_words", "check:not_coded"} <= set(result.flags)
     assert all(
-        text[slice(*gap.span)] == gap.text for gap in result.unmapped + result.not_coded
+        text[slice(*gap.span)] == gap.text for gap in result.extra + result.not_coded
     )
     assert matcher.match("unknown words").unmapped[0].text == "unknown words"
 
@@ -326,7 +326,7 @@ def test_only_history_keeps_the_implied_exam(matcher, marker):
     result = matcher.match(text, "colon")
     (base,) = result.actions
     assert (base.action_id, base.origin) == ("colon_diagnostic", "implied")
-    assert set(result.flags) == {"check:implied_procedure", "check:history_mention"}
+    assert set(result.flags) == {"check:history_mention"}
     assert result.history[0].text == text
     assert result.history[0].action_ids == ["colon_emr"]
     assert not result.unmapped and not result.not_coded
@@ -347,7 +347,7 @@ def test_history_and_date_masks_are_whole_tokens(matcher):
     assert not result.history and not result.unmapped
     assert [p.text for p in result.not_coded] == ["sparkle hxfoo priority previouslyx"]
     assert [a.action_id for a in explicit(result)] == ["colon_snare"]
-    assert matcher.match("snare date", "colon").unmapped[0].text == "date"
+    assert matcher.match("snare date", "colon").extra[0].text == "date"
 
 
 def test_history_does_not_supply_current_markers_attributes_or_counts(matcher):
@@ -471,12 +471,32 @@ def test_failed_cannulation_raises_incomplete_exam_without_an_action(matcher):
     assert "needs:incomplete_exam" in result.flags
     assert not result.unmapped and not result.not_coded
     earlier = matcher.match("prior failed cannulation", "ercp")
-    assert earlier.flags == ["check:implied_procedure"]
+    assert not earlier.flags
 
 
 @pytest.mark.parametrize("context", ["ercp", "egd", "eus", "colon", "sig"])
 def test_incomplete_uses_flag_from_alias_in_any_context(matcher, context):
     result = matcher.match("standstill", context)
     assert not explicit(result)
-    assert set(result.flags) == {"check:implied_procedure", "needs:choice"}
+    assert set(result.flags) == {"needs:choice"}
     assert not result.unmapped and not result.not_coded
+
+
+def test_plain_context_is_silent_after_matching_and_measurements(matcher):
+    result = matcher.match("token of the STOMACH and duodenum | north 18 mm", "colon")
+    assert [a.action_id for a in explicit(result)] == ["piece"]
+    assert not result.flags
+    assert not (result.extra or result.unmapped or result.not_coded)
+    assert result.size_notes[0].text == "18 mm"
+    assert matcher.match("token southward", "colon").extra[0].text == "southward"
+    assert matcher.match("token | NORTH   pole", "colon").flags == []
+    assert "needs:nothing_removed" in matcher.match("sweep | no stone", "ercp").flags
+    assert "check:debris_found" not in matcher.match("sweep | sludge", "ercp").flags
+
+
+def test_only_inferred_type_flags_an_implied_exam(matcher):
+    assert "check:implied_procedure" in matcher.match("triangle").flags
+    assert not matcher.match("triangle", "colon").flags
+    assert matcher.match("obscure", "colon").flags == ["needs:unmapped"]
+    assert matcher.match("token obscure", "colon").flags == ["check:extra_words"]
+    assert not matcher.match("north and south 10fr x 7cm", "colon").flags

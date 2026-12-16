@@ -38,6 +38,7 @@ def work(tmp_path):
         )
     with (sample / "catalog/aliases.csv").open("a") as file:
         file.write("egd,custom,custom,,needs:unlisted,\n")
+        file.write("colon,option,option,,,\ncolon,fixed,option,site=right,,\n")
     with (sample / "fee_schedule.csv").open("a") as file:
         file.write("SAMPLE,Z0001,53,SYN,0.50,0.10,0.05,0.01,,2,,,0\n")
         file.write("SAMPLE,Z0018,,SYN,6.00,0.10,0.05,0.01,,2,,,0\n")
@@ -84,9 +85,13 @@ def line(work, case_id, action=None):
 
 
 def test_unmapped_choices_guard_confirmation_and_rerun_pricing(work):
-    key = add(work, "token hazy")
+    unknown = add(work, "hazy")
     with pytest.raises(ReviewError):
-        work.change(key, "confirm")
+        work.change(unknown, "confirm")
+    work.change(unknown, "pick", start=0, action="piece")
+    work.change(unknown, "confirm")
+    key = add(work, "token hazy")
+    assert snapshot(work, key)[0]["flag_level"] == "check"
     work.change(key, "pick", start=6, action="colon_snare")
     case, lines = snapshot(work, key)
     assert {r["code"] for r in lines} == {"Z0002", "Z0004"}
@@ -260,7 +265,7 @@ def test_typed_code_has_to_have_value_even_after_looks_right(work):
 def test_confirm_all_clear_is_scoped_and_skips_checks_needs_and_parked(work):
     first = add(work, "Colonoscopy")
     second = add(work, "Colonoscopy | sp emr")
-    third = add(work, "token uncertain")
+    third = add(work, "uncertain")
     parked = add(work, "Colonoscopy")
     other = add(work, "Colonoscopy", day=date(2099, 2, 1))
     for key in (first, parked, other):
@@ -274,7 +279,7 @@ def test_confirm_all_clear_is_scoped_and_skips_checks_needs_and_parked(work):
     with connect(work.database) as db:
         page = review_page(db, first)
         assert page["cards"][-1]["later_reason"] == "Ask tomorrow"
-        assert page["confirmed"] == "1.00 wRVU" and page["draft"] == "4.00 wRVU"
+        assert page["confirmed"] == "1.00 wRVU" and page["draft"] == "3.00 wRVU"
 
 
 def test_reopen_requires_confirmation_and_moves_totals(work):
@@ -434,7 +439,7 @@ def test_changes_invalidate_line_approval_and_are_checked_against_pairs(work):
 
 
 def test_line_acknowledgement_cannot_clear_an_unmapped_phrase(work):
-    key = add(work, "token uncertain")
+    key = add(work, "uncertain")
     work.change(key, "modifier_add", line_id=line(work, key)["line_id"], modifier="XS")
     work.change(key, "looks_right", line_id=line(work, key)["line_id"])
     assert card(work, key)["needs"] == 1
@@ -511,7 +516,7 @@ def test_database_census_counts_cases_once_including_dropped_and_confirmed(
     first = add(work, "Colonoscopy")
     work.change(first, "confirm")
     add(work, "shape", "eus")
-    add(work, "Colonoscopy | token hazy")
+    add(work, "hazy")
     add(work, "Colonoscopy | sp snare")
     assert main(["flags", "--db", str(work.database)]) == 0
     result = capsys.readouterr().out
@@ -552,3 +557,51 @@ def test_one_answer_at_a_time_does_not_clear_missing_inputs(work):
     assert "needs:sedation_confirmation" in snapshot(work, clock)[0]["reasons"]
     work.change(clock, "sedation", source="timer@0", decision="self", minutes="15")
     assert line(work, clock, "timer")["code"] == "Z0013"
+
+
+@pytest.mark.parametrize(
+    "text,site",
+    [
+        ("option | north pole | NORTH pole", "left"),
+        ("option south", "right"),
+        ("option | north pole | sp south", "left"),
+        ("option | north pole | snare", "left"),
+        ("option", None),
+        ("option north pole and south", None),
+    ],
+)
+def test_only_one_context_site_can_supply_a_missing_site(work, text, site):
+    key = add(work, text)
+    case, lines = snapshot(work, key)
+    if site is None:
+        assert "needs:variant" in case["reasons"]
+        assert not any(r["action_id"] == "option" for r in lines)
+    else:
+        item = line(work, key, "option")
+        assert item["code"] == {"left": "Z0010", "right": "Z0019"}[site]
+        assert "check:assumed_site" in item["reasons"]
+        work.change(key, "variant", source="option@0", variant="right")
+        assert "check:assumed_site" not in line(work, key, "option")["reasons"]
+    fixed = line(work, add(work, "fixed | north pole"), "option")
+    assert fixed["code"] == "Z0019" and "check:assumed_site" not in fixed["reasons"]
+
+
+def test_extra_spans_resolve_separately_and_do_not_block_confirmation(work):
+    key = add(work, "token hazy | snare obscure")
+    work.change(key, "not_procedure", start=6)
+    assert "check:extra_words" in snapshot(work, key)[0]["reasons"]
+    work.change(key, "not_procedure", start=19)
+    assert "check:extra_words" not in snapshot(work, key)[0]["reasons"]
+    work.change(key, "confirm")
+
+
+def test_picking_action_can_use_the_same_context_evidence(work):
+    key = add(work, "obscure | north pole")
+    work.change(key, "pick", start=0, action="option")
+    assert "check:assumed_site" in line(work, key, "option")["reasons"]
+
+
+def test_review_rerun_keeps_inferred_context_distinct(work):
+    key = add(work, "triangle hazy", None)
+    work.change(key, "not_procedure", start=9)
+    assert "check:implied_procedure" in str(card(work, key)["lines"])

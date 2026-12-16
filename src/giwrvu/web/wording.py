@@ -85,6 +85,8 @@ ACTIONS = {
     "needs:primary": "Check for a missing action or remove the line.",
     "needs:unit_limit_exceeded": "Check the units across all lines and correct them in Edit codes.",
     "check:history_mention": "Add it if it was done today. Otherwise leave it in history.",
+    "check:extra_words": "Pick a procedure, mark Not a procedure or confirm after checking the words.",
+    "check:assumed_site": "Check the organ and choose another option if needed.",
     "check:not_coded": "Confirm if these words can stay as context.",
     "check:count_and_duct": "Answer each question shown under the code.",
     "check:debris_found": "Choose Drop line or Keep line.",

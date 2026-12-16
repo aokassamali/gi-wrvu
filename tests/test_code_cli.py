@@ -95,20 +95,18 @@ def test_json_shows_marker_evidence_and_distinguishes_positive_sweep(project, ca
     positive = read("sweep | debris")
     assert "check:debris_found" not in positive["flags"]
     assert "check:debris_found" in read("sweep")["flags"]
-    assert "check:implied_procedure" in read("pin")["flags"]
+    assert "check:implied_procedure" not in read("pin")["flags"]
     implied = read("failed")
     assert implied["actions"][0]["origin"] == "implied"
-    assert {"check:implied_procedure", "check:negated_or_attempted"} <= set(
-        implied["lines"][0]["flags"]
-    )
+    assert {"check:negated_or_attempted"} <= set(implied["lines"][0]["flags"])
 
 
 def test_code_keeps_both_procedures_and_inline_leftovers(project, capsys):
     text = "EUS with shape odd | ERCP with pin"
     assert main(["code", text, "--json"], root=project) == 0
     data = json.loads(capsys.readouterr().out)
-    assert data["unmapped"] == [{"text": "odd", "span": [15, 18]}]
-    assert data["level"] == "needs" and "needs:unmapped" in data["flags"]
+    assert data["extra"] == [{"text": "odd", "span": [15, 18]}]
+    assert data["level"] == "check" and "check:extra_words" in data["flags"]
     assert {a["context"] for a in data["actions"] if a["span"]} == {"eus", "ercp"}
     assert {"Z0007", "Z0002"} <= {line["code"] for line in data["lines"]}
 

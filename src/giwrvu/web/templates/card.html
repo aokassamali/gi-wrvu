@@ -36,7 +36,9 @@
                 {% else %}
                   {% if line.comparator_code %}<div>Comparator {{ line.comparator_code }}</div>{% endif %}
                 {% endif %}
-                {% for flag in line.flags %}<span class="flag {{ flag.level }}">{{ flag.message }}</span>{% endfor %}
+                {% for flag in line.flags %}
+                  <span class="flag {{ flag.level }}">{{ flag.message }}{% if flag.key == "check:assumed_site" and line.current %}: {{ question("site", line.variant_options, card.context).options[line.current] }}{% endif %}</span>
+                {% endfor %}
               </div>
               {% if editable %}{% include "line_controls.html" %}{% endif %}
             </td>

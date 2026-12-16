@@ -73,7 +73,7 @@ SITES = {
 
 
 def _attributes(
-    text: str, phrase: Phrase, hit: Hit, start: int, end: int
+    text: str, phrase: Phrase, hit: Hit, start: int, end: int, *, site_choice=False
 ) -> Attributes:
     attrs: Attributes = {}
     if m := DUCT.search(text, start, end):
@@ -81,7 +81,9 @@ def _attributes(
             "pancreatic" if m[0].lower() in {"pd", "pancreatic"} else "biliary"
         )
         phrase.covered.append(m.span())
-    if m := SITE.search(text, start, end):
+    # A catalog site choice must consider all the context words together.
+    # Keep explicit alias attributes and the existing lesion evidence elsewhere.
+    if not site_choice and (m := SITE.search(text, start, end)):
         site = m[0].lower()
         attrs["site"] = SITES.get(site, site)
         lesion = LESION.match(text, m.end(), end)
@@ -245,23 +247,57 @@ def _leftovers(text: str, phrase: Phrase, result: MatchResult, coded: bool):
         gaps.append(Unmapped(text[first:last], (first, last)))
     if not gaps:
         return
-    if coded and not any(a.action_id not in SPECIAL and a.span for a in phrase.actions):
+    if not coded:
+        result.unmapped.extend(gaps)
+    elif any(a.action_id not in SPECIAL and a.span for a in phrase.actions):
+        result.extra.extend(gaps)
+    else:
         result.not_coded.append(
             Unmapped(text[phrase.start : phrase.end], (phrase.start, phrase.end))
         )
-    else:
-        result.unmapped.extend(gaps)
 
 
 class Matcher:
     def __init__(self, catalog: Catalog):
         self.index = AliasIndex(catalog)
         self.catalog = catalog
+        self.context_sites = {
+            " ".join(word.pattern.casefold().split()): word.site
+            for word in catalog.context_words
+        }
+        patterns = [
+            r"[ \t]+".join(map(re.escape, text.split()))
+            for text in sorted(self.context_sites, key=len, reverse=True)
+        ]
+        self.context_pattern = (
+            re.compile(r"(?<!\w)(?:" + "|".join(patterns) + r")(?!\w)", re.IGNORECASE)
+            if patterns
+            else None
+        )
         self.coded_ids = {
             key
             for key, rows in catalog.actions.items()
             if any(row.code and row.units_rule != "none" for row in rows)
         }
+
+    def _context(self, text, phrases):
+        if not self.context_pattern:
+            return
+        # Hide consumed characters without joining the words on either side.
+        # A context phrase may contain a connector such as "and".
+        remaining = list(text)
+        for phrase in phrases:
+            for start, end in phrase.covered:
+                remaining[start:end] = "#" * (end - start)
+        sites = set()
+        for hit in self.context_pattern.finditer("".join(remaining)):
+            for phrase in phrases:
+                if phrase.start < hit.end() and phrase.end > hit.start():
+                    phrase.covered.append(hit.span())
+            site = self.context_sites[" ".join(hit[0].casefold().split())]
+            if site:
+                sites.add(site)
+        return sites.pop() if len(sites) == 1 else None
 
     def _infer(self, phrases):
         scores = {
@@ -316,8 +352,17 @@ class Matcher:
                     Reason(alias.flag, "Review the incomplete exam before confirming.")
                 )
                 continue
-            attrs = _attributes(text, phrase, hit, left, right)
             rows = self.catalog.actions.get(alias.action_id)
+            attrs = _attributes(
+                text,
+                phrase,
+                hit,
+                left,
+                right,
+                site_choice=bool(
+                    self.context_pattern and rows and rows[0].variant_attr == "site"
+                ),
+            )
             if rows and rows[0].variant_attr == "extent" and extent:
                 attrs.setdefault("extent", extent)
             phrase.actions.append(
@@ -331,7 +376,7 @@ class Matcher:
                 )
             )
 
-    def _imply_base(self, phrases, context, extent):
+    def _imply_base(self, phrases, context, extent, inferred):
         base = BASE[context]
         if base not in self.catalog.actions:
             return
@@ -349,7 +394,7 @@ class Matcher:
                 attrs,
                 origin="implied",
                 context=context,
-                alias_flag="check:implied_procedure",
+                alias_flag="check:implied_procedure" if inferred else "",
             )
         )
 
@@ -390,11 +435,9 @@ class Matcher:
         evidence = phrases
         if not context and not phrases and spans:
             evidence = split_phrases(masked, None, self.index.vocabulary)
-        start = (
-            context
-            or (evidence[0].context if evidence else None)
-            or self._infer(evidence)
-        )
+        given = context or (evidence[0].context if evidence else None)
+        start = given or self._infer(evidence)
+        inferred = not given
         result = MatchResult(start, [], [])
         result.history.extend(self._history(original, masked, spans, phrases, start))
         if any(past.action_ids for past in result.history):
@@ -414,7 +457,7 @@ class Matcher:
                     BASE[start],
                     origin="implied",
                     context=start,
-                    alias_flag="check:implied_procedure",
+                    alias_flag="check:implied_procedure" if inferred else "",
                 )
             )
         else:
@@ -431,7 +474,7 @@ class Matcher:
                 extent = next(iter(extents)) if len(extents) == 1 else None
                 for phrase in group:
                     self._read(text, phrase, extent, result)
-                self._imply_base(group, name, extent)
+                self._imply_base(group, name, extent, inferred)
                 if name == "egd":
                     self._upper_options(text, group)
             _qualify(text, phrases)
@@ -439,9 +482,20 @@ class Matcher:
         for phrase in phrases:
             _sizes(text, phrase, result)
         _counts(text, phrases)
-        coded = any(a.action_id in self.coded_ids for a in result.actions)
+        result = replace(result, context_site=self._context(text, phrases))
+        result.infer_sites(self.catalog)
+        coded = any(
+            a.origin != "implied" and a.action_id in self.coded_ids
+            for a in result.actions
+        )
         for phrase in phrases:
             _leftovers(text, phrase, result, coded)
+        if result.extra:
+            result.reasons.append(
+                Reason(
+                    "check:extra_words", "Some words beside this procedure had no match"
+                )
+            )
         if result.not_coded:
             result.reasons.append(
                 Reason(

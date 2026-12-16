@@ -31,7 +31,11 @@ def _date(value):
 
 def _flags(keys):
     return [
-        {"level": key.partition(":")[0], "message": FLAGS.get(key, UNKNOWN).sentence}
+        {
+            "key": key,
+            "level": key.partition(":")[0],
+            "message": FLAGS.get(key, UNKNOWN).sentence,
+        }
         for key in sorted(keys, key=lambda k: not k.startswith("needs:"))
         if key != "needs:unmapped"
     ]
@@ -45,7 +49,7 @@ def example_card(root):
     with (sample / "fee_schedule.csv").open(encoding="utf-8-sig") as source:
         fee = next(r for r in csv.DictReader(source) if r["code"] == action["code"])
     return {
-        "level": "needs",
+        "level": "check",
         "number": 1,
         "family": "Example",
         "status": "draft",
@@ -53,12 +57,12 @@ def example_card(root):
         "words": [
             {"text": "token", "kind": "coded", "links": "1"},
             {"text": " "},
-            {"text": "hazy", "kind": "unmapped"},
+            {"text": "hazy", "kind": "extra"},
         ],
         "flags": [
             {
-                "level": "needs",
-                "message": FLAGS["needs:unmapped"].sentence.format(phrase="hazy"),
+                "level": "check",
+                "message": FLAGS["check:extra_words"].sentence,
             }
         ],
         "lines": [

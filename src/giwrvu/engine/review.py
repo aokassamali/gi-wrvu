@@ -30,11 +30,29 @@ class Decisions:
 
     def apply(self, match, raw):
         """Replay text choices by original offsets, keeping untouched spans."""
-        for gap in match.unmapped.copy():
+        for gaps in (match.unmapped, match.extra):
+            self._gaps(match, gaps)
+        if not match.extra:
+            _discard(match.reasons, {"check:extra_words"})
+        self._restore_history(match)
+        for index, name in enumerate(self.state.get("added", [])):
+            match.actions.append(
+                ActionInstance(
+                    name,
+                    origin="manual",
+                    context=match.context,
+                    review_id=f"{name}@added{index}",
+                )
+            )
+        self._apply_answers(match, raw)
+        match.infer_sites(self.catalog)
+
+    def _gaps(self, match, gaps):
+        for gap in gaps.copy():
             start = str(gap.span[0])
             if start not in self.state.get("gaps", {}):
                 continue
-            match.unmapped.remove(gap)
+            gaps.remove(gap)
             name = self.state["gaps"][start]
             if name:
                 match.actions.append(
@@ -44,6 +62,8 @@ class Decisions:
                 )
             else:
                 match.not_coded.append(gap)
+
+    def _restore_history(self, match):
         for past in match.history.copy():
             if past.span[0] in self.state.get("today", []):
                 match.history.remove(past)
@@ -55,15 +75,8 @@ class Decisions:
                     )
         if not any(p.action_ids for p in match.history):
             _discard(match.reasons, {"check:history_mention"})
-        for index, name in enumerate(self.state.get("added", [])):
-            match.actions.append(
-                ActionInstance(
-                    name,
-                    origin="manual",
-                    context=match.context,
-                    review_id=f"{name}@added{index}",
-                )
-            )
+
+    def _apply_answers(self, match, raw):
         kept = []
         for original in match.actions:
             action = self._attributes(original)
@@ -89,6 +102,8 @@ class Decisions:
         answers = self.state.get("attributes", {}).get(action.reference, {})
         attrs = action.attrs | answers
         clear = set(action.cleared_flags)
+        if "site" in answers:
+            clear.add("check:assumed_site")
         if "debris_found" in answers:
             clear.update(
                 [
