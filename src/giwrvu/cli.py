@@ -1,18 +1,24 @@
-"""Look up fee schedule rows, check practitioner edits and value coded cases."""
+"""Review GI coding suggestions, practitioner edits and work RVUs locally."""
 
 import argparse
 import csv
+import json
 import re
 import sqlite3
 import sys
+from dataclasses import asdict
 from datetime import date
 from pathlib import Path
 
-from giwrvu.catalog import CatalogError, load_catalog
+from giwrvu.catalog import CONTEXTS, CatalogError, load_catalog
 from giwrvu.engine.check import Line, MissingData, check
+from giwrvu.engine.coding import code_case
+from giwrvu.engine.models import CodedCase
 from giwrvu.engine.value import MODES, CaseValue, value
+from giwrvu.extract.matcher import Matcher
 from giwrvu.refdata.fee_schedule import (
     DATABASE_PATH,
+    DEFAULT_RELEASE,
     MODIFIERS,
     Fee,
     configured_pricing,
@@ -21,7 +27,7 @@ from giwrvu.refdata.fee_schedule import (
     release_loaded,
 )
 from giwrvu.refdata.ncci import quarter_for_release
-from giwrvu.settings import PROJECT_ROOT
+from giwrvu.settings import PROJECT_ROOT, CodingSettings, load_settings
 
 
 def print_fee(fee: Fee) -> None:
@@ -63,6 +69,65 @@ def print_value(case: CaseValue) -> None:
     print(
         f"Credited total: {case.credited_total if case.credited_total is not None else 'incomplete'}"
     )
+
+
+def print_code(case: CodedCase, context: str | None) -> None:
+    print(f"Context: {context or 'unknown'}    Review: {case.level}")
+    print("Actions")
+    for action in case.actions:
+        span = f"[{action.span[0]}:{action.span[1]}]" if action.span else "[inferred]"
+        attrs = " ".join(f"{key}={val}" for key, val in action.attrs.items())
+        print(f"  {span} {action.action_id} {attrs} {action.alias_flag}".rstrip())
+    print("Unmapped")
+    for gap in case.unmapped:
+        print(f"  [{gap.span[0]}:{gap.span[1]}] {gap.text}")
+    print("Absorbed")
+    for item in case.absorbed:
+        print(
+            f"  {item.action_id} by {item.by} [{item.reason.key}] {item.reason.message}"
+        )
+    print("Provisional lines")
+    for line in case.lines:
+        code = ":".join([line.code, *line.modifiers])
+        comparison = f"  comparator {line.comparator}" if line.comparator else ""
+        print(f"  {code} x{line.units}  {line.level}{comparison}")
+        for reason in line.reasons:
+            print(f"    [{reason.key}] {reason.message}")
+    for reason in case.reasons:
+        source = f"{reason.action_id} " if reason.action_id else ""
+        print(f"  {source}[{reason.key}] {reason.message}")
+    if case.valuation:
+        print_value(case.valuation)
+
+
+def run_code(args, root, catalog):
+    settings = CodingSettings()
+    release, mode = DEFAULT_RELEASE, "full"
+    if (root / "private/data/settings.toml").is_file():
+        settings = load_settings(root)
+        release, mode = settings.fee_schedule_release, settings.credit_mode
+    matched = Matcher(catalog).match(args.text, args.context)
+    case = code_case(
+        matched.actions,
+        catalog,
+        settings,
+        unmapped=matched.unmapped,
+        database=root / DATABASE_PATH,
+        release=release,
+        mode=mode,
+    )
+    if args.json:
+        data = asdict(case)
+        data.update(
+            context=matched.context, release=release, level=case.level, flags=case.flags
+        )
+        for output, line in zip(data["lines"], case.lines, strict=True):
+            output.update(level=line.level, flags=line.flags)
+        if case.valuation:
+            data["valuation"]["credited_total"] = case.valuation.credited_total
+        print(json.dumps(data, default=str, ensure_ascii=False))
+    else:
+        print_code(case, matched.context)
 
 
 def parse_line(value: str) -> Line:
@@ -130,6 +195,10 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     catalog = commands.add_parser("catalog", help="Validate the action catalog.")
     catalog.add_subparsers(dest="operation", required=True).add_parser("check")
+    coding = commands.add_parser("code", help="Suggest provisional lines for one case.")
+    coding.add_argument("text", metavar="TEXT")
+    coding.add_argument("--context", choices=CONTEXTS)
+    coding.add_argument("--json", action="store_true", help="Print structured results.")
     command = commands.add_parser("lookup", help="Look up a local fee schedule row.")
     command.add_argument("code", type=str.upper, metavar="CODE")
     command.add_argument(
@@ -159,13 +228,13 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
         "--release", type=str.upper, help="Defaults to local settings or RVU27A."
     )
     args = parser.parse_args(argv)
-    if args.command == "catalog":
+    if args.command in ("catalog", "code"):
         try:
-            catalog_check(
-                load_catalog(root / "catalog"),
-                root / DATABASE_PATH,
-                configured_release(root),
-            )
+            table = load_catalog(root / "catalog")
+            if args.command == "code":
+                run_code(args, root, table)
+            else:
+                catalog_check(table, root / DATABASE_PATH, configured_release(root))
         except CatalogError as exc:
             print(exc, file=sys.stderr)
             return 1

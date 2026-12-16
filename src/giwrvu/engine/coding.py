@@ -260,10 +260,11 @@ def code_case(
             Reason("needs:no_lines", "There are no coded lines to confirm.")
         )
         return case
-    if database is not None and database.is_file():
-        if service_date is None:
-            quarter = quarter_for_release(release)
-            service_date = date(int(quarter[:4]), 3 * int(quarter[-1]) - 2, 1)
+    # A synthetic release has no calendar quarter. Tests can supply a date.
+    if service_date is None and release != "SAMPLE":
+        quarter = quarter_for_release(release)
+        service_date = date(int(quarter[:4]), 3 * int(quarter[-1]) - 2, 1)
+    if database is not None and database.is_file() and service_date is not None:
         _edits(case, items, database, service_date, settings.separate_service_modifier)
     else:
         case.reasons.append(
