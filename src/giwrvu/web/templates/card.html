@@ -1,13 +1,14 @@
-{% set editable = card.status != "confirmed" %}
+{% set editable = card.status != "confirmed" and not example %}
 <div class="head">
   <span class="level {{ card.level }}">{{ levels[card.level] }}</span>
+  {% if example %}<span class="pointer">← Review level</span>{% endif %}
   <span>Case {{ card.number }} of {{ cards|length }} · {{ card.family }}</span>
   <span class="spacer"></span>
   <span>{{ card.status|replace('_', ' ')|capitalize }} · {{ card.release }}</span>
 </div>
 <div class="cols">
   <div>
-    <div class="coltitle">Your words</div>
+    <div class="coltitle">Your words {% if example %}<span class="pointer">↓ Hover the blue words</span>{% endif %}</div>
     <div class="words">{% for word in card.words %}{% if word.kind %}<span class="sp {{ word.kind }}"{% if word.links %} data-lines="{{ word.links }}" tabindex="0"{% endif %}>{{ word.text }}</span>{% else %}{{ word.text }}{% endif %}{% endfor %}</div>
     {% for flag in card.flags %}
       <div class="spnote"><span class="flag {{ flag.level }}">{{ flag.message }}</span></div>
@@ -18,7 +19,7 @@
     {% elif card.screening in ("medicare","other") %}<p class="subtle">Screening · {{ card.screening|capitalize }}</p>{% endif %}
   </div>
   <div>
-    <div class="coltitle">Suggested codes</div>
+    <div class="coltitle">Suggested codes {% if example %}<span class="pointer">↓ Code linked to the text</span>{% endif %}</div>
     {% if card.lines %}
     <table class="lines">
       <thead><tr><th>Code</th><th>What</th><th class="num">Units</th><th class="num">wRVU</th></tr></thead>
@@ -52,6 +53,7 @@
 </div>
 <div class="foot">
   <span class="total">{{ card.total }}</span>
+  {% if example %}<span class="pointer">← Draft credit</span>{% else %}
   <div class="notes" id="notes-{{ card.id }}" hx-preserve>{% include "note.html" %}</div>
   {% if editable %}
     <button type="button" data-toggle="edit" aria-controls="edit-{{ card.id }}" aria-expanded="false">Edit codes</button>
@@ -64,6 +66,7 @@
     {% endcall %}
   {% else %}
     {% call post(card, "reopen") %}<button>Reopen</button>{% endcall %}
+  {% endif %}
   {% endif %}
 </div>
 {% if editable %}{% include "edit.html" %}{% endif %}

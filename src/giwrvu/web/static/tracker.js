@@ -148,12 +148,31 @@ function filterCatalog() {
   const all = picker.querySelector("[type=checkbox]").checked;
   const context = opener.dataset.context;
   let count = 0;
-  for (const option of picker.querySelectorAll("[data-action]")) {
+  const groups = picker.querySelector("#catalog-groups");
+  const current = [...groups.children].find(section => section.dataset.group === context);
+  if (current) groups.prepend(current);
+  const shown = new Map();
+  for (const option of groups.querySelectorAll("[data-action]")) {
     const types = option.dataset.types.split(" ");
     const available = all || !context || types.includes(context) || types.includes("any");
     option.hidden = !available || !option.textContent.toLowerCase().includes(search);
-    if (!option.hidden) count++;
+    if (!option.hidden) {
+      shown.set(option.dataset.action, option);
+      count++;
+    }
   }
+  for (const section of groups.children) {
+    section.hidden = !section.querySelector("button:not([hidden])");
+  }
+  const suggestions = picker.querySelector("#suggestions");
+  const entries = suggestions.querySelector("div");
+  const names = all ? opener.dataset.all : opener.dataset.suggestions;
+  entries.replaceChildren();
+  for (const name of (names || "").split(" ")) {
+    if (shown.has(name)) entries.append(shown.get(name).cloneNode(true));
+  }
+  suggestions.hidden = entries.childElementCount === 0;
+  picker.querySelector("#all-heading").hidden = !count;
   picker.querySelector("[role=status]").textContent = count ? count + " results" : "No results. Try another phrase or include all types.";
   picker.querySelector(".matches").scrollTop = 0;
 }
@@ -176,12 +195,6 @@ document.addEventListener("click", event => {
     opener.form.elements.namedItem("action").value = button.dataset.action;
     picker.close();
     opener.form.requestSubmit();
-  }
-});
-document.addEventListener("change", event => {
-  if (event.target.name === "screening") {
-    const risk = event.target.form.querySelector(".risk");
-    if (risk) risk.hidden = event.target.value !== "medicare";
   }
 });
 

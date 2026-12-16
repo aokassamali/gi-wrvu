@@ -18,7 +18,9 @@
   <p class="subtle">Dates are saved to the {{ precision }}. Leave out names and patient identifiers.</p>
   {% if error %}<p class="resolve" role="alert">{{ error }}</p>{% endif %}
   <label for="text">Case text</label>
-  <textarea id="text" name="text" rows="9" required spellcheck="false" autocorrect="off" placeholder="Type or paste one case per line">{{ text }}</textarea>
+  <p id="entry-guide">One case per line. Write what you did the way you would in your own notes; leave out names, record numbers and dates of birth.</p>
+  <textarea id="text" name="text" rows="9" required spellcheck="false" autocorrect="off" aria-describedby="entry-guide" placeholder="Colonoscopy | snare
+EGD | biopsy">{{ text }}</textarea>
   <div class="drop" id="drop">
     <label class="choose">Choose a file<input type="file" accept=".txt,.csv" id="file"></label>
     <span>or drop a .txt or .csv file here</span>

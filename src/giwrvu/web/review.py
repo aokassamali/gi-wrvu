@@ -1,5 +1,6 @@
 """Build review cards from saved snapshots, without rerunning the engine."""
 
+import csv
 import json
 from collections import Counter
 from datetime import date
@@ -8,6 +9,7 @@ from itertools import pairwise
 
 from giwrvu.engine.choices import controls, review_lines
 from giwrvu.engine.resolve import flag_message
+from giwrvu.web.wording import FLAGS, UNKNOWN
 
 PROCEDURES = {
     "ercp": "ERCP",
@@ -29,9 +31,48 @@ def _date(value):
 
 def _flags(keys):
     return [
-        {"level": key.partition(":")[0], "message": flag_message(key)}
+        {"level": key.partition(":")[0], "message": FLAGS.get(key, UNKNOWN).sentence}
         for key in sorted(keys, key=lambda k: not k.startswith("needs:"))
+        if key != "needs:unmapped"
     ]
+
+
+def example_card(root):
+    """Render the normal card using only a fake action, phrase and price."""
+    sample = root / "sample"
+    with (sample / "catalog/actions.csv").open(encoding="utf-8-sig") as source:
+        action = next(r for r in csv.DictReader(source) if r["action_id"] == "piece")
+    with (sample / "fee_schedule.csv").open(encoding="utf-8-sig") as source:
+        fee = next(r for r in csv.DictReader(source) if r["code"] == action["code"])
+    return {
+        "level": "needs",
+        "number": 1,
+        "family": "Example",
+        "status": "draft",
+        "release": fee["release"],
+        "words": [
+            {"text": "token", "kind": "coded", "links": "1"},
+            {"text": " "},
+            {"text": "hazy", "kind": "unmapped"},
+        ],
+        "flags": [
+            {
+                "level": "needs",
+                "message": FLAGS["needs:unmapped"].sentence.format(phrase="hazy"),
+            }
+        ],
+        "lines": [
+            {
+                "line_id": 1,
+                "display": action["code"],
+                "label": action["label"],
+                "phrases": ["token"],
+                "units": 1,
+                "credit": fee["work_rvu"],
+            }
+        ],
+        "total": _total(fee["work_rvu"]),
+    }
 
 
 def _words(text, spans, lines):

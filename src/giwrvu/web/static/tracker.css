@@ -207,3 +207,45 @@ dialog h2 { margin: 0; font-size: 18px; }
   .session { max-width: 100%; }
   .session select { min-width: 0; }
 }
+
+/* Keep the initial instructions on the page until dismissed. */
+.guide { margin: 8px 0 16px; padding: 16px 20px; background: #f7fbff; border-color: #bfd3e9; }
+.guide h2 { font-size: 17px; margin: 0 0 8px; color: #183f6c; }
+.guide ol { margin: 0; padding-left: 23px; font-size: 14px; }
+.guide li { padding-left: 3px; margin-top: 5px; }
+.guide li::marker { font-weight: 650; color: var(--accent); }
+.guide form { margin: 12px 0 0; }
+.guide button { font-size: 14px; padding: 5px 16px; }
+#entry-guide { margin: 6px 0 10px; color: var(--muted); font-size: 14px; }
+.approval { display: flex; gap: 6px; flex-wrap: wrap; }
+.question { flex-basis: 100%; font-size: 13px; line-height: 1.45; color: var(--ink); }
+.question strong { font-weight: 600; }
+.question .explanation { display: inline; font-size: 12.5px; }
+.explanation summary { display: inline-block; margin-left: 4px; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; border: 0 !important; }
+.explanation summary::-webkit-details-marker { display: none; }
+.explanation p { margin: 6px 0 2px; padding: 6px 9px; border-left: 2px solid #91b7e0; color: #354c65; background: #f2f7fd; }
+.choice .answer { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.choice .answer[aria-pressed=true] { background: var(--coded-bg); border-color: #91b7e0; font-weight: 600; }
+.resolve .choice:has(.question) { flex-basis: 100%; }
+.editor .choice:has(.question) { max-width: 420px; }
+.matches h3 { color: var(--muted); margin: 5px 0 8px; font-size: 12px; letter-spacing: .05em; text-transform: uppercase; }
+.matches h4 { margin: 12px 0 4px; font-size: 14px; }
+#suggestions { padding: 10px; margin-bottom: 16px; border-radius: 7px; background: #edf5ff; }
+#suggestions h3 { color: var(--accent); }
+#suggestions button { font-size: 14px; padding: 6px 9px; }
+#suggestions small { display: none; }
+.matches button { overflow-wrap: anywhere; }
+.reference { width: 100%; background: white; border-spacing: 0; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.reference th, .reference td { text-align: left; padding: 10px 14px; font-size: 14px; vertical-align: top; }
+.reference th { color: var(--muted); font-weight: 600; }
+.reference td { border-top: 1px solid var(--line); }
+.pointer { font-weight: 600; font-size: 12px; color: var(--accent); text-transform: none; letter-spacing: 0; }
+.example .pointer { background: #e8f1fd; border-radius: 4px; padding: 2px 7px; }
+.example .coltitle { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 860px) {
+  nav.wrap { height: auto; flex-wrap: wrap; padding-block: 9px; }
+  nav .spacer { display: none; }
+  nav .brand { width: 100%; }
+  .guide { padding: 14px; }
+  .reference th, .reference td { padding: 8px; font-size: 13px; }
+}

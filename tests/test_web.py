@@ -1,5 +1,6 @@
 import re
 import shutil
+from html import unescape
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,16 @@ SAMPLE = Path(__file__).resolve().parents[1] / "sample"
 def project(tmp_path):
     shutil.copytree(SAMPLE, tmp_path / "sample")
     shutil.copytree(SAMPLE / "catalog", tmp_path / "catalog")
+    (tmp_path / "catalog/prompts.csv").write_text(
+        "group,attr,value,question,option_label,why\n"
+        "eus,extent,complete,How much of the shape?,Entire shape,The shape can change.\n"
+        "eus,extent,limited,How much of the shape?,One corner,The shape can change.\n"
+        "other,scope,stoma,Which path?,Path B,Two paths.\n"
+        "upper,scope,egd,Which route?,Route A,Two routes.\n"
+        "ercp,count,,How many?,,One per item.\n"
+        "ercp,duct,biliary,Which duct?,Left,Two choices.\n"
+        "ercp,duct,pancreatic,Which duct?,Right,Two choices.\n"
+    )
     database = tmp_path / "test.sqlite3"
     load_fee_schedule(SAMPLE / "fee_schedule.csv", database, "SAMPLE")
     return tmp_path, database
@@ -79,7 +90,7 @@ def test_review_order_escaping_line_links_and_confirmation_controls(client, proj
     assert response.status_code == 303 and response.headers["location"].startswith(
         "/review"
     )
-    # Today's catalog flags every line for review. Simulate a reviewed clear card.
+    # This fixture lacks the practitioner files. Simulate a clear card.
     with connect(project[1]) as db:
         db.execute(
             "UPDATE cases SET flag_level='clear', reasons='[]', spans='[]' WHERE case_id=1"
@@ -148,7 +159,8 @@ def test_review_uses_snapshots_and_separate_date_site_totals(client, project):
     latest = client.get("/review").text
     assert "4.00" in latest and "confirmed 0.00" in latest and "Z0002" not in latest
     first = client.get("/review?case_id=1").text
-    assert "confirmed 2.00" in first and "check:new_key" in first
+    assert "confirmed 2.00" in first and "check:new_key" not in first
+    assert "Review this item." in first
     assert "Z0004" not in first
 
 
@@ -227,11 +239,10 @@ def test_review_has_targeted_controls_and_catalog_search(client):
     client.post("/add", data={**form("pin | failed cannulation"), "context": "ercp"})
     page = client.get("/review").text
     for item in (
-        "Count",
-        "Duct",
+        "How many?",
+        "Which duct?",
         "Reduced",
         "Discontinued",
-        "Extent reached",
         "Looks right",
         "Edit codes",
         "Add action",
@@ -239,6 +250,10 @@ def test_review_has_targeted_controls_and_catalog_search(client):
     ):
         assert item in page
     assert 'data-context="ercp"' in page
+    assert (
+        "Extent reached"
+        in client.post("/review/1/exam_choice", data={"decision": "reduced"}).text
+    )
     assert 'name="count"' in page and 'name="duct"' in page
     assert "blue pin" in page
     assert (
@@ -268,8 +283,93 @@ def test_bulk_confirmation_count_is_validated(client, project):
     assert "confirmed 1.00" in result.text and "Confirm all clear (0)" in result.text
 
 
-def test_missing_variant_requests_the_catalog_attribute(client):
+def test_missing_question_falls_back_to_catalog_labels(client):
     html = client.post("/add", data={**form("choice"), "context": "egd"}).text
-    assert "Choose" in html and "<label>Type" in html
+    assert "Which one applies?" in html and ">Choose</button>" in html
     assert 'name="variant"' in html and 'value="new"' in html
     assert "Omit this action" in html
+
+
+def test_prompt_uses_matching_rows_with_why_and_immediate_save(client, project):
+    page = client.post("/add", data={**form("shape"), "context": "eus"}).text
+    for label in (
+        "How much of the shape?",
+        "Entire shape",
+        "One corner",
+        "Why?",
+        "The shape can change.",
+    ):
+        assert label in page
+    assert "Apply " not in page and 'name="variant" value="limited"' in page
+    result = client.post(
+        "/review/1/variant",
+        data={"source": "shape@0", "variant": "limited"},
+        headers={"HX-Request": "true"},
+    )
+    assert "Z0008" in result.text and "<html" not in result.text
+    with connect(project[1]) as db:
+        assert (
+            db.execute(
+                "SELECT code FROM case_lines WHERE action_id='shape'"
+            ).fetchone()[0]
+            == "Z0008"
+        )
+    body = client.post("/add", data={**form("token"), "context": "egd"}).text
+    assert "Which route?" in body and "Route A" in body
+    assert "Which path?" not in body
+
+
+def test_picker_suggestions_and_plain_miss(client):
+    page = client.post("/add", data=form("Colonoscopy snarrrre")).text
+    assert "no match" in page and '"snarrrre" did not match a procedure.' in unescape(
+        page
+    )
+    assert (
+        "could not read" not in page and "Some words could not be matched" not in page
+    )
+    assert 'type="search"' in page and "Include all procedure types" in page
+    assert "Suggestions" in page and "All procedures" in page
+    suggestions = re.search('data-suggestions="([^"]+)"', page)[1].split()
+    assert suggestions[0] == "colon_snare" and len(suggestions) <= 5
+    assert 'data-group="colon"' in page and 'data-group="ercp"' in page
+
+
+def test_review_remember_and_undo(client, project):
+    data = {**form("shape complete"), "context": "eus"}
+    original = (project[0] / "catalog/actions.csv").read_bytes()
+    assert "Right every time" in client.post("/add", data=data).text
+    with connect(project[1]) as db:
+        key = db.execute(
+            "SELECT line_id FROM case_lines WHERE action_id='shape'"
+        ).fetchone()[0]
+    saved = client.post("/review/1/always", data={"line_id": key})
+    assert saved.status_code == 200 and "Right every time" not in saved.text
+    assert "Right every time" not in client.post("/add", data=data).text
+    settings = client.get("/settings").text
+    assert "Shape" in settings and "Undo" in settings and "Z0007" in settings
+    assert 'hx-post="/settings/reviews/1/undo"' in settings
+    assert ">Undo</button>" not in client.post("/settings/reviews/1/undo").text
+    assert "Right every time" in client.post("/add", data=data).text
+    assert (project[0] / "catalog/actions.csv").read_bytes() == original
+
+
+def test_guide_dismissal_survives_restart_help_stays_available(client, project):
+    title = "How to review a day"
+    page = client.get("/review").text
+    assert title in page and "Got it" in page
+    assert 'href="/help"' in page and 'href="/settings"' in page
+    assert title not in client.post("/settings/guide").text
+    with TestClient(create_app(project[1], root=project[0])) as restarted:
+        assert title not in restarted.get("/review").text
+    client.post("/add", data=form("token mysteryword"))
+    help_page = client.get("/help").text
+    assert title in help_page and "Got it" not in help_page
+    assert "mysteryword" not in help_page and "Z000" in help_page
+    assert "Keyboard shortcuts" in help_page and "What to do" in help_page
+    assert "did not match a procedure." in help_page
+    entry = client.get("/add").text
+    assert (
+        "One case per line. Write what you did the way you would in your own notes; leave out names, record numbers and dates of birth."
+        in entry
+    )
+    assert "\n" in re.search(r'<textarea[^>]*placeholder="([^"]+)"', entry)[1]

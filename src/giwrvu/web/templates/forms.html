@@ -9,23 +9,41 @@
 </form>
 {%- endmacro %}
 
-{% macro pick(card, operation, start=None) -%}
-  {% call post(card, operation, start=start) %}
+{% macro pick(card, operation, part=None) -%}
+  {% call post(card, operation, start=part.start if part else None) %}
     <input type="hidden" name="action">
-    <button type="button" class="small" data-picker data-context="{{ card.context or '' }}">{{ "Pick a procedure" if operation == "pick" else "Add action" }}</button>
+    <button type="button" class="small" data-picker data-context="{{ card.context or '' }}"
+      {% if part %}data-suggestions="{{ picker.suggestions(part.text, card.context)|join(' ') }}"
+      data-all="{{ picker.suggestions(part.text, none)|join(' ') }}"{% endif %}>{{ "Pick a procedure" if operation == "pick" else "Add action" }}</button>
   {% endcall %}
 {%- endmacro %}
+{% macro heading(prompt) %}
+  <div class="question">
+    <strong>{{ prompt.question }}</strong>
+    {% if prompt.why %}
+      <details class="explanation"><summary>Why?</summary><p>{{ prompt.why }}</p></details>
+    {% endif %}
+  </div>
+{% endmacro %}
+
+{% macro options(attr, choices, current=None, field=None, group="") %}
+  {% set prompt = question(attr, choices, group) %}
+  {{ heading(prompt) }}
+  {% for value, label in prompt.options.items() %}
+    <button type="submit" class="small answer" name="{{ field or attr }}" value="{{ value }}"{% if value == current %} aria-pressed="true"{% endif %}>{{ label }}</button>
+  {% endfor %}
+{% endmacro %}
 
 {% macro variant(card, source, attribute, variants, current=None) %}
   {% call post(card, "variant", source=source) %}
-    <label>{{ attribute|replace('_', ' ')|capitalize }}
-      <select name="variant" required>
-        <option value="">Choose…</option>
-        {% for key, label in variants.items() %}
-          <option value="{{ key }}"{% if key == current %} selected{% endif %}>{{ key|replace('_',' ') }} · {{ label }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    <button class="small">Apply variant</button>
+    {{ options(attribute, variants, current, "variant", card.context) }}
   {% endcall %}
+{% endmacro %}
+
+{% macro entry(field, label, numeric=False, value="", limit=60) %}
+  {% set prompt = question(field, {"":label}) %}
+  {{ heading(prompt) }}
+  <label>{{ label }} <input name="{{ field }}" value="{{ value }}" required autocomplete="off"
+    {% if numeric %}type="number" min="1"{% else %}type="text" size="14" maxlength="{{ limit }}"{% endif %}></label>
+  <button class="small">Save</button>
 {% endmacro %}

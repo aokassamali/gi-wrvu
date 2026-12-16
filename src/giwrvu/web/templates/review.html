@@ -4,14 +4,23 @@
 <dialog id="catalog-search" aria-labelledby="picker-title">
   <div class="head"><h2 id="picker-title">Pick a procedure</h2><button type="button" data-close>Close</button></div>
   <label>Search labels and phrases
-    <input type="search" autocomplete="off" placeholder="Start typing a label or phrase">
+    <input type="search" autocomplete="off" autofocus placeholder="Start typing a label or phrase">
   </label>
   <label class="inc"><input type="checkbox"> Include all procedure types</label>
   <p class="subtle" role="status"></p>
   <div class="matches">
-    {% for entry in options %}
-      <button type="button" data-action="{{ entry.id }}" data-types="{{ entry.contexts }}">{{ entry.label }}<small>{{ entry.phrases }}</small></button>
+    <section id="suggestions" hidden><h3>Suggestions</h3><div></div></section>
+    <h3 id="all-heading">All procedures</h3>
+    <div id="catalog-groups">
+    {% for family, entries in picker.groups.items() %}
+      <section data-group="{{ family }}">
+        <h4>{{ headings.get(family, "Other procedures") }}</h4>
+        {% for entry in entries %}
+          <button type="button" data-action="{{ entry.id }}" data-types="{{ entry.contexts }}">{{ entry.label }}<small>{{ entry.phrases }}</small></button>
+        {% endfor %}
+      </section>
     {% endfor %}
+    </div>
   </div>
 </dialog>
 {% endblock %}

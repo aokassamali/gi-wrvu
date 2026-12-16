@@ -10,7 +10,7 @@
       {% for finding in findings %}
         <label><input type="checkbox" name="accepted" value="{{ finding.token }}"{% if finding.token in accepted %} checked{% endif %}> {{ finding.kind }} {{ loop.index }} is not an identifier.</label>
       {% endfor %}
-      <button class="small">Save note</button>
+      <button class="small">Save</button>
     </fieldset>
   {% endif %}
 </form>

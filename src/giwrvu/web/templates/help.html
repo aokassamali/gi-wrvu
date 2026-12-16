@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+  <div class="bar"><h1>Help</h1></div>
+  {% include "guide.html" %}
+  <h2 class="group">Text colours</h2>
+  {% include "legend.html" %}
+  <h2 class="group">Example with made-up data</h2>
+  <section class="card needs example" aria-label="Example case">{% include "card.html" %}</section>
+  <h2 class="group">Keyboard shortcuts</h2>
+  <div class="hint">{% include "shortcuts.html" %}</div>
+  <p class="subtle">Shortcuts pause while you type.</p>
+  <h2 class="group">Messages on a case</h2>
+  <table class="reference">
+    <thead><tr><th>Message</th><th>What to do</th></tr></thead>
+    <tbody>
+      {% for item in guidance|sort(attribute="sentence") %}
+        <tr><td>{{ item.sentence|replace('{phrase}', 'your words') }}</td><td>{{ item.action }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% endblock %}

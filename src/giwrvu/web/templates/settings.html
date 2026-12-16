@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block content %}
+  <div class="bar"><h1>Settings</h1></div>
+  <h2 class="group">Right every time</h2>
+  <p>These entries no longer need a routine check in this log. Other questions still appear. Undo brings the check back for future cases.</p>
+  {% if entries %}
+  <table class="reference">
+    <thead><tr><th>Procedure</th><th>Reviewed on</th><th></th></tr></thead>
+    <tbody>
+    {% for entry in entries %}
+      <tr>
+        <td>{{ entry.label }} <span class="mono">{{ entry.code }}{% if entry.modifier %}-{{ entry.modifier }}{% endif %}</span>
+          {% if entry.attr %}
+            {% set selected = question(entry.attr, {entry.value:entry.label}).options[entry.value] %}
+            {% if selected != entry.label %}<div class="subtle">{{ selected }}</div>{% endif %}
+          {% endif %}
+        </td>
+        <td>{{ entry.reviewed_on }}</td>
+        <td>
+          <form method="post" action="/settings/reviews/{{ entry.review_id }}/undo"
+                hx-post="/settings/reviews/{{ entry.review_id }}/undo" hx-select="main" hx-target="main" hx-swap="outerHTML">
+            <button class="small">Undo</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p class="panel">No saved choices yet.</p>
+  {% endif %}
+{% endblock %}

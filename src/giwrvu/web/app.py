@@ -14,12 +14,12 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from giwrvu.catalog import load_catalog
 from giwrvu.demo import DEMO_SITE, demo_settings
-from giwrvu.engine.choices import catalog_options
 from giwrvu.intake import connect, initialize, intake
 from giwrvu.refdata.fee_schedule import DATABASE_PATH
 from giwrvu.review import Review, ReviewError
 from giwrvu.settings import PROJECT_ROOT, load_settings
-from giwrvu.web.review import LEVELS, PROCEDURES, review_page
+from giwrvu.web.review import LEVELS, PROCEDURES, example_card, review_page
+from giwrvu.web.wording import FLAGS, UNKNOWN, Picker, Prompts
 
 WEB = Path(__file__).parent
 TEMPLATES = Jinja2Templates(directory=WEB / "templates")
@@ -45,7 +45,8 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
     settings = demo_settings(root, database)[1] if demo else load_settings(root)
     catalog = load_catalog(root / "catalog")
     reviewer = Review(database, catalog, settings)
-    options = catalog_options(catalog)
+    picker = Picker(catalog)
+    prompts = Prompts(root / "catalog/prompts.csv")
     app = FastAPI(
         openapi_url=None,
         docs_url=None,
@@ -92,6 +93,15 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
                 title=title,
                 pending=pending,
                 procedures=PROCEDURES,
+                headings=PROCEDURES
+                | {
+                    "imaging": "Imaging",
+                    "sedation": "Sedation",
+                    "unlisted": "Unlisted procedures",
+                },
+                question=prompts,
+                picker=picker,
+                no_match=FLAGS["needs:unmapped"].sentence,
                 levels=LEVELS,
                 demo=demo,
                 release=settings.fee_schedule_release,
@@ -190,6 +200,9 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
         partial = request.headers.get("HX-Request") == "true"
         with connect(database) as db:
             snapshot = review_page(db, case_id, catalog)
+            guide = not db.execute(
+                "SELECT 1 FROM app_settings WHERE name='guide_dismissed' AND value='yes'"
+            ).fetchone()
         return render(
             request,
             "queue.html" if partial else "review.html",
@@ -198,13 +211,50 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
             error=error,
             focus=focus,
             partial=partial,
-            options=options,
+            show_guide=guide,
             **snapshot,
         )
 
     @app.get("/review")
     def review(request: Request, case_id: int | None = None):
         return queue(request, case_id)
+
+    @app.post("/settings/guide")
+    def dismiss_guide(request: Request):
+        with connect(database) as db:
+            db.execute(
+                "INSERT OR REPLACE INTO app_settings VALUES ('guide_dismissed','yes')"
+            )
+        if request.headers.get("HX-Request") == "true":
+            return Response(content="")
+        return RedirectResponse("/review", 303)
+
+    @app.get("/settings")
+    def preferences(request: Request):
+        with connect(database) as db:
+            entries = db.execute(
+                "SELECT * FROM reviewed_rows ORDER BY reviewed_on DESC, label"
+            ).fetchall()
+        return render(request, "settings.html", "Settings", entries=entries)
+
+    @app.post("/settings/reviews/{review_id}/undo")
+    def undo(review_id: int):
+        with connect(database) as db:
+            db.execute("DELETE FROM reviewed_rows WHERE review_id=?", (review_id,))
+        return RedirectResponse("/settings", 303)
+
+    @app.get("/help")
+    def help_page(request: Request):
+        example = example_card(root)
+        return render(
+            request,
+            "help.html",
+            "Help",
+            cards=[example],
+            card=example,
+            example=True,
+            guidance=[*FLAGS.values(), UNKNOWN],
+        )
 
     @app.post("/review/{case_id}/note")
     def note(

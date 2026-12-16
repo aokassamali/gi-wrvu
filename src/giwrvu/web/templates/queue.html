@@ -1,4 +1,4 @@
-{% from "forms.html" import post, pick, variant %}
+{% from "forms.html" import post, pick, variant, options, entry with context %}
 {% if partial %}<span id="pending" class="count" hx-swap-oob="true" aria-label="{{ pending }} flagged cases">{{ pending or '' }}</span>{% endif %}
 <div id="queue"{% if focus %} data-focus="case-{{ focus }}"{% endif %}>
 <div class="bar">
@@ -27,19 +27,13 @@
   {% endif %}
 </div>
 {% if error %}<p role="alert" tabindex="-1" class="resolve">{{ error }}</p>{% endif %}
+{% if show_guide %}{% include "guide.html" %}{% endif %}
 {% if not cards %}
   <div class="panel">No cases yet. <a href="/add">Add cases</a> to review your first drafts.</div>
 {% else %}
   <div class="hint">
-    <span><kbd>J</kbd> <kbd>K</kbd> next / previous</span><span><kbd>Enter</kbd> confirm</span>
-    <span><kbd>E</kbd> edit codes</span><span><kbd>L</kbd> review later</span>
-    <div class="legend">
-      <span class="sw sp coded">coded</span>
-      <span class="sw sp history">history</span>
-      <span class="sw sp not_coded">not coded</span>
-      <span class="sw sp unmapped">could not read</span>
-      <span class="sw sp size">size</span>
-    </div>
+    {% include "shortcuts.html" %}
+    {% include "legend.html" %}
   </div>
   {% for key, label in groups.items() if counts[key] %}
     <h2 class="group">{{ label }} · {{ counts[key] }}</h2>
