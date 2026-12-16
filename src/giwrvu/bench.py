@@ -10,7 +10,9 @@ from tempfile import NamedTemporaryFile
 
 from giwrvu.catalog import load_catalog
 from giwrvu.extract.benchmark import PROBABILITIES, BenchmarkError, build_notes
+from giwrvu.extract.reader import MatcherReader
 from giwrvu.refdata.fee_schedule import DATABASE_PATH
+from giwrvu.reports.benchmark import action_bases, score
 
 
 def add_bench(commands):
@@ -32,6 +34,12 @@ def add_bench(commands):
             metavar="P",
             help=f"Probability from 0 to 1 (default {default}).",
         )
+    scoring = operations.add_parser(
+        "score", help="Compare reader actions with synthetic answers."
+    )
+    scoring.add_argument("--reader", choices=("matcher",), required=True)
+    scoring.add_argument("--data", type=Path, required=True)
+    scoring.add_argument("--out", type=Path, required=True)
     agree = operations.add_parser(
         "agree", help="Count log cases with confirmed answers."
     )
@@ -67,6 +75,22 @@ def _bench_path(root, path):
     return target
 
 
+def _generate(args, root, catalog, tmp):
+    dropped = build_notes(
+        root / "bench",
+        catalog,
+        tmp,
+        split=args.split,
+        n=args.n,
+        seed=args.seed,
+        probabilities={name: getattr(args, name) for name in PROBABILITIES},
+    )
+    return (
+        f"Dropped {dropped} sets with missing phrases.\n"
+        f"Generated {args.n} {args.split} cases."
+    )
+
+
 def run_bench(args, root):
     if args.operation == "agree":
         try:
@@ -89,19 +113,22 @@ def run_bench(args, root):
             dir=out.parent,
             delete_on_close=False,
         ) as tmp:
-            dropped = build_notes(
-                root / "bench",
-                catalog,
-                tmp,
-                split=args.split,
-                n=args.n,
-                seed=args.seed,
-                probabilities={name: getattr(args, name) for name in PROBABILITIES},
-            )
-            summary = (
-                f"Dropped {dropped} sets with missing phrases.\n"
-                f"Generated {args.n} {args.split} cases."
-            )
+            if args.operation == "build":
+                summary = _generate(args, root, catalog, tmp)
+            else:
+                data = _bench_path(root, args.data)
+                if data == out:
+                    raise BenchmarkError(
+                        "Choose a report path separate from the notes."
+                    )
+                report = score(
+                    data,
+                    MatcherReader(catalog),
+                    root / "tests/golden/golden_cases.json",
+                    bases=action_bases(catalog, root / "bench/action_sets.csv"),
+                )
+                tmp.write(report.markdown())
+                summary = report.headline()
             tmp.close()
             Path(tmp.name).replace(out)
         print(summary)

@@ -279,3 +279,43 @@ def test_no_planned_step_when_alternatives_used_up(root):
         assert not note["planned_actions"] and "planned" not in note["distractors"]
     assert build(root, *switches(history=0, not_done=0)) == 0
     assert all(note["planned_actions"] == ["combine"] for note in rows(root))
+
+
+def test_score_command_includes_golden_and_examples_across_styles(root, capsys):
+    golden = root / "tests/golden/golden_cases.json"
+    golden.parent.mkdir(parents=True)
+    golden.write_text(
+        json.dumps(
+            {
+                "cases": [
+                    {
+                        "context": "colon",
+                        "text": "token",
+                        "actions": [
+                            {"action_id": "piece"},
+                            {"action_id": "colon_diagnostic"},
+                        ],
+                    }
+                ]
+            }
+        )
+    )
+    assert build(root, n=160) == 0
+    out = "bench/out/report-matcher.md"
+    args = ["bench", "score", "--reader", "matcher", "--data", TEST, "--out", out]
+    assert main(args, root=root) == 0
+    stdout = capsys.readouterr().out
+    assert "Golden" in stdout and "1/1" in stdout
+    assert "As coded" in stdout and "Flag-aware" in stdout
+    report = (root / out).read_text()
+    assert (
+        "alias_overlap" in report and "Confusions" in report and "Per action" in report
+    )
+    examples = report.split("## Failed examples")[1]
+    assert examples.count("| test-") == 60
+    assert all(
+        f"| {style} |" in examples for style in ("bar", "comma", "sentence", "report")
+    )
+    assert r"\|" in examples
+    assert main([*args[:-1], TEST], root=root) == 1
+    assert len(rows(root)) == 160
