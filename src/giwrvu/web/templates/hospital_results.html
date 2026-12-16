@@ -1,0 +1,49 @@
+{% macro line(item) %}
+  {% if item %}
+    {% if item.case_id %}<a href="/review?case_id={{ item.case_id }}#case-{{ item.case_id }}">#{{ item.case_id }}</a>{% endif %}
+    <strong class="mono">{{ ([item.code] + item.modifiers|list)|join('-') }} × {{ item.units }}</strong>
+    <small>{{ item.site }} · {{ number(item.amount) if item.amount is not none else 'Unvalued' }}</small>
+  {% else %}—{% endif %}
+{% endmacro %}
+{% if imported %}
+  <p role="status">Saved {{ imported.count }} lines in import #{{ imported.import_id }}. Dropped columns · {{ imported.dropped|join(', ') or 'None' }}</p>
+{% endif %}
+<div class="bar">
+  <h2>Compare by service date</h2>
+  {% if periods %}
+    <form action="/month/lines" class="month-picker">
+      <select name="period" aria-label="Imported period">
+        {% for value in periods %}<option{% if value == period %} selected{% endif %}>{{ value }}</option>{% endfor %}
+      </select>
+      <button>Show</button>
+    </form>
+  {% endif %}
+</div>
+{% if comparison %}
+  <p class="subtle">{{ period }} · Import #{{ comparison.import_id }} · {{ comparison.total_lines }} hospital lines · {{ comparison.matched }} matched on date, code, modifiers and units · {{ number(comparison.matched_effect,True) }} wRVUs on matched lines</p>
+  <p>Effect = my confirmed line credit minus hospital work in wRVUs. {{ 'Full' if mode == 'full' else 'Modifier-adjusted' }} · {{ comparison.release }}. A dash means an amount is unknown.</p>
+  <p class="subtle">The same code is paired first. Different codes on a shared date are possible pairs only. Each line is used once. {% if precision != 'day' %}Dates at {{ precision }} precision can group separate days together.{% endif %}</p>
+  {% for group in comparison.groups %}
+    <section class="ledger line-group">
+      <h2>{{ group.label }} · {{ group.items|length }} <span>{{ number(group.effect, True) }} wRVUs</span></h2>
+      {% if group.items %}
+        <div class="scroll-table">
+          <table class="numbers">
+            <thead><tr><th>Service date</th><th>My log</th><th>Hospital</th><th>Effect</th></tr></thead>
+            <tbody>
+              {% for pair in group.items %}
+                <tr>
+                  <td>{{ (pair.local or pair.hospital).day }}</td>
+                  <td>{{ line(pair.local) }}</td><td>{{ line(pair.hospital) }}</td>
+                  <td>{{ number(pair.effect,True) }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+    </section>
+  {% endfor %}
+{% else %}
+  <p>No hospital lines loaded{% if period %} for {{ period }}{% endif %}.</p>
+{% endif %}

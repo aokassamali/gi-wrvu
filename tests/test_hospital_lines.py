@@ -321,3 +321,96 @@ def test_settings_show_only_dates_present_and_month_uses_selected_dates(tmp_path
         page = browser.get("/month")
         assert page.context["month"] == "2099-02" and "Claim posted" in page.text
         assert page.context["report"].month.total == 2
+
+
+@pytest.fixture
+def browser(tmp_path):
+    import shutil
+
+    from fastapi.testclient import TestClient
+
+    from giwrvu.web.app import create_app
+
+    shutil.copytree(SAMPLE, tmp_path / "sample")
+    shutil.copytree(SAMPLE / "catalog", tmp_path / "catalog")
+    config = tmp_path / "sample/settings.example.toml"
+    config.write_text(
+        config.read_text().replace('date_precision = "month"', 'date_precision = "day"')
+    )
+    database = tmp_path / "web.db"
+    with TestClient(create_app(database, root=tmp_path)) as client:
+        yield client, database
+
+
+def upload(client, data=CSV, mapping=COLUMNS):
+    from urllib.parse import quote
+
+    return client.post(
+        "/month/lines",
+        content=data,
+        headers={
+            "X-Column-Map": quote(json.dumps(mapping)),
+            "Content-Type": "text/csv",
+        },
+    )
+
+
+def test_web_mapping_preview_import_and_line_report(browser):
+    client, db_file = browser
+    assert (
+        'href="/month/lines?period=2099-01"' in client.get("/month?month=2099-01").text
+    )
+    assert "Choose a CSV" in client.get("/month/lines?period=2099-01").text
+    mapping = client.post("/month/lines/columns", content=CSV.splitlines()[0])
+    assert (
+        mapping.is_success
+        and "Account number" in mapping.text
+        and "Extra" in mapping.text
+    )
+    assert (
+        "Dropped columns" in mapping.text
+        and 'value="Account number"' not in mapping.text
+    )
+    with connect(db_file) as db:
+        assert not db.execute("SELECT 1 FROM hospital_lines").fetchone()
+        add_case(db, "2099-01-01", "Z0001", "1")
+        add_case(db, "2099-01-03", "Z0002", "2")
+        add_case(db, "2099-01-04", "Z0004", "4")
+        add_case(db, "2099-01-05", "Z0001", "1")
+    response = upload(client)
+    assert response.is_success
+    assert (
+        "Dropped columns" in response.text
+        and "Account number" in response.text
+        and "Extra" in response.text
+    )
+    for page in (response, client.get("/month/lines?period=2099-01")):
+        for label in (
+            "In the hospital file only",
+            "In my log only",
+            "Same date, different code",
+            "Same code, different units or modifiers",
+            "Z0004-XS",
+            "-4.00",
+            "+1.00",
+        ):
+            assert label in page.text
+        assert not any(
+            value in page.text for value in ("discard-one", "88888111", "hidden shape")
+        )
+    assert "Account number" not in client.get("/month/lines").text
+    assert "Z0004-XS" not in client.get("/month/print?month=2099-01").text
+
+
+def test_web_checks_original_headers_again_and_never_echoes_dropped_cells(browser):
+    client, db_file = browser
+    result = upload(client, mapping={**COLUMNS, "site": "Account number"})
+    assert result.status_code == 400 and "identifier" in result.text
+    assert "88888111" not in result.text
+    assert upload(client, data=CSV.replace("Site", "Last name")).status_code == 400
+    assert (
+        upload(client, data=CSV.replace("8.00", "unmapped-sensitive")).status_code
+        == 400
+    )
+    with connect(db_file) as db:
+        assert not db.execute("SELECT 1 FROM hospital_imports").fetchone()

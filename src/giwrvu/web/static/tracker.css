@@ -448,3 +448,13 @@ dialog h2 { margin: 0; font-size: 18px; }
   .printing .hospital .possible { gap:5pt; }
   .printing .hospital-gaps { margin-top:0; }
 }
+
+.column-map { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); }
+.dropped-columns { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:14px 0; }
+.dropped-columns [hidden], #hospital-error[hidden] { display:none; }
+#hospital-file { max-width:100%; }
+#hospital-results { outline:none; }
+#hospital-results .bar h2 { margin:0; }
+.line-group { margin:14px 0; font-variant-numeric:tabular-nums; }
+.line-group .numbers :is(th,td):not(:last-child) { text-align:left; }
+.line-group .numbers td small { margin-top:2px; }

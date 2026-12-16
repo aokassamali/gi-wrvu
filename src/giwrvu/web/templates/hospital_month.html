@@ -23,6 +23,7 @@
       <button class="primary">{{ 'Update figures' if h.entry else 'Save figures' }}</button>
     </form>
     <p class="subtle">{% if h.entry %}Saved {{ h.entry.entered_at }} UTC · {% endif %}Leave out names and identifiers. These figures do not change your credit.</p>
+    <p class="subtle"><a href="/month/lines?period={{ month }}">Compare individual lines or import a CSV</a> · Optional</p>
   {% endif %}
 
   {% if h.ytd %}

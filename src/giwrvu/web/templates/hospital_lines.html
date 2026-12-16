@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+  <div class="bar">
+    <h1>Hospital lines</h1>
+    <span class="spacer"></span>
+    <a href="/month{% if period|length == 7 %}?month={{ period }}{% endif %}#hospital">Back to Month</a>
+  </div>
+  <section class="ledger">
+    <h2>Import a line report <span>Optional</span></h2>
+    <p>Use a UTF-8 CSV with a header row and dates like 2099-01-02. Work value is the total for the line. Dates are saved to the {{ precision }}.</p>
+    <label for="hospital-file">Choose a CSV</label>
+    <input id="hospital-file" type="file" accept=".csv,text/csv" autocomplete="off">
+    <p class="subtle">Only mapped fields are saved. Leave out identifiers. The newest import for each service month supplies its comparison and hospital dates.</p>
+    <p id="hospital-error" role="alert" class="resolve" hidden></p>
+    <div id="hospital-map"></div>
+  </section>
+  <div id="hospital-results" tabindex="-1">{% include "hospital_results.html" %}</div>
+  <script defer src="/static/hospital.js"></script>
+{% endblock %}

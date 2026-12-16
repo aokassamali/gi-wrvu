@@ -29,6 +29,7 @@ from giwrvu.refdata.fee_schedule import DATABASE_PATH
 from giwrvu.review import Review, ReviewError
 from giwrvu.settings import PROJECT_ROOT, load_settings
 from giwrvu.web.guide import Guide
+from giwrvu.web.hospital import register_hospital
 from giwrvu.web.month import register_month
 from giwrvu.web.review import (
     LEVELS,
@@ -454,6 +455,7 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
         )
 
     register_month(app, database, settings, catalog, render)
+    register_hospital(app, database, settings, render)
     register_visits(
         app, database, settings, root / "catalog/visits.csv", render, _warning_parts
     )

@@ -1,0 +1,24 @@
+<form id="hospital-mapping" autocomplete="off">
+  <h3>Map the columns</h3>
+  <div class="preferences column-map">
+    {% for key, label in fields.items() %}
+      <label>{{ label }}{% if key in required %} *{% endif %}
+        <select name="{{ key }}"{% if key in required %} required{% endif %}>
+          <option value="">{{ 'Choose' if key in required else 'Skip' }}</option>
+          {% for header, blocked in headers if not blocked %}
+            <option value="{{ header }}"{% if header|lower in [key, label|lower] %} selected{% endif %}>{{ header }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    {% endfor %}
+  </div>
+  <p class="subtle">* Required. Columns that look like identifiers cannot be selected.</p>
+  <div class="dropped-columns" aria-live="polite">
+    <strong>Dropped columns</strong>
+    {% for header, blocked in headers %}
+      <span class="pill" data-column="{{ header }}">{{ header }}{% if blocked %} · identifier{% endif %}</span>
+    {% endfor %}
+    <span id="none-dropped" hidden>None</span>
+  </div>
+  <button class="primary" type="submit">Import lines</button>
+</form>
