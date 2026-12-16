@@ -154,12 +154,13 @@ def test_cli_uses_local_sheet_settings_without_printing_text(project, capsys):
     assert not captured.err
 
 
-def test_coverage_cli_writes_report_prints_only_totals(project, capsys):
+def test_coverage_cli_writes_report_prints_release_and_totals(project, capsys):
     output = project / "private/reports/coverage.md"
     args = ["coverage", "--input", str(SAMPLE / "coverage.csv"), "--out", str(output)]
     assert main(args, root=project) == 0
     captured = capsys.readouterr()
     assert captured.out == (
+        "Fee schedule RVU27A (default, no non-sample release loaded, unavailable).\n"
         "Cases: 4\nWith an explicit coded action: 3\n"
         "With a coded action including implied ones: 4\n"
         "No unmapped text: 3\nFully mapped: 1\nWith check:history_mention: 1\n"
@@ -315,3 +316,33 @@ def test_estimate_recounts_each_case_without_removing_other_manual_values(
     assert "| Total | 4 | 25.0% | 25.0% | 50.0% |" in estimate
     assert "| EGD | 1 | 100.0% | 0.0% | 0.0% |" in estimate
     assert report.flags.total.flags["needs:manual_value"] == 3
+
+
+def test_coverage_uses_newest_loaded_release_unless_overridden(project, priced, capsys):
+    with sqlite3.connect(priced) as db:
+        # Keep the sample fees, and make one fake code unavailable in the latest copy.
+        for release in ("RVU97D", "RVU98B", "RVU98A"):
+            db.execute(
+                """INSERT INTO fee_schedule SELECT ?, code, modifier, status,
+                       work_rvu, pe_fac, pe_nonfac, mp, global, mult_proc, endo_base
+                       FROM fee_schedule WHERE release='SAMPLE'""",
+                (release,),
+            )
+        db.execute("DELETE FROM fee_schedule WHERE release='RVU98B' AND code='Z0002'")
+    source = project / "text.csv"
+    source.write_text("sheet,year,text\nColonoscopy,2001,token\n")
+    output = project / "report.md"
+    args = ["coverage", "--input", str(source), "--out", str(output)]
+    for extra, explanation, missing in [
+        ([], "RVU98B (newest loaded non-sample release)", 1),
+        (["--release", "rvu97d"], "RVU97D (selected by --release)", 0),
+        (["--release", "SAMPLE"], "SAMPLE (selected by --release)", 0),
+        (["--release", "RVU99A"], "RVU99A (selected by --release, unavailable)", 0),
+    ]:
+        assert main(args + extra, root=project) == 0
+        message = capsys.readouterr().out
+        report = output.read_text()
+        assert explanation in message and explanation in report
+        assert "token" not in message
+        assert f"| needs:manual_value | {missing} | {missing} |" in report
+        assert ("Missing reference data" in report) == ("unavailable" in explanation)

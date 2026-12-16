@@ -238,6 +238,11 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
     )
     coverage.add_argument("--input", type=Path, required=True, metavar="PATH")
     coverage.add_argument("--out", type=Path, required=True, metavar="PATH")
+    coverage.add_argument(
+        "--release",
+        type=str.upper,
+        help="Override the newest loaded non-sample release.",
+    )
     command = commands.add_parser("lookup", help="Look up a local fee schedule row.")
     command.add_argument("code", type=str.upper, metavar="CODE")
     command.add_argument(
@@ -304,7 +309,7 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
                     root / "sample/settings.example.toml"
                 ).is_file():
                     settings = load_settings(root)
-                counts = write_coverage(
+                report = write_coverage(
                     table,
                     args.input,
                     args.out,
@@ -312,7 +317,10 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
                     settings.sheet_contexts if settings else None,
                     settings=settings,
                     database=root / DATABASE_PATH,
+                    release=args.release,
                 )
+                print(report.release_message)
+                counts = report.total
                 print(f"Cases: {counts.cases}")
                 print(f"With an explicit coded action: {counts.explicit}")
                 print(f"With a coded action including implied ones: {counts.coded}")

@@ -196,6 +196,25 @@ def load_fee_schedule(source: Path, database: Path, release: str) -> int:
         return count
 
 
+def loaded_releases(database: Path | None) -> list[str]:
+    """Quarterly release names sort by year and then by quarter letter."""
+    if not database or not database.is_file():
+        return []
+    with closing(
+        sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)
+    ) as db:
+        if not db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE name='fee_schedule'"
+        ).fetchone():
+            return []
+        return [
+            r[0]
+            for r in db.execute(
+                "SELECT DISTINCT release FROM fee_schedule ORDER BY release DESC"
+            )
+        ]
+
+
 def release_loaded(database: Path, release: str) -> bool:
     """Probe an optional release without creating a database on a clean clone."""
     if not database.is_file():

@@ -12,7 +12,7 @@ from giwrvu.catalog import Catalog
 from giwrvu.engine.coding import code_match
 from giwrvu.extract.matcher import Matcher
 from giwrvu.preferences import saved_comparisons, saved_reviews
-from giwrvu.refdata.fee_schedule import DEFAULT_RELEASE, release_loaded
+from giwrvu.refdata.fee_schedule import DEFAULT_RELEASE, loaded_releases
 from giwrvu.refdata.ncci import latest_edits
 from giwrvu.reports.flags import FlagCensus
 from giwrvu.reports.flags import cell as _cell
@@ -62,6 +62,7 @@ class Coverage:
     unmapped: Counter[str] = field(default_factory=Counter)
     not_coded: Counter[str] = field(default_factory=Counter)
     extra: Counter[str] = field(default_factory=Counter)
+    release_message: str = ""
     references: list[str] = field(default_factory=list)
     history: Counter[str] = field(default_factory=Counter)
     history_actions: dict[str, set[str]] = field(
@@ -72,6 +73,7 @@ class Coverage:
         lines = [
             "# Matcher coverage",
             "",
+            _cell(self.release_message),
             *self.references,
             "",
             "A fully mapped case has no unmapped words, extra words or uncoded context phrases.",
@@ -114,6 +116,22 @@ class Coverage:
         return "\n".join(lines) + "\n\n" + self.flags.markdown(exclude=REFERENCE_FLAGS)
 
 
+def _select_release(database, requested, settings):
+    available = loaded_releases(database)
+    latest = next((name for name in available if name != "SAMPLE"), None)
+    if requested:
+        return requested, "selected by --release", requested in available
+    if latest:
+        return latest, "newest loaded non-sample release", True
+    if settings:
+        release = settings.fee_schedule_release
+        source = "configured"
+    else:
+        release = "SAMPLE" if "SAMPLE" in available else DEFAULT_RELEASE
+        source = "default"
+    return release, f"{source}, no non-sample release loaded", release in available
+
+
 def measure(
     source: TextIO,
     catalog: Catalog,
@@ -121,6 +139,7 @@ def measure(
     *,
     settings=None,
     database=None,
+    release=None,
 ) -> Coverage:
     reader = csv.DictReader(source, strict=True)
     if not {"sheet", "year", "text"}.issubset(reader.fieldnames or []):
@@ -130,18 +149,19 @@ def measure(
     reviewed = saved_reviews(database)
     comparisons = saved_comparisons(database)
     coding = settings or CodingSettings()
-    release = settings.fee_schedule_release if settings else DEFAULT_RELEASE
+    release, why, loaded = _select_release(database, release, settings)
+    report.release_message = (
+        f"Fee schedule {release} ({why}{'' if loaded else ', unavailable'})."
+    )
     edits = latest_edits(database)
     missing = []
-    if not database or not release_loaded(database, release):
+    if not loaded:
         missing.append("fee schedule")
     if not edits.pairs:
         missing.append("bundling pairs")
     if not edits.limits:
         missing.append("unit limits")
-    report.references.append(
-        f"Configured fee schedule {_cell(release)}. Reference quarter {edits.quarter or 'unavailable'}."
-    )
+    report.references.append(f"Reference quarter {edits.quarter or 'unavailable'}.")
     if missing:
         report.references.append(
             "**Missing reference data** — " + ", ".join(missing) + "."
@@ -205,7 +225,8 @@ def write_coverage(
     *,
     settings=None,
     database=None,
-) -> Counts:
+    release=None,
+) -> Coverage:
     private = private.resolve()
     if source.resolve() == out.resolve() or (
         source.resolve().is_relative_to(private)
@@ -214,7 +235,12 @@ def write_coverage(
         raise ValueError("Choose a separate private report path.")
     with source.open(encoding="utf-8-sig", newline="") as data:
         report = measure(
-            data, catalog, sheet_contexts, settings=settings, database=database
+            data,
+            catalog,
+            sheet_contexts,
+            settings=settings,
+            database=database,
+            release=release,
         )
     out.parent.mkdir(parents=True, exist_ok=True)
     # Write a user-only file and replace the previous report only after success.
@@ -224,4 +250,4 @@ def write_coverage(
         tmp.write(report.markdown())
         tmp.close()
         Path(tmp.name).replace(out)
-    return report.total
+    return report
