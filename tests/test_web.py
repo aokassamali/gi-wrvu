@@ -56,6 +56,17 @@ def project(tmp_path):
         )
     with (tmp_path / "catalog/aliases.csv").open("a") as file:
         file.write("colon,option,option,,,\n")
+    (tmp_path / "catalog/learn.csv").write_text(
+        "section,title,body,example\n"
+        "Shape notes,The plain exam is included,White circle.,First example.\n"
+        "Shape notes,The most extensive service wins on one lesion,Blue rectangle.,\n"
+        "Marks,59 or XS: two shapes,Orange triangle.,Try a square.\n"
+        "Marks,52 and 53: other shapes,Green dot.,\n"
+        "Marks,PT and 33: more shapes,Red dot.,\n"
+        "Marks,51: another shape,Purple dot.,\n"
+        "Marks,26: outline,Black dot.,\n"
+        "Shape notes,Why two codes do not add up to their sum,Yellow rectangle.,\n"
+    )
     database = tmp_path / "test.sqlite3"
     load_fee_schedule(SAMPLE / "fee_schedule.csv", database, "SAMPLE")
     return tmp_path, database
@@ -386,7 +397,9 @@ def test_guide_dismissal_survives_restart_help_stays_available(client, project):
     title = "How to review a day"
     page = client.get("/review").text
     assert title in page and "Got it" in page
-    assert 'href="/help"' in page and 'href="/settings"' in page
+    assert 'href="/guide"' in page and 'href="/settings"' in page
+    assert 'href="/help"' not in page
+    assert client.get("/help", follow_redirects=False).headers["location"] == "/guide"
     assert title not in client.post("/settings/guide").text
     with TestClient(create_app(project[1], root=project[0])) as restarted:
         assert title not in restarted.get("/review").text
@@ -567,3 +580,77 @@ def test_question_without_document_has_no_report_sentence(client):
     assert questions(page)
     assert all("For your report:" not in q for q in questions(page))
     assert not re.search(r"<li>", checklist(page))
+
+
+def test_guide_keeps_help_first_and_all_entries_grouped_in_file_order(client):
+    response = client.get("/guide")
+    assert response.status_code == 200
+    page = response.text
+    assert 'href="/guide" class="on" aria-current="page">Guide' in page
+    assert "A plain-language summary. Your coding team has the final say." in page
+    assert page.index("How to review a day") < page.index("White circle.")
+    bodies = [
+        "White circle.",
+        "Blue rectangle.",
+        "Yellow rectangle.",
+        "Orange triangle.",
+        "Green dot.",
+        "Red dot.",
+        "Purple dot.",
+        "Black dot.",
+    ]
+    assert all(page.count(body) == 1 for body in bodies)
+    assert [page.index(body) for body in bodies] == sorted(
+        page.index(body) for body in bodies
+    )
+    assert (
+        page.count("Example:") == 2
+        and "First example." in page
+        and "Try a square." in page
+    )
+
+
+@pytest.mark.parametrize(
+    "modifier,title",
+    [
+        ("59", "59 or XS"),
+        ("XS", "59 or XS"),
+        ("52", "52 and 53"),
+        ("53", "52 and 53"),
+        ("PT", "PT and 33"),
+        ("33", "PT and 33"),
+        ("51", "51:"),
+        ("26", "26:"),
+    ],
+)
+def test_each_modifier_links_to_the_entry_that_names_it(
+    client, project, modifier, title
+):
+    client.post("/add", data=form("token"))
+    with connect(project[1]) as db:
+        key = db.execute("SELECT line_id FROM case_lines WHERE dropped=0").fetchone()[0]
+    page = client.post(
+        "/review/1/modifier_add", data={"line_id": key, "modifier": modifier}
+    ).text
+    dest = re.search(rf'Z0002-<a href="/guide#([^"]+)"[^>]*>{modifier}</a>', page)[1]
+    text = client.get("/guide").text.split(f'id="{dest}"')[1].split("</article>")[0]
+    assert title in text
+
+
+def test_guide_links_depend_on_drop_reason_and_credited_fee_family(client):
+    page = client.post("/add", data=form("Colonoscopy | triangle | token")).text
+    guide = client.get("/guide").text
+    for title in (
+        "The plain exam is included",
+        "The most extensive service wins on one lesion",
+    ):
+        anchor = re.search(r'<article id="([^"]+)"[^>]*>\s*<h3>' + title, guide)[1]
+        assert f'href="/guide#{anchor}"' in page
+    total = re.search(r'<article id="([^"]+)"[^>]*>\s*<h3>Why two codes', guide)[1]
+    assert f'href="/guide#{total}"' not in page
+    same = client.post("/add", data=form("token | snare")).text
+    assert re.search(rf'<a [^>]*href="/guide#{total}"[^>]*>[^<]+wRVU</a>', same)
+    separate = client.post(
+        "/add", data={**form("token | EUS | shape"), "service_date": "2099-02-15"}
+    ).text
+    assert f'href="/guide#{total}"' not in separate

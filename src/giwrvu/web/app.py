@@ -18,6 +18,7 @@ from giwrvu.intake import connect, initialize, intake
 from giwrvu.refdata.fee_schedule import DATABASE_PATH
 from giwrvu.review import Review, ReviewError
 from giwrvu.settings import PROJECT_ROOT, load_settings
+from giwrvu.web.guide import Guide
 from giwrvu.web.review import LEVELS, PROCEDURES, example_card, review_page
 from giwrvu.web.wording import FLAGS, UNKNOWN, Picker, Prompts
 
@@ -47,6 +48,7 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
     reviewer = Review(database, catalog, settings)
     picker = Picker(catalog)
     prompts = Prompts(root / "catalog/prompts.csv")
+    guidebook = Guide(root / "catalog/learn.csv")
     app = FastAPI(
         openapi_url=None,
         docs_url=None,
@@ -100,6 +102,7 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
                     "unlisted": "Unlisted procedures",
                 },
                 question=prompts,
+                guidebook=guidebook,
                 picker=picker,
                 no_match=FLAGS["needs:unmapped"].sentence,
                 levels=LEVELS,
@@ -261,12 +264,16 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
         return RedirectResponse("/settings", 303)
 
     @app.get("/help")
-    def help_page(request: Request):
+    def help_page():
+        return RedirectResponse("/guide", 303)
+
+    @app.get("/guide")
+    def guide_page(request: Request):
         example = example_card(root)
         return render(
             request,
-            "help.html",
-            "Help",
+            "guide_page.html",
+            "Guide",
             cards=[example],
             card=example,
             example=True,

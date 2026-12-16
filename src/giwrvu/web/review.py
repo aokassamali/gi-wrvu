@@ -70,6 +70,8 @@ def example_card(root):
             {
                 "line_id": 1,
                 "display": action["code"],
+                "code": action["code"],
+                "modifiers": [],
                 "label": action["label"],
                 "phrases": ["token"],
                 "units": 1,
@@ -214,6 +216,11 @@ def _card(row, lines, number, catalog):
     if catalog:
         _subjects(text, number, row, lines, options)
     active = [line for line in lines if not line["dropped"]]
+    families = Counter(
+        line["family_base"]
+        for line in active
+        if line.get("family_base") and line["wrvu_credited"] is not None
+    )
     known = [
         Decimal(line["wrvu_credited"])
         for line in active
@@ -242,6 +249,7 @@ def _card(row, lines, number, catalog):
         "lines": lines,
         "codes": " · ".join(line["display"] for line in active),
         "total": _total(total, missing),
+        "shared_family": any(n >= 2 for n in families.values()),
         "value": total,
         "missing": missing,
         "note": row["note"],

@@ -18,7 +18,7 @@
         <a href="{{ url }}"{% if label == title %} class="on" aria-current="page"{% endif %}>{{ label }}{% if label == "Review" %} <span id="pending" class="count" aria-label="{{ pending }} flagged cases">{{ pending or '' }}</span>{% endif %}</a>
       {% endfor %}
       <span class="spacer"></span>
-      {% for url, label in [('/help','Help'), ('/settings','Settings')] %}
+      {% for url, label in [('/guide','Guide'), ('/settings','Settings')] %}
         <a href="{{ url }}"{% if label == title %} class="on" aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}
     </nav>

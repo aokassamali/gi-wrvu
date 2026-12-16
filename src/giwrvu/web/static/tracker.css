@@ -259,3 +259,21 @@ dialog h2 { margin: 0; font-size: 18px; }
 .report-checklist > ul, .report-checklist > p { margin: 10px 14px 12px; }
 .report-checklist > ul { padding-left: 18px; }
 .report-checklist li + li { margin-top: 5px; }
+
+/* The entry itself is the destination for a link from a review card. */
+.lines a, a.total { text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.guide-intro { margin: 0 0 14px; color: var(--muted); }
+.guide-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.guide-links a { padding: 5px 11px; border: 1px solid #b8cde1; background: white; border-radius: 6px; font-size: 14px; text-decoration: none; }
+.guide-links a:hover { background: var(--coded-bg); }
+.guide-links a::first-letter, .chapter h2::first-letter { text-transform: uppercase; }
+.guide-messages { margin: 0 0 18px; padding: 12px 16px; }
+.guide-messages summary { color: var(--accent); cursor: pointer; font-weight: 600; }
+.guide-messages table { margin-top: 12px; }
+.chapter { margin: 26px 0; scroll-margin-top: 16px; }
+.chapter h2 { margin: 0 0 12px; font-size: 19px; }
+.chapter article { margin-bottom: 10px; scroll-margin-top: 24px; }
+.chapter article:target { border-color: var(--accent); box-shadow: inset 4px 0 var(--accent); }
+.chapter h3 { font-size: 16px; margin: 0; color: #183f6c; }
+.chapter p { margin: 6px 0 0; max-width: 84ch; line-height: 1.55; }
+.chapter p.guide-example { padding-left: 12px; border-left: 3px solid #b9d2e9; margin-top: 12px; color: #405166; font-size: 14px; }

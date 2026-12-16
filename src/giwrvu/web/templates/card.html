@@ -26,14 +26,15 @@
       <tbody>
         {% for line in card.lines %}
           <tr class="line{% if line.dropped %} dropped{% endif %}" data-lines="{{ line.line_id }}" tabindex="0">
-            <td class="mono">{{ line.display }}</td>
+            <td class="mono">{{ line.code }}{% for mod in line.modifiers %}-{% if mod in guidebook.modifiers %}<a href="/guide#{{ guidebook.modifiers[mod] }}">{{ mod }}</a>{% else %}{{ mod }}{% endif %}{% endfor %}</td>
             <td>
               <span class="label">{{ line.label }}</span>
               <div class="why">
                 {% if line.phrases %}From “{{ line.phrases|join('” and “') }}”.{% elif line.origin == 'edited' %}Entered during review.{% elif not line.by_default %}Inferred from the case or procedure type.{% endif %}
                 {% if line.by_default %}<div class="subtle">Added by your default</div>{% endif %}
                 {% if line.dropped %}
-                  <div class="reason">{{ line.why }}{% if line.included_by %} ({{ line.included_by }}){% endif %}</div>
+                  {% set inclusion = guidebook.inclusion(line.drop_reason) %}
+                  <div class="reason">{% if inclusion %}<a href="/guide#{{ inclusion }}">{{ line.why }}</a>{% else %}{{ line.why }}{% endif %}{% if line.included_by %} ({{ line.included_by }}){% endif %}</div>
                 {% else %}
                   {% if line.comparator_code %}<div>Comparator {{ line.comparator_code }}</div>{% endif %}
                 {% endif %}
@@ -63,7 +64,11 @@
   </details>
 {% endif %}
 <div class="foot">
-  <span class="total">{{ card.total }}</span>
+  {% if card.shared_family and guidebook.family %}
+    <a class="total" href="/guide#{{ guidebook.family }}">{{ card.total }}</a>
+  {% else %}
+    <span class="total">{{ card.total }}</span>
+  {% endif %}
   {% if example %}<span class="pointer">← Draft credit</span>{% else %}
   <div class="notes" id="notes-{{ card.id }}" hx-preserve>{% include "note.html" %}</div>
   {% if editable %}
