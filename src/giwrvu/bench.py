@@ -13,6 +13,7 @@ from giwrvu.extract.benchmark import PROBABILITIES, BenchmarkError, build_notes
 from giwrvu.extract.reader import MatcherReader
 from giwrvu.refdata.fee_schedule import DATABASE_PATH
 from giwrvu.reports.benchmark import action_bases, score
+from giwrvu.reports.review_sheet import ReviewError, review_import, review_sheet
 
 
 def add_bench(commands):
@@ -44,6 +45,18 @@ def add_bench(commands):
         "agree", help="Count log cases with confirmed answers."
     )
     agree.add_argument("--input", type=Path, required=True)
+    sheet = operations.add_parser(
+        "review-sheet", help="Sample a private physician review sheet."
+    )
+    sheet.add_argument("--input", type=Path, required=True)
+    sheet.add_argument("--out", type=Path, required=True)
+    sheet.add_argument("--hard", type=int, default=120)
+    sheet.add_argument("--clean", type=int, default=40)
+    sheet.add_argument("--seed", type=int, default=7)
+    collect = operations.add_parser(
+        "review-import", help="Save private review answers by row ID."
+    )
+    collect.add_argument("--input", type=Path, required=True)
 
 
 def _counts(source, database):
@@ -91,7 +104,29 @@ def _generate(args, root, catalog, tmp):
     )
 
 
+def _review(args, root):
+    source = root / args.input
+    try:
+        if args.operation == "review-sheet":
+            hard, clean = review_sheet(
+                root, source, args.out, args.hard, args.clean, args.seed
+            )
+            print(f"Hard rows: {hard}\nClean rows: {clean}\nTotal rows: {hard + clean}")
+        else:
+            counts = review_import(root, source)
+            for name in ("right", "wrong", "unsure", "blank"):
+                print(f"{name.title()}: {counts[name]}")
+        return 0
+    except ReviewError as exc:
+        print(exc, file=sys.stderr)
+    except (OSError, csv.Error, TypeError, ValueError, KeyError):
+        print("Check the review files and local settings.", file=sys.stderr)
+    return 1
+
+
 def run_bench(args, root):
+    if args.operation in ("review-sheet", "review-import"):
+        return _review(args, root)
     if args.operation == "agree":
         try:
             cases, confirmed = _counts(root / args.input, root / DATABASE_PATH)
