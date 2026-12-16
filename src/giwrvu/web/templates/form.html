@@ -1,4 +1,5 @@
-<form id="intake" class="panel" method="post" action="/add" hx-post="/add" hx-target="this" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" autocomplete="off">
+<div id="entry">
+<form id="intake" class="panel" method="post" action="/add" hx-post="/add" hx-target="#entry" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" autocomplete="off">
   <div class="fields">
     <label>Site
       <select name="site_id" required>
@@ -28,7 +29,7 @@ EGD | biopsy">{{ text }}</textarea>
   </div>
   {% if findings %}
   <fieldset class="warning" tabindex="-1">
-    <legend>Check for identifiers before saving</legend>
+    <legend>Check for identifiers before {{ "lookup" if preview else "saving" }}</legend>
     <div class="words">{% for phrase, marked in parts %}{% if marked %}<mark>{{ phrase }}</mark>{% else %}{{ phrase }}{% endif %}{% endfor %}</div>
     <p>Nothing has been saved. Correct the text above or confirm each highlighted item.</p>
     {% for finding in findings %}
@@ -38,6 +39,22 @@ EGD | biopsy">{{ text }}</textarea>
   {% endif %}
   <div class="form-end">
     <span class="subtle">Only draft cases will be saved.</span>
-    <button type="submit" class="primary">Save drafts and review</button>
+    <div class="intake-actions">
+      <button type="submit" name="action" value="preview">Look up without saving</button>
+      <button type="submit" class="primary" name="action" value="save">Save drafts and review</button>
+    </div>
   </div>
 </form>
+
+{% if cards %}
+  {% from "forms.html" import about, targets with context %}
+  <section id="lookup-results" tabindex="-1">
+    <div class="bar"><h2>Lookup</h2><span class="subtle">Nothing was saved. These cards are read-only.</span></div>
+    {% for card in cards %}
+      <section class="card {{ card.level }}" aria-label="Preview {{ card.number }}">
+        {% include "card.html" %}
+      </section>
+    {% endfor %}
+  </section>
+{% endif %}
+</div>

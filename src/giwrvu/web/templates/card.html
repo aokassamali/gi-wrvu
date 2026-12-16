@@ -1,4 +1,4 @@
-{% set editable = card.status != "confirmed" and not example %}
+{% set editable = card.status != "confirmed" and not example and not preview %}
 <div class="head">
   <span class="level {{ card.level }}">{{ levels[card.level] }}</span>
   {% if example %}<span class="pointer">← Review level</span>{% endif %}
@@ -69,7 +69,9 @@
   {% else %}
     <span class="total">{{ card.total }}</span>
   {% endif %}
-  {% if example %}<span class="pointer">← Draft credit</span>{% else %}
+  {% if example %}<span class="pointer">← Draft credit</span>{% elif not preview %}
+  <button type="button" class="small" data-copy-codes="{{ card.copy_codes }}"{% if not card.copy_codes %} disabled{% endif %}>Copy codes</button>
+  <span class="copy-status subtle" role="status"></span>
   <div class="notes" id="notes-{{ card.id }}" hx-preserve>{% include "note.html" %}</div>
   {% if editable %}
     <button type="button" data-toggle="edit" aria-controls="edit-{{ card.id }}" aria-expanded="false">Edit codes</button>
@@ -85,4 +87,7 @@
   {% endif %}
   {% endif %}
 </div>
+{% if not example and not preview %}
+  <div id="effort-{{ card.id }}" hx-preserve>{% include "complexity.html" %}</div>
+{% endif %}
 {% if editable %}{% include "edit.html" %}{% endif %}

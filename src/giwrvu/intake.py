@@ -27,8 +27,9 @@ MIGRATION = Path(__file__).parent / "migrations/004_case_log.sql"
 
 
 @contextmanager
-def connect(database: Path):
-    with closing(sqlite3.connect(database)) as db, db:
+def connect(database: Path, *, read_only=False):
+    path = database.resolve().as_uri() + "?mode=ro" if read_only else database
+    with closing(sqlite3.connect(path, uri=read_only)) as db, db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys = ON")
         yield db
@@ -68,6 +69,7 @@ def initialize(database: Path, site_name: str = "Local site") -> None:
 @dataclass
 class IntakeResult:
     case_ids: list[int] = field(default_factory=list)
+    previews: list[tuple[dict, list[dict]]] = field(default_factory=list, repr=False)
     findings: list[Finding] = field(default_factory=list)
 
 
@@ -124,8 +126,8 @@ def _decimal(value):
     return str(value) if value is not None else None
 
 
-def _save_lines(db, case_id, case, release):
-    def save(line, amount=None, drop=None):
+def _line_rows(case, release):
+    def prepare(line, amount=None, drop=None):
         links = {}
         for reason in line.reasons:
             if reason.pair:
@@ -134,47 +136,37 @@ def _save_lines(db, case_id, case, release):
         for action in case.actions:
             if action.span in line.spans:
                 spans.extend(marker.span for marker in action.markers)
-        db.execute(
-            """INSERT INTO case_lines (
-                case_id, code, modifiers, units, wrvu_full, wrvu_credited, release,
-                origin, action_id, label, comparator_code, flag_level, reasons, spans,
-                dropped, drop_reason, included_by, review_key, links, family_base, wrvu_adjusted
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (
-                case_id,
-                line.code,
-                json.dumps(line.modifiers),
-                line.units,
-                _decimal(amount.full) if amount else None,
-                _decimal(amount.credited) if amount else None,
-                release,
-                line.origin,
-                line.action_ids[0],
-                line.label,
-                line.comparator or None,
-                line.level,
-                json.dumps(line.flags),
-                json.dumps(sorted(set(spans))),
-                drop is not None,
-                drop.reason.key if drop else None,
-                drop.included_by if drop else None,
-                line.review_key,
-                json.dumps(links),
-                amount.family_base if amount else None,
-                _decimal(amount.adjusted) if amount else None,
-            ),
-        )
+        return {
+            "code": line.code,
+            "modifiers": json.dumps(line.modifiers),
+            "units": line.units,
+            "wrvu_full": _decimal(amount.full) if amount else None,
+            "wrvu_credited": _decimal(amount.credited) if amount else None,
+            "wrvu_adjusted": _decimal(amount.adjusted) if amount else None,
+            "release": release,
+            "origin": line.origin,
+            "action_id": line.action_ids[0],
+            "label": line.label,
+            "comparator_code": line.comparator or None,
+            "flag_level": line.level,
+            "reasons": json.dumps(line.flags),
+            "spans": json.dumps(sorted(set(spans))),
+            "dropped": drop is not None,
+            "drop_reason": drop.reason.key if drop else None,
+            "included_by": drop.included_by if drop else None,
+            "review_key": line.review_key,
+            "links": json.dumps(links),
+            "family_base": amount.family_base if amount else None,
+        }
 
     for index, line in enumerate(case.lines):
-        save(line, case.valuation.lines[index] if case.valuation else None)
+        yield prepare(line, case.valuation.lines[index] if case.valuation else None)
     for dropped in case.dropped:
-        save(dropped.line, drop=dropped)
+        yield prepare(dropped.line, drop=dropped)
 
 
-def save_case(
-    db, raw, site_id, day, match, case, settings, *, case_id=None, state=None
-):
-    """Replace just the computed snapshot on review, leaving notes and status alone."""
+def _case_row(raw, site_id, day, match, case, settings, state):
+    """Prepare the same evidence for a saved draft or an in-memory preview."""
     state = state or {}
     spans = _spans(match, case)
     flags = [*case.flags, *(key for part in spans for key in part["reasons"])]
@@ -207,43 +199,58 @@ def save_case(
         }
         for a in actions
     ]
+    return {
+        "service_date": day,
+        "site_id": site_id,
+        "family": match.context,
+        "raw_text": raw,
+        "indication": " | ".join(indications) or None,
+        "screening": state.get("screening", screening),
+        "details": json.dumps(details),
+        "sedation_minutes": minutes,
+        "flag_level": level(flags),
+        "reasons": json.dumps(flag_keys(case.reasons)),
+        "spans": json.dumps(spans),
+        "release": settings.fee_schedule_release,
+        "credit_mode": settings.credit_mode,
+        "credited_unrounded": _decimal(case.valuation.credited_unrounded)
+        if case.valuation
+        else None,
+        "review_state": json.dumps(state),
+        "extent_reached": state.get("extent_reached"),
+    }
+
+
+def _insert(table, row):
+    # Column names come only from _case_row and _line_rows. Bind every value.
+    placeholders = ", ".join(":" + key for key in row)
+    return f"INSERT INTO {table} ({', '.join(row)}) VALUES ({placeholders})"
+
+
+def save_case(
+    db, raw, site_id, day, match, case, settings, *, case_id=None, state=None
+):
+    """Replace just the computed snapshot on review, leaving notes and status alone."""
+    row = _case_row(raw, site_id, day, match, case, settings, state)
+    row["case_id"] = case_id
     cursor = db.execute(
-        """INSERT INTO cases (
-            service_date, site_id, family, raw_text, indication, screening, details,
-            sedation_minutes, flag_level, reasons, spans, release, credit_mode, credited_unrounded,
-            case_id, review_state, extent_reached
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        _insert("cases", row)
+        + """
         ON CONFLICT(case_id) DO UPDATE SET
             family=excluded.family, indication=excluded.indication, screening=excluded.screening,
             details=excluded.details, sedation_minutes=excluded.sedation_minutes,
             flag_level=excluded.flag_level, reasons=excluded.reasons, spans=excluded.spans,
             credited_unrounded=excluded.credited_unrounded, review_state=excluded.review_state,
             extent_reached=excluded.extent_reached""",
-        (
-            day,
-            site_id,
-            match.context,
-            raw,
-            " | ".join(indications) or None,
-            state.get("screening", screening),
-            json.dumps(details),
-            minutes,
-            level(flags),
-            json.dumps(flag_keys(case.reasons)),
-            json.dumps(spans),
-            settings.fee_schedule_release,
-            settings.credit_mode,
-            _decimal(case.valuation.credited_unrounded) if case.valuation else None,
-            case_id,
-            json.dumps(state),
-            state.get("extent_reached"),
-        ),
+        row,
     )
     if case_id is None:
         case_id = cursor.lastrowid
     else:
         db.execute("DELETE FROM case_lines WHERE case_id=?", (case_id,))
-    _save_lines(db, case_id, case, settings.fee_schedule_release)
+    for line in _line_rows(case, settings.fee_schedule_release):
+        line["case_id"] = case_id
+        db.execute(_insert("case_lines", line), line)
     return case_id
 
 
@@ -296,6 +303,7 @@ def intake(
     database: Path = PROJECT_ROOT / DATABASE_PATH,
     catalog: Catalog | None = None,
     settings: Settings | None = None,
+    preview: bool = False,
 ) -> IntakeResult:
     """Return pending findings or commit one draft per non-empty line atomically."""
     findings = identifiers(text)
@@ -314,8 +322,9 @@ def intake(
         : {"day": 10, "month": 7, "year": 4}[settings.date_precision]
     ]
     result = IntakeResult()
-    initialize(database)
-    with connect(database) as db:
+    if not preview:
+        initialize(database)
+    with connect(database, read_only=preview) as db:
         if not db.execute("SELECT 1 FROM sites WHERE site_id=?", (site_id,)).fetchone():
             raise ValueError("Choose a site.")
         reviewed = reviewed_rows(db)
@@ -332,6 +341,13 @@ def intake(
                 reviewed=reviewed,
                 comparisons=comparisons,
             )
+            if preview:
+                row = _case_row(
+                    raw, site_id, day, match, case, settings, {"context": context}
+                )
+                lines = list(_line_rows(case, settings.fee_schedule_release))
+                result.previews.append((row, lines))
+                continue
             result.case_ids.append(
                 save_case(
                     db,

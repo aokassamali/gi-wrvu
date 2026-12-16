@@ -234,3 +234,29 @@ document.addEventListener("htmx:afterSettle", event => {
 });
 
 document.querySelector("[data-print]")?.addEventListener("click", () => window.print());
+
+document.addEventListener("click", async event => {
+  const button = event.target.closest("[data-copy-codes]");
+  if (!button) return;
+  const status = button.nextElementSibling;
+  try {
+    await navigator.clipboard.writeText(button.dataset.copyCodes);
+    status.textContent = "Copied";
+  } catch {
+    // A browser may disallow clipboard access. Offer exactly the same plain text.
+    const box = document.createElement("textarea");
+    box.readOnly = true;
+    box.setAttribute("aria-label","Codes to copy");
+    box.value = button.dataset.copyCodes;
+    status.replaceChildren("Select and copy", box);
+    box.select();
+  }
+});
+document.addEventListener("htmx:afterSwap", () => {
+  document.getElementById("lookup-results")?.focus();
+});
+document.addEventListener("input", event => {
+  if (event.target.closest("#intake") && !event.target.matches("[name=accepted]")) {
+    document.getElementById("lookup-results")?.remove();
+  }
+});

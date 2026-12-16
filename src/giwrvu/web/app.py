@@ -24,7 +24,13 @@ from giwrvu.review import Review, ReviewError
 from giwrvu.settings import PROJECT_ROOT, load_settings
 from giwrvu.web.guide import Guide
 from giwrvu.web.month import register_month
-from giwrvu.web.review import LEVELS, PROCEDURES, example_card, review_page
+from giwrvu.web.review import (
+    LEVELS,
+    PROCEDURES,
+    example_card,
+    preview_cards,
+    review_page,
+)
 from giwrvu.web.wording import FLAGS, UNKNOWN, Picker, Prompts
 
 WEB = Path(__file__).parent
@@ -80,7 +86,7 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
                 return PlainTextResponse("Use the local Add cases page.", 403)
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
-        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Referrer-Policy"] = "same-origin"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; object-src 'none'; frame-ancestors 'none'; "
@@ -144,6 +150,8 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
         context="",
         findings=(),
         accepted=(),
+        preview=False,
+        cards=(),
         error="",
     ):
         with connect(database) as db:
@@ -157,6 +165,8 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
             "Add cases",
             status=400 if error and not partial else 200,
             sites=sites,
+            preview=preview,
+            cards=cards,
             site_id=site_id,
             service_date=service_date
             or datetime.now(UTC).astimezone().date().isoformat(),
@@ -180,9 +190,13 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
         site_id: Annotated[str, Form()] = "",
         service_date: Annotated[str, Form()] = "",
         context: Annotated[str, Form()] = "",
+        action: Annotated[str, Form()] = "save",
         accepted: Annotated[list[str] | None, Form()] = None,
     ):
+        if action not in ("preview", "save"):
+            return PlainTextResponse("Choose Save or Look up.", 400)
         fields = {
+            "preview": action == "preview",
             "text": text,
             "site_id": site_id,
             "service_date": service_date,
@@ -199,6 +213,7 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
                 database=database,
                 settings=current_settings(),
                 catalog=catalog,
+                preview=action == "preview",
             )
         except (ValueError, OverflowError):
             return entry(
@@ -210,6 +225,11 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
             return entry(
                 request, **fields, findings=result.findings, accepted=accepted or ()
             )
+        if action == "preview":
+            cards = preview_cards(result.previews, catalog)
+            for card in cards:
+                card["checklist"] = prompts.checklist(card["asked"])
+            return entry(request, **fields, cards=cards)
         target = f"/review?case_id={result.case_ids[0]}"
         if request.headers.get("HX-Request") == "true":
             return Response(headers={"HX-Redirect": target})
@@ -352,6 +372,48 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
             parts=_warning_parts(note, findings),
             accepted=accepted or (),
             saved=not findings,
+        )
+
+    @app.post("/review/{case_id}/complexity")
+    def complexity(
+        request: Request,
+        case_id: int,
+        duration_minutes: Annotated[str, Form()] = "",
+        complex_reason: Annotated[str, Form()] = "",
+        marked: Annotated[bool, Form(alias="complex")] = False,
+        accepted: Annotated[list[str] | None, Form()] = None,
+    ):
+        error = ""
+        findings = []
+        try:
+            findings = reviewer.complexity(
+                case_id,
+                duration_minutes.strip(),
+                marked,
+                complex_reason,
+                accepted or (),
+            )
+        except ReviewError as exc:
+            error = str(exc)
+        return render(
+            request,
+            "complexity.html",
+            "Review",
+            status=400
+            if error and request.headers.get("HX-Request") != "true"
+            else 200,
+            card={
+                "id": case_id,
+                "duration": duration_minutes,
+                "complex": marked,
+                "reason": complex_reason,
+            },
+            error=error,
+            findings=findings,
+            parts=_warning_parts(complex_reason, findings),
+            accepted=accepted or (),
+            saved=not error and not findings,
+            open_panel=True,
         )
 
     @app.post("/review/{case_id}/{operation}")

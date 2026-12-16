@@ -94,6 +94,11 @@ def test_navigation_headers_empty_state_and_local_assets(client):
     page = client.get("/add")
     assert page.status_code == 200 and "no-store" in page.headers["cache-control"]
     assert "default-src 'self'" in page.headers["content-security-policy"]
+    # Browsers send Origin: null on ordinary POSTs under no-referrer.
+    assert page.headers["referrer-policy"] == "same-origin"
+    assert (
+        client.post("/settings/contract", headers={"origin": "null"}).status_code == 403
+    )
     for label in (
         "Add cases",
         "Review",
@@ -833,3 +838,106 @@ def test_call_week_when_benchmark_is_unknown_and_estimate_label(client):
     estimate = client.get("/month?month=2099-03").text
     assert "Benchmark · estimate" in estimate and "93.75" in estimate
     assert "Pay figures need" in estimate
+
+
+def test_duration_and_complex_reason_are_independent_of_confirmation_and_coding(
+    client, project
+):
+    page = client.post("/add", data=form("token"))
+    assert (
+        "More complex than usual" in page.text
+        and 'name="duration_minutes"' in page.text
+    )
+    assert client.post("/review/1/confirm").is_success
+
+    def snapshot():
+        with connect(project[1]) as db:
+            row = db.execute("SELECT * FROM cases").fetchone()
+            fields = (row["duration_minutes"], row["complex"], row["complex_reason"])
+            lines = [tuple(r) for r in db.execute("SELECT * FROM case_lines")]
+            return fields, (
+                row["revision"],
+                row["status"],
+                row["reasons"],
+                row["flag_level"],
+                row["credited_unrounded"],
+                lines,
+            )
+
+    _, before = snapshot()
+    url = "/review/1/complexity"
+    data = {
+        "duration_minutes": "48",
+        "complex": "on",
+        "complex_reason": "extra 12345678",
+    }
+    warning = client.post(url, data=data)
+    assert "<mark>12345678</mark>" in warning.text
+    assert snapshot()[0] == (None, 0, "")
+    token = re.search('name="accepted" value="([^"]+)"', warning.text)[1]
+    client.post(
+        url, data={**data, "accepted": token, "complex_reason": "other 12345678"}
+    )
+    assert snapshot()[0] == (None, 0, "")
+    client.post(url, data={**data, "accepted": token})
+    assert snapshot()[0] == (48, 1, "extra 12345678")
+    assert client.post(url, data={"duration_minutes": "-2"}).status_code == 400
+    assert client.post(url, data={"duration_minutes": "2.5"}).status_code == 400
+    client.post(url, data={**data, "complex_reason": "More shapes"})
+    assert snapshot() == ((48, 1, "More shapes"), before)
+    assert "More shapes" in client.get("/month/print?month=2099-01").text
+    client.post(url, data={"duration_minutes": "25"})
+    assert snapshot() == ((25, 0, ""), before)
+    client.post(url, data={"duration_minutes": ""})
+    assert snapshot() == ((None, 0, ""), before)
+
+
+def test_copy_codes_is_plain_text_for_active_lines_only(client, project):
+    client.post("/add", data=form("Colonoscopy | snare | token"))
+    with connect(project[1]) as db:
+        db.execute(
+            """UPDATE case_lines SET units=3,modifiers='["XS","26"]' WHERE code='Z0002'"""
+        )
+    html = client.get("/review").text
+    assert "Copy codes" in html
+    payload = unescape(re.search(r'data-copy-codes="([^"]+)"', html)[1])
+    assert payload.splitlines() == ["Z0004 x1", "Z0002-XS-26 x3"]
+    assert "Z0001" not in payload
+
+
+def test_quick_lookup_writes_nothing_even_after_identifier_warning(client, project):
+    database = project[1]
+    client.post("/add", data=form("token"))
+    original = database.read_bytes()
+    fields = {
+        **form("Colonoscopy | snare | token\nColonoscopy | 12345678"),
+        "action": "preview",
+    }
+    headers = {"HX-Request": "true"}
+    warning = client.post("/add", data=fields, headers=headers)
+    assert (
+        "<mark>12345678</mark>" in warning.text and 'class="card ' not in warning.text
+    )
+    token = re.search('name="accepted" value="([^"]+)"', warning.text)[1]
+    page = client.post("/add", data={**fields, "accepted": token}, headers=headers)
+    assert page.is_success and "HX-Redirect" not in page.headers
+    assert "Look up without saving" in page.text
+    preview = page.text.split('id="lookup-results"')[1]
+    assert "Nothing was saved" in preview and preview.count('class="card ') == 2
+    assert "Z0004" in preview and "Z0002" in preview and "6.00 wRVU" in preview
+    assert "Z0001" in preview and "dropped" in preview
+    assert all(
+        x not in preview
+        for x in (
+            "<form",
+            "Confirm",
+            "Review later",
+            "Reopen",
+            "Edit codes",
+            "Your note",
+        )
+    )
+    assert database.read_bytes() == original
+    fresh = client.post("/add", data={**form("snare"), "action": "preview"})
+    assert "4.00 wRVU" in fresh.text and database.read_bytes() == original
+    assert "lookup-results" not in client.get("/add").text

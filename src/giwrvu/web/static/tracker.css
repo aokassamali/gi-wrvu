@@ -362,3 +362,15 @@ dialog h2 { margin: 0; font-size: 18px; }
   .printing .scroll-table { overflow: visible; }
   .printing .month-page footer { margin: 6pt 0; padding: 4pt 0; font-size: 9pt; }
 }
+
+.effort { border-top: 1px solid var(--line); padding: 9px 14px; font-size: 13px; }
+.effort summary { color: var(--accent); cursor: pointer; }
+.effort form, .intake-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.effort form { margin-top: 10px; }
+.effort label { display: inline-flex; align-items: center; gap: 5px; }
+.effort input[type=number] { width: 75px; padding: 5px; border: 1px solid var(--line); border-radius: 5px; }
+.effort .subtle, .effort .warning { flex-basis: 100%; margin: 0; }
+.effort [role=status], .copy-status { color: var(--clear); }
+.copy-status:empty { display: none; }
+.effort [role=alert] { color: var(--needs); }
+#lookup-results { scroll-margin: 10px; }

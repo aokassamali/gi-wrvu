@@ -98,6 +98,27 @@ class Review:
             db.execute("UPDATE cases SET note=? WHERE case_id=?", (text, case_id))
         return []
 
+    def complexity(self, case_id, minutes, marked, reason, accepted=()):
+        """Timing and effort are reporting evidence, independent of coding."""
+        if minutes and (
+            not minutes.isdecimal() or len(minutes) > 9 or int(minutes) < 1
+        ):
+            raise ReviewError(
+                "Enter a positive whole number of minutes or leave it blank."
+            )
+        if len(reason) > 240:
+            raise ReviewError("Keep the reason to 240 characters or fewer.")
+        findings = identifiers(reason)
+        if any(f.token not in accepted for f in findings):
+            return findings
+        with connect(self.database) as db:
+            _case(db, case_id)
+            db.execute(
+                "UPDATE cases SET duration_minutes=?, complex=?, complex_reason=? WHERE case_id=?",
+                (int(minutes) if minutes else None, marked, reason, case_id),
+            )
+        return []
+
     def confirm_clear(self, case_id, expected=None):
         """Bulk confirmation is scoped to exactly the displayed site and date."""
         with connect(self.database) as db:

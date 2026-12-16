@@ -255,8 +255,36 @@ def _card(row, lines, number, catalog):
         "value": total,
         "missing": missing,
         "note": row["note"],
+        "duration": row["duration_minutes"],
+        "complex": row["complex"],
+        "reason": row["complex_reason"],
+        "copy_codes": "\n".join(
+            f"{line['display']} x{line['units']}" for line in active
+        ),
         "release": row["release"],
     }
+
+
+def preview_cards(previews, catalog):
+    """Supply transient display ids without touching persisted review sessions."""
+    cards = []
+    for number, (row, lines) in enumerate(previews, 1):
+        row = dict(
+            row,
+            case_id=number,
+            revision=0,
+            later_reason="",
+            status="preview",
+            note="",
+            duration_minutes=None,
+            complex=False,
+            complex_reason="",
+        )
+        lines = [
+            dict(line, line_id=n, case_id=number) for n, line in enumerate(lines, 1)
+        ]
+        cards.append(_card(row, lines, number, catalog))
+    return cards
 
 
 def _subtotal(cards, confirmed):

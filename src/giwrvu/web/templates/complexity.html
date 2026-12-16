@@ -1,0 +1,25 @@
+<details class="effort"{% if open_panel %} open{% endif %}>
+  <summary>Duration and complexity{% if card.duration %} · {{ card.duration }} min{% endif %}{% if card.complex %} · Marked complex{% endif %}</summary>
+  <form hx-post="/review/{{ card.id }}/complexity" hx-target="closest details" hx-swap="outerHTML"
+        method="post" action="/review/{{ card.id }}/complexity" autocomplete="off">
+    <label>Duration in minutes
+      <input type="number" name="duration_minutes" min="1" step="1" value="{{ card.duration or '' }}">
+    </label>
+    <label><input type="checkbox" name="complex"{% if card.complex %} checked{% endif %}> More complex than usual</label>
+    <label>Short reason <input type="text" name="complex_reason" maxlength="240" value="{{ card.reason }}" placeholder="Optional"></label>
+    {% if open_panel and error %}<span role="alert">{{ error }}</span>{% endif %}
+    {% if findings %}
+      <fieldset class="warning" tabindex="-1">
+        <legend>Duration and complexity not saved</legend>
+        <div class="words">{% for phrase, marked in parts %}{% if marked %}<mark>{{ phrase }}</mark>{% else %}{{ phrase }}{% endif %}{% endfor %}</div>
+        Correct the reason or check each item before saving.
+        {% for finding in findings %}
+          <label><input type="checkbox" name="accepted" value="{{ finding.token }}"{% if finding.token in accepted %} checked{% endif %}> {{ finding.kind }} {{ loop.index }} is not an identifier.</label>
+        {% endfor %}
+      </fieldset>
+    {% endif %}
+    <button class="small">Save duration and complexity</button>
+    {% if saved %}<span role="status">Saved</span>{% endif %}
+    <p class="subtle">Only the reason on a marked case appears in the print summary. Leave out identifiers.</p>
+  </form>
+</details>
