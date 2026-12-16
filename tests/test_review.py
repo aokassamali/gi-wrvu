@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from giwrvu.catalog import load_catalog
+from giwrvu.cli import main
 from giwrvu.intake import connect, initialize, intake
 from giwrvu.refdata.fee_schedule import load_fee_schedule
 from giwrvu.refdata.ncci import load_ptp_edits, load_unit_limits
@@ -502,3 +503,23 @@ def test_upper_egd_option_does_not_need_confirmation(work):
     assert line(work, key, "upper_diagnostic")["code"] == "Z0004"
     key = add(work, "shape", "eus")
     assert "check:assumed_default" in line(work, key, "shape")["reasons"]
+
+
+def test_database_census_counts_cases_once_including_dropped_and_confirmed(
+    work, capsys
+):
+    first = add(work, "Colonoscopy")
+    work.change(first, "confirm")
+    add(work, "shape", "eus")
+    add(work, "Colonoscopy | token hazy")
+    add(work, "Colonoscopy | sp snare")
+    assert main(["flags", "--db", str(work.database)]) == 0
+    result = capsys.readouterr().out
+    assert "| Total | 4 | 25.0% | 50.0% | 25.0% |" in result
+    assert "| Colonoscopy | 3 | 33.3% | 33.3% | 33.3% |" in result
+    assert "| Flag | Colonoscopy | EUS | Total |" in result
+    assert "| check:unreviewed | 0 | 1 | 1 |" in result
+    assert "| needs:unmapped | 1 | 0 | 1 |" in result
+    assert "token" not in result and "hazy" not in result and "Z000" not in result
+    missing = work.database.with_name("absent.db")
+    assert main(["flags", "--db", str(missing)]) == 1 and not missing.exists()

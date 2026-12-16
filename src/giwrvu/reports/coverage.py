@@ -4,14 +4,18 @@ import csv
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from html import escape
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import TextIO
 
 from giwrvu.catalog import Catalog
+from giwrvu.engine.coding import code_match
 from giwrvu.extract.matcher import Matcher
-from giwrvu.settings import DEFAULT_SHEET_CONTEXTS
+from giwrvu.preferences import saved_reviews
+from giwrvu.refdata.fee_schedule import DEFAULT_RELEASE
+from giwrvu.reports.flags import FlagCensus
+from giwrvu.reports.flags import cell as _cell
+from giwrvu.settings import DEFAULT_SHEET_CONTEXTS, CodingSettings
 
 LOWER_SITE = re.compile(
     r"\b(?:colon|rectal|rectum|sigmoid|cecal|cecum|ascending|transverse|descending)\b",
@@ -27,11 +31,6 @@ def context_for_sheet(
         if label.strip().casefold() == name:
             return context
     return "colon" if LOWER_SITE.search(text) else "egd"
-
-
-def _cell(value: str) -> str:
-    # Keep case fragments in one Markdown cell, including any markup-like text.
-    return escape(" ".join(value.split())).replace("|", r"\|").replace("[", r"\[")
 
 
 @dataclass
@@ -54,6 +53,7 @@ class Counts:
 
 @dataclass
 class Coverage:
+    flags: FlagCensus = field(default_factory=FlagCensus)
     total: Counts = field(default_factory=Counts)
     sheets: dict[str, Counts] = field(default_factory=lambda: defaultdict(Counts))
     unmapped: Counter[str] = field(default_factory=Counter)
@@ -103,22 +103,42 @@ class Coverage:
         for text, count in self.history.most_common(50):
             ids = ", ".join(sorted(self.history_actions[text]))
             lines.append(f"| {_cell(text)} | {count} | {_cell(ids)} |")
-        return "\n".join(lines) + "\n"
+        return "\n".join(lines) + "\n\n" + self.flags.markdown()
 
 
 def measure(
-    source: TextIO, catalog: Catalog, sheet_contexts: dict[str, str] | None = None
+    source: TextIO,
+    catalog: Catalog,
+    sheet_contexts: dict[str, str] | None = None,
+    *,
+    settings=None,
+    database=None,
 ) -> Coverage:
     reader = csv.DictReader(source, strict=True)
     if not {"sheet", "year", "text"}.issubset(reader.fieldnames or []):
         raise ValueError("Missing coverage columns.")
     matcher = Matcher(catalog)
     report = Coverage()
+    reviewed = saved_reviews(database)
+    coding = settings or CodingSettings()
     for row in reader:
         if None in row or None in row.values():
             raise ValueError("Malformed coverage row.")
         context = context_for_sheet(row["sheet"], row["text"], sheet_contexts)
         result = matcher.match(row["text"], context)
+        case = code_match(
+            result,
+            catalog,
+            coding,
+            database=database,
+            reviewed=reviewed,
+            release=settings.fee_schedule_release if settings else DEFAULT_RELEASE,
+            mode=settings.credit_mode if settings else "full",
+        )
+        keys = set(case.flags)
+        for dropped in case.dropped:
+            keys.update(dropped.line.flags)
+        report.flags.add(row["sheet"], keys)
         coded = [
             action for action in result.actions if action.action_id in matcher.coded_ids
         ]
@@ -150,6 +170,9 @@ def write_coverage(
     out: Path,
     private: Path,
     sheet_contexts: dict[str, str] | None = None,
+    *,
+    settings=None,
+    database=None,
 ) -> Counts:
     private = private.resolve()
     if source.resolve() == out.resolve() or (
@@ -158,7 +181,9 @@ def write_coverage(
     ):
         raise ValueError("Choose a separate private report path.")
     with source.open(encoding="utf-8-sig", newline="") as data:
-        report = measure(data, catalog, sheet_contexts)
+        report = measure(
+            data, catalog, sheet_contexts, settings=settings, database=database
+        )
     out.parent.mkdir(parents=True, exist_ok=True)
     # Write a user-only file and replace the previous report only after success.
     with NamedTemporaryFile(

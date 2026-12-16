@@ -29,6 +29,7 @@ from giwrvu.refdata.fee_schedule import (
 )
 from giwrvu.refdata.ncci import quarter_for_release
 from giwrvu.reports.coverage import write_coverage
+from giwrvu.reports.flags import database_flags
 from giwrvu.settings import PROJECT_ROOT, CodingSettings, load_settings
 
 
@@ -217,6 +218,8 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     demo = commands.add_parser("demo-seed", help="Seed a separate local review demo.")
     demo.add_argument("--db", type=Path, required=True, metavar="PATH")
+    flags = commands.add_parser("flags", help="Count flags in a saved case log.")
+    flags.add_argument("--db", type=Path, required=True, metavar="PATH")
     server = commands.add_parser("serve", help="Open the local tracker on 127.0.0.1.")
     server.add_argument("--db", type=Path, default=root / DATABASE_PATH, metavar="PATH")
     server.add_argument("--port", type=int, default=8000)
@@ -260,6 +263,13 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
         "--release", type=str.upper, help="Defaults to local settings or RVU27A."
     )
     args = parser.parse_args(argv)
+    if args.command == "flags":
+        try:
+            print(database_flags(args.db).markdown(), end="")
+        except (sqlite3.Error, OSError, ValueError, KeyError, TypeError):
+            print("Cannot read flags. Choose a local case database.", file=sys.stderr)
+            return 1
+        return 0
     if args.command == "serve":
         from giwrvu.web.app import serve
 
@@ -285,13 +295,19 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
             if args.command == "code":
                 run_code(args, root, table)
             elif args.command == "coverage":
-                sheets = None
+                settings = None
                 if (root / "private/data/settings.toml").is_file() or (
                     root / "sample/settings.example.toml"
                 ).is_file():
-                    sheets = load_settings(root).sheet_contexts
+                    settings = load_settings(root)
                 counts = write_coverage(
-                    table, args.input, args.out, root / "private", sheets
+                    table,
+                    args.input,
+                    args.out,
+                    root / "private",
+                    settings.sheet_contexts if settings else None,
+                    settings=settings,
+                    database=root / DATABASE_PATH,
                 )
                 print(f"Cases: {counts.cases}")
                 print(f"With an explicit coded action: {counts.explicit}")

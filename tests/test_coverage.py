@@ -53,6 +53,8 @@ def test_history_counts_cases_once_and_groups_span_ids_across_sheets():
     )
     report = measure(StringIO(cases), load_catalog(SAMPLE / "catalog"))
     assert report.total.cases == report.total.history_mentions == 3
+    flags = report.markdown().split("## Flags\n")[1]
+    assert "| check:history_mention | 1 | 1 | 1 | 3 |" in flags
     assert report.total.explicit == 0
     assert report.total.coded == report.total.fully_mapped == 3
     assert report.sheets["Colonoscopy"].history_mentions == 1
@@ -157,6 +159,25 @@ def test_coverage_cli_writes_report_prints_only_totals(project, capsys):
     )
     assert not captured.err
     assert output.is_file() and output.stat().st_size > 0
+    report = output.read_text().split("## Flags\n")[1]
+    assert "| Sheet | Cases | Needs | Check | Clear |" in report
+    assert "| Flag | Colonoscopy | Group B | Total |" in report
+    assert "| needs:unmapped | 0 | 1 | 1 |" in report
+    assert "| check:not_coded | 1 | 1 | 2 |" in report
+    assert "| Total | 4 | 25.0% | 75.0% | 0.0% |" in report
+    assert report.index("| check:not_coded") < report.index("| needs:unmapped")
+
+
+def test_coverage_runs_the_engine_for_status_checks_and_missing_choices():
+    records = StringIO("sheet,year,text\nEUS,2099,shape\nEGD,2099,choice\n")
+    flags = (
+        measure(records, load_catalog(SAMPLE / "catalog"))
+        .markdown()
+        .split("## Flags\n")[1]
+    )
+    assert "| check:unreviewed | 1 | 0 | 1 |" in flags
+    assert "| needs:variant | 0 | 1 | 1 |" in flags
+    assert "| check:assumed_default | 1 | 0 | 1 |" in flags
 
 
 @pytest.mark.parametrize(
