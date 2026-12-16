@@ -1,0 +1,107 @@
+"""Source offsets are half-open character offsets in the original case text."""
+
+from dataclasses import dataclass, field
+from typing import Literal
+
+from giwrvu.engine.check import Line
+from giwrvu.engine.value import CaseValue
+
+type Span = tuple[int, int]
+type Attributes = dict[str, str | int | bool]
+type Level = Literal["needs", "check", "clear"]
+
+
+@dataclass(frozen=True)
+class ActionInstance:
+    action_id: str
+    attrs: Attributes = field(default_factory=dict)
+    span: Span | None = None
+    origin: Literal["rule", "model", "manual"] = "rule"
+    alias_flag: str = ""
+    fuzzy: bool = False
+
+
+@dataclass(frozen=True)
+class Unmapped:
+    text: str
+    span: Span
+
+
+@dataclass(frozen=True)
+class MatchResult:
+    context: str | None
+    actions: list[ActionInstance]
+    unmapped: list[Unmapped]
+
+
+@dataclass(frozen=True)
+class Reason:
+    key: str
+    message: str
+
+
+@dataclass(frozen=True)
+class Absorbed:
+    action_id: str
+    span: Span | None
+    by: str
+    reason: Reason
+
+
+def level(flags: list[str]) -> Level:
+    if any(flag.startswith("needs:") for flag in flags):
+        return "needs"
+    return "check" if flags else "clear"
+
+
+def flag_keys(reasons: list[Reason]) -> list[str]:
+    return list(
+        dict.fromkeys(r.key for r in reasons if r.key.startswith(("check:", "needs:")))
+    )
+
+
+@dataclass
+class CodedLine:
+    code: str
+    modifiers: list[str] = field(default_factory=list)
+    units: int = 1
+    action_ids: list[str] = field(default_factory=list)
+    spans: list[Span] = field(default_factory=list)
+    comparator: str = ""
+    reasons: list[Reason] = field(default_factory=list)
+
+    @property
+    def flags(self) -> list[str]:
+        return flag_keys(self.reasons)
+
+    @property
+    def level(self) -> Level:
+        return level(self.flags)
+
+    def explain(self, key: str, message: str) -> None:
+        reason = Reason(key, message)
+        if reason not in self.reasons:
+            self.reasons.append(reason)
+
+    def as_line(self) -> Line:
+        return Line(self.code, tuple(self.modifiers), self.units)
+
+
+@dataclass
+class CodedCase:
+    actions: list[ActionInstance]
+    unmapped: list[Unmapped] = field(default_factory=list)
+    lines: list[CodedLine] = field(default_factory=list)
+    absorbed: list[Absorbed] = field(default_factory=list)
+    reasons: list[Reason] = field(default_factory=list)
+    valuation: CaseValue | None = None
+
+    @property
+    def flags(self) -> list[str]:
+        return flag_keys(
+            self.reasons + [r for line in self.lines for r in line.reasons]
+        )
+
+    @property
+    def level(self) -> Level:
+        return level(self.flags)
