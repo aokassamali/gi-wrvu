@@ -1,0 +1,323 @@
+"""Monthly rollups of saved code lines. Original text and private notes stay out."""
+
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+
+from giwrvu.contract import Contract, releases
+from giwrvu.engine.choices import unlisted
+from giwrvu.engine.pay import Pay, Period, pay, rounded, shift
+from giwrvu.engine.value import ZERO
+from giwrvu.pricing import line_credits
+from giwrvu.refdata.fee_schedule import lookup
+
+
+@dataclass
+class Work:
+    full: Decimal = ZERO
+    modifier_adjusted: Decimal = ZERO
+    count: int = 0
+
+    def add(self, full, adjusted):
+        self.count += 1
+        self.full += full or ZERO
+        self.modifier_adjusted += adjusted or ZERO
+
+    def credit(self, mode):
+        return self.full if mode == "full" else self.modifier_adjusted
+
+
+@dataclass
+class Totals:
+    case_count: int
+    cases: Decimal
+    visits: Decimal
+    calls: Decimal | None
+    total: Decimal | None
+    full: Decimal | None
+    modifier_adjusted: Decimal | None
+
+
+@dataclass
+class Case:
+    case_id: int
+    service_date: str
+    family: str
+    status: str
+    duration: int | None
+    reason: str
+    credit: Decimal | None
+    missing: int
+
+
+@dataclass
+class MissingLine:
+    case_id: int
+    status: str
+    code: str
+    comparison: str | None
+    work: Decimal | None
+
+
+@dataclass
+class Code:
+    code: str
+    count: int = 0
+    units: int = 0
+    credit: Decimal | None = None
+
+
+@dataclass
+class Figures:
+    cases: Decimal
+    credit: Decimal
+    per_case: Decimal
+    share: Decimal
+
+
+@dataclass
+class Breakdown:
+    family: str
+    current: Figures
+    previous: Figures
+    change: Figures
+    per_hour: Decimal | None
+
+
+@dataclass
+class Month:
+    period: Period
+    release: str
+    month: Totals
+    ytd: Totals
+    pay: Pay | None
+    weeks: list[str]
+    call_source: str
+    per_week: Decimal | None
+    prior_complete: bool
+    drafts: list[Case] = field(default_factory=list)
+    later: list[Case] = field(default_factory=list)
+    complex_cases: list[Case] = field(default_factory=list)
+    unlisted: list[MissingLine] = field(default_factory=list)
+    unvalued: list[MissingLine] = field(default_factory=list)
+    unlisted_estimate: Decimal = ZERO
+    by_type: list[Breakdown] = field(default_factory=list)
+    top: list[Code] = field(default_factory=list)
+    trend: list[tuple[date, Decimal | None]] = field(default_factory=list)
+    year_only: int = 0
+
+
+def _weekly(contract, previous):
+    if contract.hospital_weekly is not None:
+        return "Hospital", contract.hospital_weekly
+    if all(work.count for work in previous):
+        return "Prior log · estimate", sum(
+            (w.credit(contract.credit_mode) for w in previous), ZERO
+        ) / 52
+    return "Benchmark · estimate", contract.benchmark_weekly
+
+
+def _call(contract, months, start):
+    previous = [months[shift(start, i)] for i in range(-12, 0)]
+    source, average = _weekly(contract, previous)
+    per_week = rounded(average * Decimal("0.75")) if average is not None else None
+    return source, per_week, all(w.count for w in previous)
+
+
+def _totals(work, count, per_week, mode):
+    visits = ZERO
+    calls = ZERO if not count else None if per_week is None else per_week * count
+
+    def total(credit):
+        return None if calls is None else credit + visits + calls
+
+    return Totals(
+        work.count,
+        work.credit(mode),
+        visits,
+        calls,
+        total(work.credit(mode)),
+        total(work.full),
+        total(work.modifier_adjusted),
+    )
+
+
+def _figures(work, total, mode):
+    credit = work.credit(mode)
+    return Figures(
+        Decimal(work.count),
+        credit,
+        credit / work.count if work.count else ZERO,
+        credit * 100 / total if total else ZERO,
+    )
+
+
+def _breakdown(report, groups, timed, mode):
+    for family, monthly in sorted(groups.items()):
+        *before, current = [
+            _figures(monthly[m], total, mode) for m, total in report.trend
+        ]
+        previous = Figures(
+            *(sum(getattr(x, k) for x in before) / 3 for k in vars(current))
+        )
+        change = Figures(
+            *(getattr(current, k) - getattr(previous, k) for k in vars(current))
+        )
+        credit, minutes = timed[family]
+        report.by_type.append(
+            Breakdown(
+                family,
+                current,
+                previous,
+                change,
+                credit * 60 / minutes if minutes else None,
+            )
+        )
+
+
+def _record_lines(report, codes, db, lines, catalog, selected, available):
+    for row, amount in zip(lines, selected, strict=True):
+        code = row["code"]
+        if row["status"] == "confirmed":
+            frequent = codes.setdefault(code, Code(code))
+            frequent.count += 1
+            frequent.units += row["units"]
+            if amount is not None:
+                frequent.credit = (frequent.credit or ZERO) + amount
+        comparator = row["comparator_code"]
+        listed = (
+            comparator or unlisted(catalog, row) or "needs:unlisted" in row["reasons"]
+        )
+        if not listed and amount is not None:
+            continue
+        fee = (
+            lookup(db, report.release, comparator) if comparator and available else None
+        )
+        work = fee.work_rvu if fee and fee.has_value else None
+        line = MissingLine(row["case_id"], row["status"], code, comparator, work)
+        if listed:
+            report.unlisted.append(line)
+            if work is not None:
+                report.unlisted_estimate += work
+        else:
+            report.unvalued.append(line)
+
+
+def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> Month:
+    period = Period.for_month(month, contract.start_month, today=today)
+    mode = contract.credit_mode
+    release = contract.fee_schedule_release
+    available = release in releases(db)
+    first = period.month
+    start = period.start
+    prior = shift(first, -3)
+    # The three comparison months can straddle a contract boundary.
+    earliest = shift(start, -24 if prior < start else -12)
+    end = shift(first, 1)
+    bounds = (earliest.isoformat()[:7], end.isoformat()[:7])
+    months = defaultdict(Work)
+    groups = defaultdict(lambda: defaultdict(Work))
+    timed = defaultdict(lambda: [ZERO, 0])
+    ytd = Work()
+    current = []
+    lines = defaultdict(list)
+    for line in db.execute(
+        """SELECT l.*, c.status FROM cases c JOIN case_lines l USING(case_id)
+           WHERE service_date>=? AND service_date<? AND NOT l.dropped
+           ORDER BY l.case_id, l.line_id""",
+        bounds,
+    ):
+        lines[line["case_id"]].append(line)
+    for row in db.execute(
+        """SELECT case_id, service_date, family, status, duration_minutes, complex, complex_reason
+           FROM cases WHERE service_date>=? AND service_date<? AND length(service_date)>=7
+           ORDER BY service_date, case_id""",
+        bounds,
+    ):
+        day = row["service_date"]
+        stamp = date.fromisoformat(day[:7] + "-01")
+        confirmed = row["status"] == "confirmed"
+        if not confirmed and stamp != first:
+            continue
+        active = lines[row["case_id"]]
+        prices = line_credits(db, active, release, available)
+        selected = [price.credit(mode) for price in prices]
+        full = sum((p.full for p in prices if p.full is not None), ZERO)
+        adjusted = sum((p.adjusted for p in prices if p.adjusted is not None), ZERO)
+        family = row["family"] or "other"
+        if confirmed:
+            months[stamp].add(full, adjusted)
+            if stamp >= start and day <= period.through.isoformat():
+                ytd.add(full, adjusted)
+            if stamp >= prior:
+                groups[family][stamp].add(full, adjusted)
+        if stamp == first:
+            known = [v for v in selected if v is not None]
+            case = Case(
+                row["case_id"],
+                day,
+                family,
+                row["status"],
+                row["duration_minutes"],
+                row["complex_reason"],
+                sum(known, ZERO) if known else None,
+                len(selected) - len(known) if selected else 1,
+            )
+            current.append((case, row["complex"], active, selected))
+            if confirmed and case.duration and case.credit is not None:
+                timed[family][0] += case.credit
+                timed[family][1] += case.duration
+
+    weeks = [
+        r[0]
+        for r in db.execute(
+            "SELECT week_start FROM call_weeks WHERE week_start>=? AND week_start<? ORDER BY week_start",
+            (min(prior, start).isoformat(), end.isoformat()),
+        )
+    ]
+    counts = Counter(d[:7] for d in weeks)
+    source, per_week, complete = _call(contract, months, start)
+    selected_weeks = [d for d in weeks if d.startswith(month)]
+    monthly = _totals(months[first], len(selected_weeks), per_week, mode)
+    elapsed_weeks = sum(
+        start.isoformat() <= d <= period.through.isoformat() for d in weeks
+    )
+    year = _totals(ytd, elapsed_weeks, per_week, mode)
+    figures = (
+        pay(contract, monthly.total, year.total, period)
+        if monthly.total is not None and year.total is not None
+        else None
+    )
+    report = Month(
+        period,
+        release,
+        monthly,
+        year,
+        figures,
+        selected_weeks,
+        source,
+        per_week,
+        complete,
+    )
+    report.year_only = db.execute(
+        "SELECT count(*) FROM cases WHERE service_date=?", (month[:4],)
+    ).fetchone()[0]
+    codes = {}
+    for case, complex_case, active, selected in current:
+        if case.status == "draft":
+            report.drafts.append(case)
+        elif case.status == "review_later":
+            report.later.append(case)
+        if complex_case:
+            report.complex_cases.append(case)
+        _record_lines(report, codes, db, active, catalog, selected, available)
+    report.top = sorted(codes.values(), key=lambda x: (-x.count, x.code))[:10]
+    for i in range(-3, 1):
+        m = shift(first, i)
+        rate = per_week if m >= start else _call(contract, months, shift(start, -12))[1]
+        report.trend.append(
+            (m, _totals(months[m], counts[m.isoformat()[:7]], rate, mode).total)
+        )
+    _breakdown(report, groups, timed, mode)
+    return report

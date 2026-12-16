@@ -1,0 +1,300 @@
+"""Month, call weeks and contract math use only invented figures."""
+
+import json
+from dataclasses import replace
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from giwrvu.catalog import load_catalog
+from giwrvu.contract import Contract, read_contract, save_contract
+from giwrvu.engine.pay import Period, pay
+from giwrvu.intake import connect, initialize, intake
+from giwrvu.refdata.fee_schedule import load_fee_schedule
+from giwrvu.reports.month import month_report
+from giwrvu.settings import load_settings
+
+ROOT = Path(__file__).resolve().parents[1]
+SAMPLE = ROOT / "sample"
+D = Decimal
+
+
+@pytest.fixture
+def log(tmp_path):
+    path = tmp_path / "log.db"
+    load_fee_schedule(SAMPLE / "fee_schedule.csv", path, "SAMPLE")
+    initialize(path)
+    initialize(path)
+    settings = replace(
+        load_settings(ROOT, example=True), date_precision="day", credit_mode="full"
+    )
+    catalog = load_catalog(SAMPLE / "catalog")
+
+    def add(when, text="Colonoscopy", status="confirmed", minutes=None):
+        (key,) = intake(
+            text,
+            1,
+            date.fromisoformat(when),
+            database=path,
+            catalog=catalog,
+            settings=settings,
+        ).case_ids
+        with connect(path) as db:
+            db.execute(
+                "UPDATE cases SET status=?, duration_minutes=? WHERE case_id=?",
+                (status, minutes, key),
+            )
+        return key
+
+    with connect(path) as db:
+        yield db, add, catalog, settings
+
+
+def test_golden_month(log):
+    db, add, catalog, settings = log
+    case = json.loads((ROOT / "tests/golden/m7_month.json").read_text())
+    contract = save_contract(db, settings, case["settings"])
+    db.execute(
+        "UPDATE fee_schedule SET work_rvu=? WHERE code='Z0001'",
+        (case["month"]["confirmed_case_credit"],),
+    )
+    db.execute("INSERT INTO call_weeks VALUES ('2099-01-08')")
+    db.commit()
+    add("2099-01-02")
+    result = month_report(db, "2099-01", contract, catalog)
+    assert result.month.visits == D(case["month"]["visit_credit"])
+    assert len(result.weeks) == case["month"]["call_weeks"]
+    observed = {
+        "call_week_credit": result.month.calls,
+        "month_total": result.month.total,
+        "performance_pay_for_month_total": result.pay.performance_month,
+        "break_even_year": result.pay.year_line,
+        "break_even_month": result.pay.month_line,
+        "gap_to_month_break_even": result.pay.month_gap,
+    }
+    assert {k: str(v) for k, v in observed.items()} == case["expected"]
+
+
+def test_contract_is_local_and_ignores_example_pay(log):
+    db, _, _, settings = log
+    blank = read_contract(db, settings)
+    assert blank.rate_per_wrvu is blank.base_salary is blank.benchmark_weekly is None
+    assert blank.credit_date_basis == "service_date"
+    saved = save_contract(
+        db,
+        settings,
+        {
+            "rate_per_wrvu": "41.75",
+            "base_salary": "25000",
+            "benchmark_weekly": "30.25",
+            "incentive": "0.025",
+            "start_month": "7",
+            "credit_mode": "modifier_adjusted",
+            "fee_schedule_release": "SAMPLE",
+        },
+    )
+    assert read_contract(db, settings) == saved
+    assert saved.rate_per_wrvu == D("41.75") and saved.start_month == 7
+    assert "41.75" not in repr(saved)
+    assert pay(saved, D("3"), D("4"), Period.for_month("2099-07", 7)) is not None
+    assert (
+        pay(
+            replace(saved, base_salary=None), D(3), D(4), Period.for_month("2099-07", 7)
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("rate_per_wrvu", "0"),
+        ("rate_per_wrvu", "-1"),
+        ("base_salary", "NaN"),
+        ("base_salary", "-4"),
+        ("benchmark_weekly", "-1"),
+        ("incentive", "-0.001"),
+        ("incentive", "0.0501"),
+        ("incentive", "Infinity"),
+        ("start_month", "0"),
+        ("start_month", "13"),
+        ("credit_date_basis", "claim_posted"),
+        ("credit_mode", "unrecognized"),
+        ("fee_schedule_release", "not-loaded"),
+    ],
+)
+def test_invalid_contract_keeps_previous_settings(log, key, value):
+    db, _, _, settings = log
+    previous = save_contract(db, settings, {"rate_per_wrvu": "7"})
+    with pytest.raises(ValueError):
+        save_contract(db, settings, {"rate_per_wrvu": "8", key: value})
+    assert read_contract(db, settings) == previous
+
+
+def test_elapsed_days_and_estimated_payout_use_whole_contract_year():
+    contract = Contract(rate_per_wrvu=D("2.5"), base_salary=D("915"), start_month=7)
+    period = Period.for_month("2024-02", 7, today=date(2024, 2, 4))
+    assert period.start == date(2023, 7, 1)
+    assert period.days == 366 and period.elapsed == 219
+    earned = pay(contract, D("10"), D("438"), period)
+    assert earned.ytd_line == D("219.00")
+    assert earned.ytd_gap == D("219.00")
+    assert earned.performance_ytd == D("1095.00")
+    assert earned.projected_payout == D("915.00")
+    assert pay(contract, D("1"), D("1"), period).projected_payout == D("0.00")
+    closed = Period.for_month("2024-06", 7, today=date(2024, 7, 1))
+    assert closed.elapsed == closed.days == 366
+    assert pay(contract, D("0.005"), D("400.002"), closed).projected_payout == D(
+        "85.01"
+    )
+
+
+def test_confirmed_case_under_both_modes_and_pending_reopened(log):
+    db, add, catalog, settings = log
+    key = add("2099-01-04", "Colonoscopy | token | snare")
+    draft = add("2099-01-09", status="draft")
+    later = add("2099-01-10", status="review_later")
+    contract = read_contract(db, settings)
+
+    def report(mode):
+        return month_report(db, "2099-01", replace(contract, credit_mode=mode), catalog)
+
+    result = report("full")
+    assert result.month.case_count == 1
+    assert result.month.cases == result.month.total == result.ytd.total == D("6")
+    assert result.month.full == D("6") and result.month.modifier_adjusted == D("5")
+    assert report("modifier_adjusted").month.total == D("5")
+    assert [(v.case_id, v.credit) for v in result.drafts] == [(draft, D("1"))]
+    assert [(v.case_id, v.credit) for v in result.later] == [(later, D("1"))]
+    assert result.pay is None
+    assert [
+        r[0]
+        for r in db.execute(
+            "SELECT wrvu_adjusted FROM case_lines WHERE case_id=? AND dropped=0 ORDER BY code",
+            (key,),
+        )
+    ] == ["1.00", "4.00"]
+    db.execute("UPDATE cases SET status='draft' WHERE case_id=?", (key,))
+    assert report("full").month.total == 0
+
+
+def test_prior_year_or_benchmark_by_contract_year(log):
+    db, add, catalog, settings = log
+    contract = save_contract(
+        db, settings, {"start_month": "7", "benchmark_weekly": "20"}
+    )
+    db.executemany(
+        "INSERT INTO call_weeks VALUES (?)",
+        [("2099-07-01",), ("2099-08-31",), ("2098-12-20",)],
+    )
+    # The prior year has 11 active months. A pending case cannot complete it.
+    db.commit()
+    for n in range(11):
+        add(f"{2098 + (n + 6) // 12}-{(n + 6) % 12 + 1:02}-02", "Colonoscopy | snare")
+    key = add("2099-06-10", "Colonoscopy | snare", status="draft")
+    add("2099-07-07")
+
+    def run():
+        return month_report(db, "2099-08", contract, catalog)
+
+    assert run().month.calls == D(15)
+    assert run().call_source == "Benchmark · estimate"
+    assert run().ytd.total == D(31)
+    db.execute("UPDATE cases SET status='confirmed' WHERE case_id=?", (key,))
+    done = run()
+    assert done.prior_complete
+    assert done.month.calls == D("0.69")
+    assert done.call_source == "Prior log · estimate"
+    assert done.ytd.calls == done.month.calls * 2
+    assert done.ytd.case_count == 1
+    assert done.weeks == ["2099-08-31"]
+    override = save_contract(db, settings, {"hospital_weekly": "10.02"})
+    preferred = month_report(db, "2099-08", override, catalog)
+    assert preferred.call_source == "Hospital"
+    assert preferred.month.calls == D("7.52")
+    assert preferred.ytd.calls == D("15.04")
+    assert preferred.ytd.total == D("16.04")
+    assert month_report(db, "2099-09", override, catalog).month.calls == 0
+
+
+def test_call_week_without_a_benchmark_explains_incomplete_total(log):
+    db, _, catalog, settings = log
+    db.execute("INSERT INTO call_weeks VALUES ('2099-01-31')")
+    contract = save_contract(db, settings, {"rate_per_wrvu": "1", "base_salary": "10"})
+    report = month_report(db, "2099-01", contract, catalog)
+    assert report.month.calls is None and report.month.total is None
+    assert report.pay is None and not report.prior_complete
+
+
+def test_unlisted_and_other_missing_values_never_enter_credit(log):
+    db, add, catalog, settings = log
+    key = add("2099-02-15", "Colonoscopy | token | snare")
+    also = add("2099-02-16", "Colonoscopy")
+    missing = add("2099-02-17", "EGD")
+    db.execute("""UPDATE case_lines SET code='Z0010', action_id='custom', comparator_code='Z0003',
+                wrvu_full=NULL,wrvu_credited=NULL,wrvu_adjusted=NULL WHERE code IN ('Z0002','Z0001') AND NOT dropped""")
+    result = month_report(db, "2099-02", read_contract(db, settings), catalog)
+    assert [line.case_id for line in result.unlisted] == [key, also]
+    assert result.unlisted[0].work == D("3.00")
+    assert result.unlisted_estimate == D("6.00")
+    assert [line.case_id for line in result.unvalued] == [missing]
+    assert result.month.total == D("4.00")
+
+
+def test_type_trend_durations_and_code_rank_exclude_pending(log):
+    db, add, catalog, settings = log
+    add("2098-12-01", "Colonoscopy | snare")
+    for m in ("01", "02", "03"):
+        add(f"2099-{m}-01", "Colonoscopy | token")
+    key = add("2099-04-01", "Colonoscopy | snare", minutes=30)
+    add("2099-04-02", "Colonoscopy | snare")
+    add("2099-04-03", "Colonoscopy | token", status="draft", minutes=120)
+    db.execute(
+        "UPDATE cases SET complex=1,complex_reason='extra shapes' WHERE case_id=?",
+        (key,),
+    )
+    report = month_report(db, "2099-04", read_contract(db, settings), catalog)
+    assert report.ytd.cases == D(14)
+    (group,) = report.by_type
+    assert group.current.cases == 2 and group.current.credit == D(8)
+    assert group.current.per_case == D(4) and group.current.share == D(100)
+    assert group.previous.credit == group.previous.per_case == D(2)
+    assert group.change.cases == 1 and group.change.credit == D(6)
+    assert group.per_hour == D(8)
+    assert report.complex_cases[0].reason == "extra shapes"
+    assert [(r.code, r.count, r.credit) for r in report.top] == [("Z0004", 2, D(8))]
+
+
+def test_legacy_and_changed_release_reprice_the_same_active_lines(log):
+    db, add, catalog, settings = log
+    add("2099-03-01", "Colonoscopy | token | snare")
+    db.execute("UPDATE case_lines SET wrvu_adjusted=NULL")
+    contract = read_contract(db, settings)
+    assert month_report(db, "2099-03", contract, catalog).month.modifier_adjusted == D(
+        5
+    )
+    db.execute(
+        """INSERT INTO fee_schedule SELECT 'SECOND',code,modifier,status,'7',pe_fac,pe_nonfac,mp,global,mult_proc,endo_base FROM fee_schedule WHERE release='SAMPLE'"""
+    )
+    result = month_report(
+        db, "2099-03", replace(contract, fee_schedule_release="SECOND"), catalog
+    )
+    assert result.month.full == 14 and result.month.modifier_adjusted == 7
+    assert db.execute("SELECT DISTINCT release FROM cases").fetchone()[0] == "SAMPLE"
+
+
+def test_half_cents_are_only_rounded_after_adding_the_cases(log):
+    db, add, catalog, settings = log
+    db.execute("UPDATE fee_schedule SET work_rvu='1.01' WHERE code='Z0001'")
+    db.commit()
+    for day in ("01", "02"):
+        key = add(f"2099-05-{day}", "Colonoscopy | snare")
+        db.execute(
+            "UPDATE case_lines SET dropped=0,drop_reason=NULL WHERE case_id=?", (key,)
+        )
+        db.commit()
+    contract = replace(read_contract(db, settings), credit_mode="modifier_adjusted")
+    result = month_report(db, "2099-05", contract, catalog)
+    assert result.month.total == D("9.01")

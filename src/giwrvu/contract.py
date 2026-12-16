@@ -1,0 +1,111 @@
+"""Database-local contract choices. Example TOML amounts are never pay inputs."""
+
+import re
+from dataclasses import dataclass, fields
+from decimal import Decimal
+
+from giwrvu.engine.value import MODES, ZERO
+from giwrvu.settings import Settings
+
+
+@dataclass(frozen=True, repr=False)
+class Contract:
+    rate_per_wrvu: Decimal | None = None
+    base_salary: Decimal | None = None
+    incentive: Decimal = ZERO
+    benchmark_weekly: Decimal | None = None
+    hospital_weekly: Decimal | None = None
+    credit_mode: str = "full"
+    credit_date_basis: str = "service_date"
+    fee_schedule_release: str = ""
+    start_month: int = 1
+
+
+def releases(db):
+    if not db.execute(
+        "SELECT 1 FROM sqlite_schema WHERE name='fee_schedule'"
+    ).fetchone():
+        return []
+    return [
+        r[0]
+        for r in db.execute(
+            "SELECT DISTINCT release FROM fee_schedule ORDER BY release DESC"
+        )
+    ]
+
+
+def _number(value):
+    if not value:
+        return None
+    if not re.fullmatch(r"(?:[0-9]{1,12}(?:\.[0-9]{0,10})?|\.[0-9]{1,10})", value):
+        raise ValueError(
+            "Enter non-negative numbers without currency symbols or separators."
+        )
+    return Decimal(value)
+
+
+def _parse(values, settings, available):
+    rate = _number(values.get("rate_per_wrvu"))
+    if rate == ZERO:
+        raise ValueError("The rate per wRVU must be greater than zero.")
+    incentive = _number(values.get("incentive")) or ZERO
+    if incentive > Decimal("0.05"):
+        raise ValueError("Enter an incentive from 0 to 0.05.")
+    start = values.get("start_month", "1")
+    if not re.fullmatch(r"[1-9]|1[0-2]", start):
+        raise ValueError("Choose the month the contract year starts.")
+    mode = values.get("credit_mode", settings.credit_mode)
+    if mode not in MODES:
+        raise ValueError("Choose a credit mode.")
+    if values.get("credit_date_basis", "service_date") != "service_date":
+        raise ValueError("Only date of service is available.")
+    default = settings.fee_schedule_release
+    if default == "SAMPLE":
+        default = next((r for r in available if r != "SAMPLE"), default)
+    return Contract(
+        rate_per_wrvu=rate,
+        base_salary=_number(values.get("base_salary")),
+        incentive=incentive,
+        benchmark_weekly=_number(values.get("benchmark_weekly")),
+        hospital_weekly=_number(values.get("hospital_weekly")),
+        start_month=int(start),
+        credit_mode=mode,
+        fee_schedule_release=values.get("fee_schedule_release", default),
+    )
+
+
+def _stored(db):
+    return {
+        k.removeprefix("contract."): v
+        for k, v in db.execute(
+            "SELECT name,value FROM app_settings WHERE name LIKE 'contract.%'"
+        )
+    }
+
+
+def read_contract(db, settings: Settings) -> Contract:
+    return _parse(_stored(db), settings, releases(db))
+
+
+def save_contract(db, settings: Settings, form) -> Contract:
+    previous = _stored(db)
+    available = releases(db)
+    current = _parse(previous, settings, available)
+    values = {f.name: form[f.name].strip() for f in fields(Contract) if f.name in form}
+    updated = _parse(previous | values, settings, available)
+    if updated.fee_schedule_release not in {*available, current.fee_schedule_release}:
+        raise ValueError("Choose a loaded fee schedule.")
+
+    def encode(value):
+        if value is None:
+            return ""
+        return format(value, "f") if isinstance(value, Decimal) else str(value)
+
+    db.executemany(
+        "INSERT OR REPLACE INTO app_settings(name,value) VALUES (?,?)",
+        [
+            (f"contract.{f.name}", encode(getattr(updated, f.name)))
+            for f in fields(Contract)
+        ],
+    )
+    return updated
