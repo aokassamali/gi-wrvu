@@ -5,6 +5,7 @@ import io
 import re
 import sqlite3
 from contextlib import ExitStack, closing, contextmanager
+from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
@@ -24,6 +25,48 @@ def quarter_for_release(release: str) -> str:
         raise ValueError("Choose a quarterly fee schedule release such as RVU27A.")
     year, letter = match.groups()
     return f"20{year}Q{'ABCD'.index(letter) + 1}"
+
+
+@dataclass(frozen=True)
+class LoadedEdits:
+    quarter: str | None = None
+    pairs: bool = False
+    limits: bool = False
+
+    @property
+    def first_day(self):
+        if self.quarter:
+            return date(int(self.quarter[:4]), 3 * int(self.quarter[-1]) - 2, 1)
+        return None
+
+
+def latest_edits(database: Path | None) -> LoadedEdits:
+    """Use a single bundling quarter for coverage. Do not mix quarterly releases."""
+    if not database or not database.is_file():
+        return LoadedEdits()
+    uri = database.resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        tables = {
+            r[0]
+            for r in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")
+        }
+        quarter = None
+        if "ptp_edits" in tables:
+            quarter = db.execute("SELECT MAX(quarter) FROM ptp_edits").fetchone()[0]
+        pairs = bool(quarter)
+        limits = False
+        if "unit_limits" in tables:
+            if not quarter:
+                quarter = db.execute("SELECT MAX(quarter) FROM unit_limits").fetchone()[
+                    0
+                ]
+            limits = (
+                db.execute(
+                    "SELECT 1 FROM unit_limits WHERE quarter=? LIMIT 1", (quarter,)
+                ).fetchone()
+                is not None
+            )
+        return LoadedEdits(quarter, pairs, limits)
 
 
 def ncci_archives(directory: Path, quarter: str) -> tuple[list[Path], Path]:

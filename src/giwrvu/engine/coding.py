@@ -21,7 +21,7 @@ from giwrvu.engine.resolve import flag_message, resolve
 from giwrvu.engine.value import value
 from giwrvu.preferences import saved_comparisons, saved_reviews
 from giwrvu.refdata.fee_schedule import DEFAULT_RELEASE, lookup, release_loaded
-from giwrvu.refdata.ncci import quarter_for_release
+from giwrvu.refdata.ncci import LoadedEdits, quarter_for_release
 from giwrvu.settings import CodingSettings
 
 
@@ -185,13 +185,14 @@ def _different(left, right):
     )
 
 
-def _edits(case, items, database, day, modifier):
+def _edits(case, items, database, day, modifier, coverage_edits):
     try:
         findings = check(
             [item.line.as_line() for item in items],
             day,
             database=database,
             aggregate_units=True,
+            coverage_edits=coverage_edits,
         )
     except MissingData:
         case.reasons.append(
@@ -269,6 +270,7 @@ def code_case(
     decisions=None,
     reviewed=None,
     comparisons=None,
+    coverage_edits: LoadedEdits | None = None,
 ) -> CodedCase:
     """Keep the evidence for every provisional line. No case is saved."""
     if settings is None:
@@ -298,11 +300,20 @@ def code_case(
         )
         return case
     # A synthetic release has no calendar quarter. Tests can supply a date.
-    if service_date is None and release != "SAMPLE" and not decisions:
+    if coverage_edits is not None:
+        service_date = coverage_edits.first_day
+    elif service_date is None and release != "SAMPLE" and not decisions:
         quarter = quarter_for_release(release)
         service_date = date(int(quarter[:4]), 3 * int(quarter[-1]) - 2, 1)
     if database is not None and database.is_file() and service_date is not None:
-        _edits(case, items, database, service_date, settings.separate_service_modifier)
+        _edits(
+            case,
+            items,
+            database,
+            service_date,
+            settings.separate_service_modifier,
+            coverage_edits,
+        )
     else:
         case.reasons.append(
             Reason("check:ncci_unavailable", "Practitioner checks are unavailable.")

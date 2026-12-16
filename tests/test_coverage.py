@@ -1,4 +1,5 @@
 import shutil
+import sqlite3
 from io import StringIO
 from pathlib import Path
 
@@ -6,7 +7,10 @@ import pytest
 
 from giwrvu.catalog import load_catalog
 from giwrvu.cli import main
+from giwrvu.refdata.fee_schedule import DATABASE_PATH, load_fee_schedule
+from giwrvu.refdata.ncci import load_ptp_edits, load_unit_limits
 from giwrvu.reports.coverage import context_for_sheet, measure
+from giwrvu.settings import load_settings
 
 SAMPLE = Path(__file__).resolve().parents[1] / "sample"
 
@@ -26,8 +30,9 @@ def test_per_sheet_counts_shares_and_phrase_frequency():
     assert report.total.no_unmapped == 3
     assert report.total.fully_mapped == 1
     assert report.total.history_mentions == 1
-    assert report.unmapped == {"hazy": 1}
-    assert report.not_coded == {"odd phrase": 2}
+    assert report.unmapped == {"odd phrase": 1}
+    assert report.extra == {"hazy": 1}
+    assert report.not_coded == {"odd phrase": 1}
     markdown = report.markdown()
     assert (
         "| Sheet | Cases | With an explicit coded action | With a coded action including implied ones | No unmapped text | Fully mapped | With check:history_mention |"
@@ -39,7 +44,9 @@ def test_per_sheet_counts_shares_and_phrase_frequency():
     unmapped, not_coded = markdown.split("## Most common not_coded phrases")
     not_coded, history = not_coded.split("## Most common history spans")
     assert "## Most common unmapped phrases" in unmapped
-    assert "| hazy | 1 |" in unmapped and "| odd phrase | 2 |" in not_coded
+    unmapped, extra = unmapped.split("## Most common extra phrases")
+    assert "| hazy | 1 |" in extra
+    assert "| odd phrase | 1 |" in unmapped and "| odd phrase | 1 |" in not_coded
     assert "| sp emr | 1 | colon_emr |" in history
     assert "sp whipple" not in markdown
 
@@ -163,7 +170,8 @@ def test_coverage_cli_writes_report_prints_only_totals(project, capsys):
     assert "| Sheet | Cases | Needs | Check | Clear |" in report
     assert "| Flag | Colonoscopy | Group B | Total |" in report
     assert "| needs:unmapped | 0 | 1 | 1 |" in report
-    assert "| check:not_coded | 1 | 1 | 2 |" in report
+    assert "| check:not_coded | 1 | 0 | 1 |" in report
+    assert "| check:extra_words | 0 | 1 | 1 |" in report
     assert "| Total | 4 | 25.0% | 75.0% | 0.0% |" in report
     assert report.index("| check:not_coded") < report.index("| needs:unmapped")
 
@@ -219,3 +227,91 @@ def test_private_input_stays_private_and_source_is_protected(project, capsys):
         assert not captured.out and "odd phrase" not in captured.err
     assert not (project / "public.md").exists()
     assert source.stat().st_size == (SAMPLE / "coverage.csv").stat().st_size
+
+
+@pytest.fixture
+def priced(project):
+    shutil.copytree(SAMPLE, project / "sample")
+    db = project / DATABASE_PATH
+    load_fee_schedule(SAMPLE / "fee_schedule.csv", db, "SAMPLE")
+    load_ptp_edits([SAMPLE / "ptp_edits.csv"], db, "2099Q1")
+    load_unit_limits(SAMPLE / "unit_limits.csv", db, "2099Q1")
+    return db
+
+
+def test_year_only_rows_use_selected_release_and_newest_edits(project, priced, capsys):
+    # The same pair was previously prohibited. A stale quarter changes the finding.
+    with sqlite3.connect(priced) as db:
+        db.execute(
+            "INSERT INTO ptp_edits VALUES ('2098Q4','Z0004','Z0002',0,'2098-10-01',NULL)"
+        )
+        db.execute("INSERT INTO unit_limits VALUES ('2098Q4','Z0002',5)")
+    source = project / "years.csv"
+    source.write_text(
+        "sheet,year,text\nColonoscopy,1995,snare and token\nColonoscopy,2004,emr | token\n"
+    )
+    output = project / "report.md"
+    assert (
+        main(["coverage", "--input", str(source), "--out", str(output)], root=project)
+        == 0
+    )
+    assert "snare" not in capsys.readouterr().out
+    text = output.read_text()
+    assert "SAMPLE" in text and "2099Q1" in text
+    assert "| check:allowed_with_modifier | 1 | 1 |" in text
+    assert "| needs:never_together | 1 | 1 |" in text
+    assert "| check:modifier_51 | 2 | 2 |" in text
+    assert "| check:implied_procedure | 0 | 0 |" in text
+    assert "check:fees_unavailable" not in text and "check:ncci_unavailable" not in text
+
+
+def test_coverage_missing_reference_is_one_report_notice(project):
+    cases = StringIO(
+        "sheet,year,text\nColonoscopy,2000,token\nColonoscopy,1980,token\n"
+    )
+    report = measure(
+        cases, load_catalog(project / "catalog"), database=project / "absent.db"
+    )
+    assert not (project / "absent.db").exists()
+    text = report.markdown()
+    assert text.count("Missing reference data") == 1
+    assert "Missing reference data" in text.split("| Sheet |")[0]
+    assert "fee schedule" in text and "bundling" in text and "unit limits" in text
+    assert report.flags.total.levels == {"clear": 2}
+    assert "check:fees_unavailable" not in text and "check:ncci_unavailable" not in text
+
+
+def test_coverage_missing_limits_still_checks_latest_pairs(project, priced):
+    with sqlite3.connect(priced) as db:
+        db.execute("DELETE FROM unit_limits")
+    report = measure(
+        StringIO("sheet,year,text\nColonoscopy,1980,emr and token\n"),
+        load_catalog(project / "catalog"),
+        settings=load_settings(project),
+        database=priced,
+    )
+    assert report.flags.total.flags["needs:never_together"] == 1
+    assert "unit limits" in report.markdown().split("| Sheet |")[0]
+    assert "check:ncci_unavailable" not in report.markdown()
+
+
+def test_estimate_recounts_each_case_without_removing_other_manual_values(
+    project, priced
+):
+    with (project / "catalog/aliases.csv").open("a") as f:
+        f.write("any,custom,custom,,needs:unlisted,\n")
+    data = "sheet,year,text\nEUS,2001,shape\nColonoscopy,2001,custom\nEGD,2001,custom\nColonoscopy,2001,custom hazy\n"
+    report = measure(
+        StringIO(data),
+        load_catalog(project / "catalog"),
+        settings=load_settings(project),
+        database=priced,
+    )
+    text = report.markdown()
+    assert text.count("| Sheet | Cases | Needs | Check | Clear |") == 2
+    before, estimate = text.split("### After one-time answers")
+    assert "estimate" in estimate.lower()
+    assert "| Total | 4 | 75.0% | 25.0% | 0.0% |" in before
+    assert "| Total | 4 | 25.0% | 25.0% | 50.0% |" in estimate
+    assert "| EGD | 1 | 100.0% | 0.0% | 0.0% |" in estimate
+    assert report.flags.total.flags["needs:manual_value"] == 3

@@ -10,7 +10,7 @@ from itertools import combinations
 from pathlib import Path
 
 from giwrvu.refdata.fee_schedule import DATABASE_PATH
-from giwrvu.refdata.ncci import CODE
+from giwrvu.refdata.ncci import CODE, LoadedEdits
 from giwrvu.settings import PROJECT_ROOT
 
 PAIR_MODIFIERS = {"59", "XE", "XS", "XP", "XU"}
@@ -95,30 +95,43 @@ def check(
     *,
     database: Path = PROJECT_ROOT / DATABASE_PATH,
     aggregate_units: bool = False,
+    coverage_edits: LoadedEdits | None = None,
 ) -> list[Finding]:
-    """Return one finding per input pair, followed by any over-limit lines."""
+    """Return pair findings then unit warnings. Only coverage can use a partial set,
+    after reporting the missing tables at the top of the report.
+    """
     quarter = f"{service_date.year}Q{(service_date.month - 1) // 3 + 1}"
     day = service_date.isoformat()
+    pairs = coverage_edits is None or coverage_edits.pairs
+    limits = coverage_edits is None or coverage_edits.limits
     uri = database.resolve().as_uri() + "?mode=ro"
     try:
         with closing(sqlite3.connect(uri, uri=True)) as db:
             db.execute("BEGIN")
             if (
-                len(lines) > 1
+                pairs
+                and len(lines) > 1
                 and not db.execute(
                     "SELECT 1 FROM ptp_edits WHERE quarter = ? LIMIT 1", (quarter,)
                 ).fetchone()
             ):
                 raise MissingData(f"Practitioner PTP edits are missing for {quarter}.")
-            if not db.execute(
-                "SELECT 1 FROM unit_limits WHERE quarter = ? LIMIT 1", (quarter,)
-            ).fetchone():
+            if (
+                limits
+                and not db.execute(
+                    "SELECT 1 FROM unit_limits WHERE quarter = ? LIMIT 1", (quarter,)
+                ).fetchone()
+            ):
                 raise MissingData(
                     f"Practitioner unit limits are missing for {quarter}."
                 )
             findings = [
-                _pair(db, quarter, day, a, b) for a, b in combinations(lines, 2)
+                _pair(db, quarter, day, a, b)
+                for a, b in combinations(lines, 2)
+                if pairs
             ]
+            if not limits:
+                return findings
             # M4 splits some services into one line per unit. Check the daily
             # total across those lines while retaining each original line number.
             totals = Counter()

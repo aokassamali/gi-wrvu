@@ -12,10 +12,13 @@ from giwrvu.catalog import Catalog
 from giwrvu.engine.coding import code_match
 from giwrvu.extract.matcher import Matcher
 from giwrvu.preferences import saved_comparisons, saved_reviews
-from giwrvu.refdata.fee_schedule import DEFAULT_RELEASE
+from giwrvu.refdata.fee_schedule import DEFAULT_RELEASE, release_loaded
+from giwrvu.refdata.ncci import latest_edits
 from giwrvu.reports.flags import FlagCensus
 from giwrvu.reports.flags import cell as _cell
 from giwrvu.settings import DEFAULT_SHEET_CONTEXTS, CodingSettings
+
+REFERENCE_FLAGS = {"check:ncci_unavailable", "check:fees_unavailable"}
 
 LOWER_SITE = re.compile(
     r"\b(?:colon|rectal|rectum|sigmoid|cecal|cecum|ascending|transverse|descending)\b",
@@ -58,6 +61,8 @@ class Coverage:
     sheets: dict[str, Counts] = field(default_factory=lambda: defaultdict(Counts))
     unmapped: Counter[str] = field(default_factory=Counter)
     not_coded: Counter[str] = field(default_factory=Counter)
+    extra: Counter[str] = field(default_factory=Counter)
+    references: list[str] = field(default_factory=list)
     history: Counter[str] = field(default_factory=Counter)
     history_actions: dict[str, set[str]] = field(
         default_factory=lambda: defaultdict(set)
@@ -67,7 +72,9 @@ class Coverage:
         lines = [
             "# Matcher coverage",
             "",
-            "A fully mapped case has neither unmapped words nor uncoded context phrases.",
+            *self.references,
+            "",
+            "A fully mapped case has no unmapped words, extra words or uncoded context phrases.",
             "",
             "| Sheet | Cases | With an explicit coded action | With a coded action including implied ones | No unmapped text | Fully mapped | With check:history_mention |",
             "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
@@ -77,6 +84,7 @@ class Coverage:
         ]
         for label, phrases in (
             ("unmapped", self.unmapped),
+            ("extra", self.extra),
             ("not_coded", self.not_coded),
         ):
             lines.extend(
@@ -103,7 +111,7 @@ class Coverage:
         for text, count in self.history.most_common(50):
             ids = ", ".join(sorted(self.history_actions[text]))
             lines.append(f"| {_cell(text)} | {count} | {_cell(ids)} |")
-        return "\n".join(lines) + "\n\n" + self.flags.markdown()
+        return "\n".join(lines) + "\n\n" + self.flags.markdown(exclude=REFERENCE_FLAGS)
 
 
 def measure(
@@ -122,6 +130,22 @@ def measure(
     reviewed = saved_reviews(database)
     comparisons = saved_comparisons(database)
     coding = settings or CodingSettings()
+    release = settings.fee_schedule_release if settings else DEFAULT_RELEASE
+    edits = latest_edits(database)
+    missing = []
+    if not database or not release_loaded(database, release):
+        missing.append("fee schedule")
+    if not edits.pairs:
+        missing.append("bundling pairs")
+    if not edits.limits:
+        missing.append("unit limits")
+    report.references.append(
+        f"Configured fee schedule {_cell(release)}. Reference quarter {edits.quarter or 'unavailable'}."
+    )
+    if missing:
+        report.references.append(
+            "**Missing reference data** — " + ", ".join(missing) + "."
+        )
     for row in reader:
         if None in row or None in row.values():
             raise ValueError("Malformed coverage row.")
@@ -134,13 +158,16 @@ def measure(
             database=database,
             reviewed=reviewed,
             comparisons=comparisons,
-            release=settings.fee_schedule_release if settings else DEFAULT_RELEASE,
+            release=release,
+            coverage_edits=edits,
             mode=settings.credit_mode if settings else "full",
         )
-        keys = set(case.flags)
-        for dropped in case.dropped:
-            keys.update(dropped.line.flags)
-        report.flags.add(row["sheet"], keys)
+        line_flags = [line.flags for line in case.lines] + [
+            d.line.flags for d in case.dropped
+        ]
+        report.flags.add(
+            row["sheet"], set(case.flags) - REFERENCE_FLAGS, line_flags=line_flags
+        )
         coded = [
             action for action in result.actions if action.action_id in matcher.coded_ids
         ]
@@ -151,7 +178,9 @@ def measure(
             counts.explicit += explicit
             counts.coded += bool(coded)
             counts.no_unmapped += not result.unmapped
-            counts.fully_mapped += not (result.unmapped or result.not_coded)
+            counts.fully_mapped += not (
+                result.unmapped or result.extra or result.not_coded
+            )
             counts.history_mentions += mentioned
         for past in result.history:
             if past.action_ids:
@@ -160,6 +189,7 @@ def measure(
                 report.history_actions[text].update(past.action_ids)
         for phrases, gaps in (
             (report.unmapped, result.unmapped),
+            (report.extra, result.extra),
             (report.not_coded, result.not_coded),
         ):
             phrases.update(" ".join(gap.text.casefold().split()) for gap in gaps)
