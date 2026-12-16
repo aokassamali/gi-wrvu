@@ -35,6 +35,12 @@ def add_bench(commands):
             metavar="P",
             help=f"Probability from 0 to 1 (default {default}).",
         )
+    from giwrvu.ml.language import CANDIDATES
+
+    zero = operations.add_parser(
+        "zero", help="Run M6b2 Stage A on validation notes only."
+    )
+    zero.add_argument("--models", nargs="+", choices=tuple(CANDIDATES))
     train = operations.add_parser(
         "train", help="Fit a reader and select it on validation notes."
     )
@@ -160,6 +166,11 @@ def run_bench(args, root):
         return 0
     try:
         catalog = load_catalog(root / "catalog")
+        if args.operation == "zero":
+            from giwrvu.ml.stage_a import stage_a
+
+            stage_a(root, catalog, args.models)
+            return 0
         if args.operation == "train":
             from giwrvu.ml.training import train
 

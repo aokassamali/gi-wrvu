@@ -1,1 +1,1 @@
-"""Optional, offline experiments. Only bench train and learned-reader scoring load these modules."""
+"""Optional, offline experiments. The app does not use the training dependencies."""
