@@ -155,6 +155,21 @@ def apply_limits(state, name, free):
         state["cache_budget"] = cached
 
 
+def signature_for(spec, versions, rows, prompts):
+    return hashlib.sha256(
+        json.dumps(
+            [
+                spec.revision,
+                versions,
+                MAX_ANSWER,
+                rows,
+                [prompts.render("", key, long=True) for key in prompts.lists],
+            ],
+            sort_keys=True,
+        ).encode()
+    ).hexdigest()
+
+
 def run_one(root, name, rows, prompts, bases):
     import torch
 
@@ -171,18 +186,7 @@ def run_one(root, name, rows, prompts, bases):
             "huggingface-hub",
         )
     }
-    signature = hashlib.sha256(
-        json.dumps(
-            [
-                spec.revision,
-                versions,
-                MAX_ANSWER,
-                rows,
-                [prompts.render("", key, long=True) for key in prompts.lists],
-            ],
-            sort_keys=True,
-        ).encode()
-    ).hexdigest()
+    signature = signature_for(spec, versions, rows, prompts)
     state = {
         "reader": name + "_zero",
         "signature": signature,

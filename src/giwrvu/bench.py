@@ -41,6 +41,11 @@ def add_bench(commands):
         "zero", help="Run M6b2 Stage A on validation notes only."
     )
     zero.add_argument("--models", nargs="+", choices=tuple(CANDIDATES))
+    interim = operations.add_parser(
+        "zero-report",
+        help="Compare Stage A validation results without touching the test split.",
+    )
+    interim.add_argument("--out", type=Path, default=Path("bench/out/report-m6b2.md"))
     train = operations.add_parser(
         "train", help="Fit a reader and select it on validation notes."
     )
@@ -185,7 +190,12 @@ def run_bench(args, root):
             dir=out.parent,
             delete_on_close=False,
         ) as tmp:
-            if args.operation == "build":
+            if args.operation == "zero-report":
+                from giwrvu.reports.stage_a import validation_report
+
+                tmp.write(validation_report(root, catalog))
+                summary = "Stage A validation report written."
+            elif args.operation == "build":
                 summary = _generate(args, root, catalog, tmp)
             else:
                 data = _bench_path(root, args.data)
