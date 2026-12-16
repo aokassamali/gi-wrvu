@@ -9,7 +9,7 @@
 <div class="cols">
   <div>
     <div class="coltitle">Your words {% if example %}<span class="pointer">↓ Hover the blue words</span>{% endif %}</div>
-    <div class="words">{% for word in card.words %}{% if word.kind %}<span class="sp {{ word.kind }}"{% if word.links %} data-lines="{{ word.links }}" tabindex="0"{% endif %}>{{ word.text }}</span>{% else %}{{ word.text }}{% endif %}{% endfor %}</div>
+    <div class="words">{% for word in card.words %}{% if word.kind %}<span class="sp {{ word.kind }}"{% if word.words %} data-words="{{ word.words }}"{% endif %}{% if word.links %} data-lines="{{ word.links }}" tabindex="0"{% endif %}>{{ word.text }}</span>{% else %}{{ word.text }}{% endif %}{% endfor %}</div>
     {% for flag in card.flags %}
       <div class="spnote"><span class="flag {{ flag.level }}">{{ flag.message }}</span></div>
     {% endfor %}
@@ -38,6 +38,7 @@
                   {% if line.comparator_code %}<div>Comparator {{ line.comparator_code }}</div>{% endif %}
                 {% endif %}
                 {% for flag in line.flags %}
+                  {% for subjects in flag.pairs %}<div class="pair" {{ targets(subjects) }}>{{ about(subjects) }}</div>{% endfor %}
                   <span class="flag {{ flag.level }}">{{ flag.message }}{% if flag.key == "check:assumed_site" and line.current %}: {{ question("site", line.variant_options, card.context).options[line.current] }}{% endif %}</span>
                 {% endfor %}
               </div>
@@ -54,6 +55,13 @@
     {% endif %}
   </div>
 </div>
+{% if not example %}
+  <details class="report-checklist">
+    <summary>Report checklist</summary>
+    {% if card.checklist %}<ul>{% for sentence in card.checklist %}<li>{{ sentence }}</li>{% endfor %}</ul>
+    {% else %}<p class="subtle">No report reminders for this case.</p>{% endif %}
+  </details>
+{% endif %}
 <div class="foot">
   <span class="total">{{ card.total }}</span>
   {% if example %}<span class="pointer">← Draft credit</span>{% else %}

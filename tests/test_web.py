@@ -1,5 +1,6 @@
 import re
 import shutil
+from html import unescape
 from pathlib import Path
 
 import pytest
@@ -18,12 +19,12 @@ def project(tmp_path):
     shutil.copytree(SAMPLE, tmp_path / "sample")
     shutil.copytree(SAMPLE / "catalog", tmp_path / "catalog")
     (tmp_path / "catalog/prompts.csv").write_text(
-        "group,attr,value,question,option_label,why\n"
+        "group,attr,value,question,option_label,why,document\n"
         "eus,extent,complete,How much of the shape?,Entire shape,The shape can change.\n"
         "eus,extent,limited,How much of the shape?,One corner,The shape can change.\n"
         "other,scope,stoma,Which path?,Path B,Two paths.\n"
         "upper,scope,egd,Which route?,Route A,Two routes.\n"
-        "ercp,count,,How many?,,One per item.\n"
+        "ercp,count,,How many? {phrase},,One per item.,Record the number.\n"
         "any,procedure_type,colon,Pick a group?,C group,Group reason.\n"
         "any,procedure_type,egd,Pick a group?,G group,Group reason.\n"
         "any,procedure_type,ercp,Pick a group?,R group,Group reason.\n"
@@ -37,14 +38,14 @@ def project(tmp_path):
         "sedation,sedation_minutes,,How long?,,Time reason.\n"
         "any,extent_reached,,Which point?,,Point reason.\n"
         "unlisted,comparator,,Which number?,,Number reason.\n"
-        "any,same_lesion,same,Match the two?,Together,Pair reason.\n"
-        "any,same_lesion,different,Match the two?,Apart,Pair reason.\n"
+        "any,same_lesion,same,Match the two? {phrase} and {other_phrase},Together,Pair reason.,Record both shapes.\n"
+        "any,same_lesion,different,Match the two? {phrase} and {other_phrase},Apart,Pair reason.,Record both shapes.\n"
         "ercp,same_duct,same,One route?,Same route,Route reason.\n"
         "ercp,same_duct,different,One route?,Separate routes,Route reason.\n"
         "any,site,left,Which side?,First side,Pick a side.\n"
         "any,site,right,Which side?,Other side,Pick a side.\n"
-        "ercp,duct,biliary,Which duct?,Left,Two choices.\n"
-        "ercp,duct,pancreatic,Which duct?,Right,Two choices.\n"
+        "ercp,duct,biliary,Which duct? {phrase},Left,Two choices.,Record the number.\n"
+        "ercp,duct,pancreatic,Which duct? {phrase},Right,Two choices.,Record the number.\n"
     )
     with (tmp_path / "catalog/actions.csv").open("a") as file:
         file.write(
@@ -496,3 +497,73 @@ def test_empty_prompt_value_preserves_dynamic_options_and_input_names(client):
         "/review/2/sedation", data={"source": "timer@0", "decision": "self"}
     ).text
     assert "How long?" in page and "Time reason." in page and 'name="minutes"' in page
+
+
+def questions(html):
+    return [
+        unescape(part)
+        for part in re.findall(r'<div class="question".*?</div>', html, re.DOTALL)
+    ]
+
+
+def checklist(html):
+    return re.search(
+        r'<details class="report-checklist">\s*<summary>Report checklist</summary>(.*?)</details>',
+        html,
+        re.DOTALL,
+    )[1]
+
+
+def test_pair_uses_original_phrases_and_labels_not_the_absorbed_spans(client):
+    page = client.post("/add", data=form("Colonoscopy | Triangle | token")).text
+    (pair,) = [q for q in questions(page) if "Match the two?" in q]
+    assert 'About "token" · Piece' in pair and '"Triangle" · Combine' in pair
+    assert "Match the two? token and Triangle" in pair
+    assert 'tabindex="0"' in pair
+    keys = set(re.search(r'data-words="([^"]+)"', pair)[1].split())
+    assert keys == {"14-22", "25-30"}
+    for phrase, key in [("Triangle", "14-22"), ("token", "25-30")]:
+        assert re.search(rf'<span [^>]*data-words="{key}"[^>]*>{phrase}</span>', page)
+    assert "For your report: Record both shapes." in pair
+    assert checklist(page).count("Record both shapes.") == 1
+    parent_id = re.search(
+        r'action="/review/1/inclusion".*?name="line_id" value="(\d+)"', page, re.DOTALL
+    )[1]
+    updated = client.post(
+        "/review/1/inclusion",
+        data={"line_id": parent_id, "target": "piece@25", "decision": "same"},
+        headers={"HX-Request": "true"},
+    ).text
+    assert "Match the two?" not in updated
+    assert checklist(updated).count("Record both shapes.") == 1
+    confirmed = client.post("/review/1/confirm")
+    assert confirmed.status_code == 200 and "Reopen" in confirmed.text
+    assert checklist(confirmed.text).count("Record both shapes.") == 1
+
+
+def test_subject_for_count_and_default_and_deduplicated_documents(client):
+    page = client.post("/add", data={**form("Pin"), "context": "ercp"}).text
+    (count,) = [q for q in questions(page) if "How many?" in q]
+    assert 'About "Pin" · Pin' in count and "How many? Pin" in count
+    assert "For your report: Record the number." in count
+    assert any('About "Image"' in q for q in questions(page))
+    assert page.count("For your report: Record the number.") == 2
+    assert checklist(page).count("Record the number.") == 1
+    for data in ({"count": "1"}, {"duct": "biliary"}):
+        page = client.post(
+            "/review/1/details", data={"source": "ercp_stent_place@0", **data}
+        ).text
+    assert "How many?" not in page and "Which duct?" not in page
+    assert checklist(page).count("Record the number.") == 1
+
+
+def test_question_for_action_without_a_line_quotes_the_original_words(client):
+    page = client.post("/add", data={**form("EGD | TIMER"), "context": "egd"}).text
+    assert any('About "TIMER" · Timer' in q for q in questions(page))
+
+
+def test_question_without_document_has_no_report_sentence(client):
+    page = client.post("/add", data={**form("shape"), "context": "eus"}).text
+    assert questions(page)
+    assert all("For your report:" not in q for q in questions(page))
+    assert not re.search(r"<li>", checklist(page))

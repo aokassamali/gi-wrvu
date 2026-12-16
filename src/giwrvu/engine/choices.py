@@ -329,6 +329,7 @@ def controls(row, lines, catalog):
         missing.append(
             {
                 "source": ref,
+                "span": action.get("span"),
                 "label": rows[0].label,
                 "variants": variants(catalog, name),
                 "attribute": rows[0].variant_attr,
@@ -340,7 +341,22 @@ def controls(row, lines, catalog):
                 and "needs:count" in flags,
             }
         )
-    return {
+    screening_keys = [
+        line["review_key"]
+        for line in lines
+        if line["action_id"] in {"colon_diagnostic", "colon_screening_medicare"}
+    ]
+    if not screening_keys:
+        screening_keys = [
+            line["review_key"]
+            for line in lines
+            if not line["dropped"]
+            and any(
+                r.family == "colon" for r in catalog.actions.get(line["action_id"], ())
+            )
+        ]
+    options = {
+        "screening_keys": screening_keys,
         "needs": max(needs, int(row["flag_level"] == "needs")),
         "unresolved": missing,
         "colon": is_colon(row),
@@ -358,6 +374,57 @@ def controls(row, lines, catalog):
         "pending_exam": state.get("pending_exam", {}),
         "exams": exam_options(lines, catalog),
     }
+    # Keep identifiers only. Report text stays in the local prompt file and
+    # cannot become input to pricing or coding decisions.
+    asked = [tuple(key) for key in state.get("asked", ())]
+    options["asked"] = list(
+        dict.fromkeys([*asked, *_questions(options, lines, row["screening"])])
+    )
+    return options
+
+
+def _questions(options, lines, screening):
+    """Identify questions on the snapshot, including the choices in Edit codes."""
+    if options["ask_context"]:
+        yield "procedure_type", ""
+    for action in options["unresolved"]:
+        if action["sedation"]:
+            yield "provider", ""
+            if action["by_me"]:
+                yield "sedation_minutes", ""
+        elif action["count"]:
+            yield "count", ""
+        elif action["variants"]:
+            yield action["attribute"], next(iter(action["variants"]))
+    if options["incomplete"]:
+        multiple = len(options["exams"]) > 1
+        if multiple:
+            yield "incomplete_line", ""
+        pending = options["pending_exam"]
+        if not multiple or pending.get("exam"):
+            yield "incomplete", ""
+            if pending.get("decision"):
+                if options["colon"]:
+                    yield "medicare", ""
+                yield "extent_reached", ""
+    if options["colon"]:
+        yield "screening", ""
+        if options["risks"] and screening == "medicare":
+            yield "risk", ""
+    for line in lines:
+        for pair in line["inclusions"]:
+            yield pair["scope"], ""
+        for name in ("count", "duct"):
+            if line["ask_" + name]:
+                yield name, ""
+        if line["dropped"]:
+            continue
+        if line["sweep"]:
+            yield "sweep_result", ""
+        if line["comparison"]:
+            yield "comparator", ""
+        if line["variant_options"]:
+            yield line["attribute"], next(iter(line["variant_options"]))
 
 
 def record(state, row, lines, operation, fields, catalog, database):

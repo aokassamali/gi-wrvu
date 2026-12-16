@@ -3,6 +3,7 @@
 import csv
 import json
 from collections import Counter
+from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import pairwise
@@ -79,6 +80,79 @@ def example_card(root):
     }
 
 
+@dataclass(frozen=True)
+class Subject:
+    phrase: str
+    label: str
+    words: str
+    line_id: int | None = None
+
+
+def _subjects(text, number, row, lines, options):
+    """Use original action offsets, never the combined spans of an absorbing line."""
+    actions = {a.get("source"): a for a in json.loads(row["details"])}
+    by_key = {line["review_key"]: line for line in lines}
+
+    def subject(label, span, line_id=None):
+        if not span:
+            return Subject(label, label, "", line_id)
+        start, end = span
+        return Subject(text[start:end], label, f"{start}-{end}", line_id)
+
+    def line_subject(line, key):
+        source = key.partition("/")[0]
+        action = actions.get(source)
+        span = action.get("span") if action else None
+        if not action:
+            # Older snapshots have no per-action reference. Use the stored
+            # span matching this action rather than an included line's text.
+            span = next(
+                (
+                    [s["start"], s["end"]]
+                    for s in json.loads(row["spans"])
+                    if line["action_id"] in s["action_ids"]
+                    and [s["start"], s["end"]] in line["spans"]
+                ),
+                None,
+            )
+        return subject(line["label"], span, line["line_id"])
+
+    for line in lines:
+        line["subject"] = line_subject(line, line["review_key"])
+    for line in lines:
+        for pair in line["inclusions"]:
+            pair["subjects"] = [
+                by_key[pair["other_key"]]["subject"],
+                line_subject(line, pair["line_key"]),
+            ]
+        for flag in line["flags"]:
+            if flag["key"] in {
+                "check:allowed_with_modifier",
+                "needs:never_together",
+                "check:possible_exchange",
+            }:
+                links = json.loads(line.get("links") or "{}").get(flag["key"], [])
+                flag["pairs"] = [
+                    [line_subject(line, key), by_key[other]["subject"]]
+                    for key, other in links
+                    if other in by_key
+                ]
+    for action in options["unresolved"]:
+        action["subject"] = subject(action["label"], action["span"])
+
+    case = Subject(text, f"Case {number}", "case")
+    options["subject"] = case
+    exams = {key: by_key[key]["subject"] for key in options["exams"]}
+    options["exam_subjects"] = list(exams.values()) or [case]
+    selected = options["pending_exam"].get("exam")
+    options["exam_subject"] = (
+        exams.get(selected) if len(exams) > 1 else options["exam_subjects"][0]
+    )
+    options["screening_subjects"] = [
+        by_key[key]["subject"] for key in options["screening_keys"]
+    ] or [case]
+
+
 def _words(text, spans, lines):
     # Split at every edge so an overlapping size or multiple sources never
     # duplicate characters. Jinja escapes every text fragment individually.
@@ -98,7 +172,15 @@ def _words(text, spans, lines):
             for line in lines
             if any(left <= start and right >= end for left, right in line["spans"])
         ]
-        yield {"text": text[start:end], "kind": kind, "links": " ".join(links)}
+        words = " ".join(
+            f"{s['start']}-{s['end']}" for s in covering if s["action_ids"]
+        )
+        yield {
+            "text": text[start:end],
+            "kind": kind,
+            "links": " ".join(links),
+            "words": words,
+        }
 
 
 def _amount(value):
@@ -129,6 +211,8 @@ def _card(row, lines, number, catalog):
             if line["wrvu_credited"] is not None
             else "n/a"
         )
+    if catalog:
+        _subjects(text, number, row, lines, options)
     active = [line for line in lines if not line["dropped"]]
     known = [
         Decimal(line["wrvu_credited"])

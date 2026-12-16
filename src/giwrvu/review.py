@@ -6,7 +6,13 @@ from datetime import date
 from pathlib import Path
 
 from giwrvu.catalog import Catalog
-from giwrvu.engine.choices import ReviewError, record, review_lines, reviewable_row
+from giwrvu.engine.choices import (
+    ReviewError,
+    controls,
+    record,
+    review_lines,
+    reviewable_row,
+)
 from giwrvu.engine.coding import code_match
 from giwrvu.engine.review import Decisions
 from giwrvu.extract.matcher import Matcher
@@ -172,6 +178,7 @@ class Review:
 
     def _rerun(self, db, row, lines, operation, fields):
         state = json.loads(row["review_state"])
+        state["asked"] = controls(row, lines, self.catalog)["asked"]
         if operation == "always":
             line = next(
                 (r for r in lines if str(r["line_id"]) == str(fields.get("line_id"))),

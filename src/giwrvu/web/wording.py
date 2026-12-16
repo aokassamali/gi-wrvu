@@ -14,15 +14,40 @@ class Question:
     question: str
     options: dict[str, str]
     why: str
+    document: str = ""
+
+    def about(self, subjects):
+        first, *others = subjects
+        values = {"phrase": first.phrase}
+        if others:
+            values["other_phrase"] = others[0].phrase
+        return self.question.format_map(values)
 
 
 class Prompts:
     def __init__(self, path):
         self.rows = defaultdict(dict)
+        self.documents = defaultdict(dict)
         if path.is_file():
             with path.open(encoding="utf-8-sig", newline="") as source:
                 for row in csv.DictReader(source):
+                    row["document"] = (row.get("document") or "").strip()
                     self.rows[row["attr"], row["value"]][row["group"]] = row
+                    self.documents[row["attr"]][row["value"]] = row["document"]
+
+    def checklist(self, keys):
+        sentences = {}
+        for attr, value in keys:
+            choices = self.documents.get(attr, {})
+            # Option rows share their group's sentence. An attribute such as
+            # scope can have several groups, identified by the offered value.
+            if value:
+                sentence = choices.get(value) or choices.get("")
+            else:
+                sentence = next(iter(choices.values()), "")
+            if sentence:
+                sentences[sentence] = None
+        return list(sentences)
 
     def __call__(self, attr, choices, group=""):
         """Only use a group to disambiguate complete matches for the offered values."""
@@ -38,13 +63,14 @@ class Prompts:
             if not row and len(generic) == 1:
                 row = next(iter(generic.values()))
             if row:
-                return Question(row["question"], choices, row["why"])
+                return Question(row["question"], choices, row["why"], row["document"])
             return Question("Which one applies?", choices, "")
         rows = [m[group] for m in matches]
         return Question(
             rows[0]["question"],
             {r["value"]: r["option_label"] or choices[r["value"]] for r in rows},
             rows[0]["why"],
+            rows[0]["document"],
         )
 
 

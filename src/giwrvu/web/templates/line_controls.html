@@ -2,7 +2,7 @@
   {% call post(card, "inclusion", line=line) %}
     <input type="hidden" name="target" value="{{ pair.target }}">
     <span class="mono">{{ line.code }} · {{ pair.code }}</span>
-    {{ options(pair.scope, {"same":"Same", "different":"Different"}, field="decision") }}
+    {{ options(pair.subjects, pair.scope, {"same":"Same", "different":"Different"}, field="decision") }}
   {% endcall %}
 {% endfor %}
 {% if line.acknowledge %}
@@ -15,27 +15,27 @@
 {% endif %}
 {% if not line.dropped and line.sweep %}
   {% call post(card, "sweep", line=line) %}
-    {{ options("sweep_result", {"keep":"Keep line","drop":"Drop line"}, field="decision") }}
+    {{ options([line.subject], "sweep_result", {"keep":"Keep line","drop":"Drop line"}, field="decision") }}
   {% endcall %}
 {% endif %}
 {% if line.ask_duct %}
   {% call post(card, "details", source=line.source) %}
-    {{ options("duct", {"biliary":"Biliary", "pancreatic":"Pancreatic"}) }}
+    {{ options([line.subject], "duct", {"biliary":"Biliary", "pancreatic":"Pancreatic"}) }}
   {% endcall %}
 {% endif %}
 {% for name, label, asked in [('count','Count',line.ask_count),('site','Site',line.ask_site),('lesion','Lesion',line.ask_lesion)] if asked %}
   {% if name != 'count' %}<details class="explanation"><summary>Enter {{ label|lower }}</summary>{% endif %}
-  {% call post(card, "details", source=line.source) %}{{ entry(name, label, name == 'count', ask=name == 'count') }}{% endcall %}
+  {% call post(card, "details", source=line.source) %}{{ entry(line.subject, name, label, name == 'count', ask=name == 'count') }}{% endcall %}
   {% if name != 'count' %}</details>{% endif %}
 {% endfor %}
 {% if not line.dropped %}
-  {% if line.choose_variant %}{{ variant(card, line.source, line.attribute, line.variant_options, line.current) }}{% endif %}
+  {% if line.choose_variant %}{{ variant(card, line.subject, line.source, line.attribute, line.variant_options, line.current) }}{% endif %}
   {% if line.comparison %}
     {% if not line.needs_comparison %}
       <details class="explanation"><summary>Change comparison{% if not line.comparator_code %} · Left without a value{% endif %}</summary>
     {% endif %}
     {% call post(card, "comparison", line=line) %}
-      {{ entry("code", "Comparison code", value=line.comparator_code or "", limit=5, attr="comparator") }}
+      {{ entry(line.subject, "code", "Comparison code", value=line.comparator_code or "", limit=5, attr="comparator") }}
       <button class="small" name="decision" value="leave" formnovalidate>Leave without a value</button>
       <label><input type="checkbox" name="remember" value="yes"> Use this every time</label>
     {% endcall %}

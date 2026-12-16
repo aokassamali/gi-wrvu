@@ -17,31 +17,41 @@
       data-all="{{ picker.suggestions(part.text, none)|join(' ') }}"{% endif %}>{{ "Pick a procedure" if operation == "pick" else "Add action" }}</button>
   {% endcall %}
 {%- endmacro %}
-{% macro heading(prompt) %}
-  <div class="question">
-    <strong>{{ prompt.question }}</strong>
+{% macro about(subjects) -%}
+  <small class="subject">About {% for subject in subjects %}{% if not loop.first %} · {% endif %}"{{ subject.phrase }}"{% if subject.words %} · {{ subject.label }}{% endif %}{% endfor %}</small>
+{%- endmacro %}
+
+{% macro targets(subjects) -%}
+  tabindex="0" data-words="{{ subjects|map(attribute='words')|select|join(' ') }}" data-lines="{{ subjects|map(attribute='line_id')|select|join(' ') }}"
+{%- endmacro %}
+
+{% macro heading(prompt, subjects, attr) %}
+  <div class="question" data-prompt="{{ attr }}" {{ targets(subjects) }}>
+    {{ about(subjects) }}
+    <strong>{{ prompt.about(subjects) }}</strong>
     {% if prompt.why %}
       <details class="explanation"><summary>Why?</summary><p>{{ prompt.why }}</p></details>
     {% endif %}
+    {% if prompt.document %}<p class="document">For your report: {{ prompt.document }}</p>{% endif %}
   </div>
 {% endmacro %}
 
-{% macro options(attr, choices, current=None, field=None, group="") %}
+{% macro options(subjects, attr, choices, current=None, field=None, group="") %}
   {% set prompt = question(attr, choices, group) %}
-  {{ heading(prompt) }}
+  {{ heading(prompt, subjects, attr) }}
   {% for value, label in prompt.options.items() %}
     <button type="submit" class="small answer" name="{{ field or attr }}" value="{{ value }}"{% if value == current %} aria-pressed="true"{% endif %}>{{ label }}</button>
   {% endfor %}
 {% endmacro %}
 
-{% macro variant(card, source, attribute, variants, current=None) %}
+{% macro variant(card, subject, source, attribute, variants, current=None) %}
   {% call post(card, "variant", source=source) %}
-    {{ options(attribute, variants, current, "variant", card.context) }}
+    {{ options([subject], attribute, variants, current, "variant", card.context) }}
   {% endcall %}
 {% endmacro %}
 
-{% macro entry(field, label, numeric=False, value="", limit=60, attr=None, ask=True) %}
-  {% if ask %}{{ heading(question(attr or field, {"":label})) }}{% endif %}
+{% macro entry(subject, field, label, numeric=False, value="", limit=60, attr=None, ask=True) %}
+  {% if ask %}{{ heading(question(attr or field, {"":label}), [subject], attr or field) }}{% endif %}
   <label>{{ label }} <input name="{{ field }}" value="{{ value }}" required autocomplete="off"
     {% if numeric %}type="number" min="1"{% else %}type="text" size="14" maxlength="{{ limit }}"{% endif %}></label>
   <button class="small">Save</button>

@@ -1,21 +1,39 @@
 "use strict";
 
-// A phrase can support several lines, including both sides of an inclusion.
-function highlight(event, on) {
-  const source = event.target.closest("[data-lines]");
-  if (!source || source.contains(event.relatedTarget)) return;
-  const keys = source.dataset.lines.split(" ");
-  for (const other of source.closest(".card").querySelectorAll("[data-lines]")) {
-    if (other.dataset.lines.split(" ").some(key => keys.includes(key))) {
-      other.classList.toggle("hl", on);
-    }
+// A code can include several other phrases. For a question use only its
+// original offsets, including both subjects of a comparison.
+function sourceFor(target) {
+  if (!(target instanceof Element)) return null;
+  return target.closest("form.choice")?.querySelector(".question") ||
+    target.closest("[data-lines]");
+}
+
+let highlighted;
+function highlight(source) {
+  if (highlighted === source) return;
+  const previous = highlighted?.closest(".card");
+  previous?.querySelectorAll(".hl").forEach(node => node.classList.remove("hl"));
+  highlighted = source;
+  if (!source) return;
+  const card = source.closest(".card");
+  const ids = source.dataset.lines.split(" ").filter(Boolean);
+  const words = source.matches(".question, .pair") ? source.dataset.words.split(" ").filter(Boolean) : null;
+  if (words?.includes("case")) card.querySelector(".words").classList.add("hl");
+  for (const node of card.querySelectorAll(".sp, tr.line")) {
+    const matchWords = words && node.matches(".sp");
+    const keys = matchWords ? node.dataset.words : node.dataset.lines;
+    const wanted = matchWords ? words : ids;
+    if (keys?.split(" ").some(key => wanted.includes(key))) node.classList.add("hl");
   }
 }
+
 for (const name of ["mouseover", "focusin"]) {
-  document.addEventListener(name, event => highlight(event, true));
+  document.addEventListener(name, event => highlight(sourceFor(event.target)));
 }
 for (const name of ["mouseout", "focusout"]) {
-  document.addEventListener(name, event => highlight(event, false));
+  document.addEventListener(name, event => {
+    if (sourceFor(event.target) === highlighted) highlight(sourceFor(event.relatedTarget));
+  });
 }
 
 // Keep ordinary comma-separated case text intact. For tabular exports use the

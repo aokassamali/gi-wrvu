@@ -121,6 +121,11 @@ def test_every_demo_card_state_and_flag_use_visible_language(project):
             )
         html = client.get("/review").text
         assert html.count('<section class="card ') == 10
+        questions = re.findall(r'<div class="question".*?</div>', html, re.DOTALL)
+        assert questions
+        for question in questions:
+            assert "{" not in question
+            assert re.search(r'<small class="subject">About "[^"]+"', question)
         assert all(
             term in html
             for term in ("Reopen", "Resume", "card check", "card needs", "card clear")
@@ -132,3 +137,104 @@ def test_every_demo_card_state_and_flag_use_visible_language(project):
             forbidden = r"\b(?:variants?|attributes?|details|aliases|alias|spans?|unmapped)\b|\b(?:needs|check):\w+"
             assert not re.search(forbidden, visible, re.IGNORECASE)
             assert not re.search(r"\bApply\b", visible)
+
+
+def test_every_review_question_has_a_subject_and_resolved_placeholders(project):
+    """Exercise every question type, including follow-ups, with only made-up data."""
+    fields = {
+        "scope",
+        "extent",
+        "ducts",
+        "duct",
+        "count",
+        "technique",
+        "site",
+        "type",
+        "risk",
+        "payer",
+        "screening",
+        "incomplete",
+        "provider",
+        "procedure_type",
+        "sweep_result",
+        "incomplete_line",
+        "medicare",
+        "sedation_minutes",
+        "extent_reached",
+        "comparator",
+        "same_lesion",
+        "same_site",
+        "same_duct",
+    }
+    folder = project / "catalog"
+    with (folder / "prompts.csv").open("w") as output:
+        output.write("group,attr,value,question,option_label,why,document\n")
+        for field in sorted(fields):
+            other = " or {other_phrase}" if field.startswith("same_") else ""
+            output.write(
+                f"any,{field},,Choose for {{phrase}}{other}?,,Reason.,Record the choice.\n"
+            )
+    with (folder / "actions.csv").open("a") as output:
+        output.write(
+            "option,unlisted,Option,site,left,Z0010,,per_site,,needs:unlisted,lead,test,,\n"
+        )
+        output.write("plan,colon,Plan,payer,first,Z0002,,one,,,sheet,test,,\n")
+        output.write("style,colon,Style,technique,round,Z0003,,one,,,sheet,test,,\n")
+        output.write("group,colon,Group,,,Z0005,,one,piece@same_site,,sheet,test,,\n")
+        output.write(
+            "colon_screening_medicare,colon,Start,risk,average,Z0006,,one,,,sheet,test,,\n"
+        )
+    with (folder / "aliases.csv").open("a") as output:
+        output.write(
+            "colon,option,option,site=left,,\ncolon,plan,plan,,,\ncolon,style,style,,,\ncolon,bundle,group,,,\n"
+        )
+    db = project / "demo.db"
+    assert main(["demo-seed", "--db", str(db)], root=project) == 0
+    seen = set()
+
+    def inspect(page):
+        assert page.status_code == 200
+        prompts = re.findall(r'<div class="question".*?</div>', page.text, re.DOTALL)
+        assert len(prompts) == page.text.count('class="question"') > 0
+        for prompt in prompts:
+            assert "{" not in prompt
+            assert re.search(r'<small class="subject">About "[^"]+"', prompt)
+            seen.add(re.search('data-prompt="([^"]+)"', prompt)[1])
+
+    with TestClient(create_app(db, root=project)) as client:
+        inspect(client.get("/review"))
+        for context, text in [
+            ("colon", "Colonoscopy | halt | EGD"),
+            ("egd", "timer"),
+            ("colon", "Colonoscopy"),
+            ("", "unknown"),
+            ("egd", "choice"),
+            ("egd", "token"),
+            ("eus", "shape"),
+            ("ercp", "pin | cannulation | sweep"),
+            ("colon", "triangle | token"),
+            ("colon", "bundle | token"),
+            ("colon", "plan | style | option"),
+        ]:
+            inspect(
+                client.post(
+                    "/add",
+                    data={
+                        "site_id": 1,
+                        "service_date": "2099-01-12",
+                        "context": context,
+                        "text": text,
+                    },
+                )
+            )
+        inspect(
+            client.post("/review/11/exam_choice", data={"exam": "colon_diagnostic@0/0"})
+        )
+        inspect(client.post("/review/11/exam_choice", data={"decision": "reduced"}))
+        inspect(
+            client.post(
+                "/review/12/sedation", data={"source": "timer@0", "decision": "self"}
+            )
+        )
+        inspect(client.post("/review/13/screening", data={"screening": "medicare"}))
+        assert seen == fields

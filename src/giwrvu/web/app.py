@@ -200,6 +200,8 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
         partial = request.headers.get("HX-Request") == "true"
         with connect(database) as db:
             snapshot = review_page(db, case_id, catalog)
+            for card in snapshot["cards"]:
+                card["checklist"] = prompts.checklist(card["asked"])
             guide = not db.execute(
                 "SELECT 1 FROM app_settings WHERE name='guide_dismissed' AND value='yes'"
             ).fetchone()

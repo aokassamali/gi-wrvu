@@ -1,4 +1,4 @@
-{% from "forms.html" import post, pick, variant, options, entry with context %}
+{% from "forms.html" import post, pick, variant, options, entry, about, targets with context %}
 {% if partial %}<span id="pending" class="count" hx-swap-oob="true" aria-label="{{ pending }} flagged cases">{{ pending or '' }}</span>{% endif %}
 <div id="queue"{% if focus %} data-focus="case-{{ focus }}"{% endif %}>
 <div class="bar">

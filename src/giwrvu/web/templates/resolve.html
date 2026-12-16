@@ -1,6 +1,6 @@
 {% if card.ask_context %}
   {% call post(card, "context", css="resolve") %}
-    {{ options("procedure_type", procedures, field="context") }}
+    {{ options([card.subject], "procedure_type", procedures, field="context") }}
   {% endcall %}
 {% endif %}
 {% for part in card.parts %}
@@ -22,18 +22,18 @@
     <strong>{{ action.label }}</strong>
     {% if action.sedation %}
       {% call post(card, "sedation", source=action.source) %}
-        {{ options("provider", {"self":"I provided it","team":"Team provided it"}, "self" if action.by_me else None, "decision") }}
+        {{ options([action.subject], "provider", {"self":"I provided it","team":"Team provided it"}, "self" if action.by_me else None, "decision") }}
       {% endcall %}
       {% if action.by_me %}
         {% call post(card, "sedation", source=action.source) %}
           <input type="hidden" name="decision" value="self">
-          {{ entry("minutes", "Minutes", True, action.minutes, attr="sedation_minutes") }}
+          {{ entry(action.subject, "minutes", "Minutes", True, action.minutes, attr="sedation_minutes") }}
         {% endcall %}
       {% endif %}
     {% elif action.count %}
-      {% call post(card, "details", source=action.source) %}{{ entry("count", "Count", True) }}{% endcall %}
+      {% call post(card, "details", source=action.source) %}{{ entry(action.subject, "count", "Count", True) }}{% endcall %}
     {% elif action.variants %}
-      {{ variant(card, action.source, action.attribute, action.variants) }}
+      {{ variant(card, action.subject, action.source, action.attribute, action.variants) }}
     {% endif %}
     {% call post(card, "omit", source=action.source) %}<button class="small">Omit this action</button>{% endcall %}
   </div>
@@ -41,31 +41,33 @@
 {% if card.incomplete %}
   <div class="resolve">
     {% if card.exams|length > 1 %}
-      {% call post(card, "exam_choice") %}{{ options("incomplete_line", card.exams, card.pending_exam.exam, "exam") }}{% endcall %}
+      {% call post(card, "exam_choice") %}{{ options(card.exam_subjects, "incomplete_line", card.exams, card.pending_exam.exam, "exam") }}{% endcall %}
     {% endif %}
+    {% if card.exam_subject %}
     {% call post(card, "exam_choice") %}
-      {{ options("incomplete", {"reduced":"Reduced","discontinued":"Discontinued"}, card.pending_exam.decision, "decision") }}
+      {{ options([card.exam_subject], "incomplete", {"reduced":"Reduced","discontinued":"Discontinued"}, card.pending_exam.decision, "decision") }}
     {% endcall %}
-    {% if card.pending_exam.decision and (card.exams|length <= 1 or card.pending_exam.exam) %}
+    {% endif %}
+    {% if card.pending_exam.decision and card.exam_subject %}
       {% if card.colon %}
         {% call post(card, "exam_choice") %}
-          {{ options("medicare", {"yes":"Yes","no":"No"}, card.pending_exam.medicare) }}
+          {{ options([card.exam_subject], "medicare", {"yes":"Yes","no":"No"}, card.pending_exam.medicare) }}
         {% endcall %}
       {% endif %}
       {% call post(card, "incomplete") %}
-        {{ entry("extent", "Extent reached", limit=160, attr="extent_reached") }}
+        {{ entry(card.exam_subject, "extent", "Extent reached", limit=160, attr="extent_reached") }}
       {% endcall %}
     {% endif %}
   </div>
 {% endif %}
 {% if card.colon %}
   {% call post(card, "screening", css="screening") %}
-    {{ options("screening", {"none":"Not screening","medicare":"Screening, Medicare","other":"Screening, other payer"}, card.screening) }}
+    {{ options(card.screening_subjects, "screening", {"none":"Not screening","medicare":"Screening, Medicare","other":"Screening, other payer"}, card.screening) }}
   {% endcall %}
   {% if card.risks and card.screening == 'medicare' %}
     {% call post(card, "screening") %}
       <input type="hidden" name="screening" value="medicare">
-      {{ options("risk", card.risks, card.risk) }}
+      {{ options(card.screening_subjects, "risk", card.risks, card.risk) }}
     {% endcall %}
   {% endif %}
 {% endif %}
