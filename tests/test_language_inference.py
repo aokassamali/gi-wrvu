@@ -82,3 +82,43 @@ def test_cpu_embedding_returns_the_requested_rows_unchanged():
     assert table.weight.device.type == "cpu"
     assert torch.equal(table(inputs), expected)
     assert table.weight.device.type == "cpu"
+
+
+def test_gemma_loads_the_text_parameters_from_multimodal_checkpoint():
+    torch = pytest.importorskip("torch")
+    hf = pytest.importorskip("transformers")
+
+    cfg = hf.Gemma4TextConfig(
+        vocab_size=64,
+        vocab_size_per_layer_input=64,
+        num_hidden_layers=2,
+        num_attention_heads=2,
+        num_key_value_heads=1,
+        hidden_size=32,
+        intermediate_size=48,
+        head_dim=16,
+        global_head_dim=16,
+        layer_types=["sliding_attention", "full_attention"],
+        num_kv_shared_layers=0,
+        hidden_size_per_layer_input=4,
+        sliding_window=32,
+    )
+    original = hf.Gemma4ForCausalLM(cfg)
+    checkpoint = {
+        name.replace("model.", "model.language_model.", 1): value
+        for name, value in original.state_dict().items()
+        if name.startswith("model.")
+    }
+    checkpoint["model.vision_tower.weight"] = torch.ones(2)
+    loaded, info = hf.Gemma4ForCausalLM.from_pretrained(
+        None,
+        config=cfg,
+        state_dict=checkpoint,
+        output_loading_info=True,
+        key_mapping=inference.GEMMA_TEXT_KEYS,
+    )
+    assert not info["missing_keys"] and not info["mismatched_keys"]
+    assert all(
+        torch.equal(loaded.state_dict()[key], value)
+        for key, value in original.state_dict().items()
+    )

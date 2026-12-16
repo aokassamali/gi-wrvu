@@ -6,6 +6,8 @@ from giwrvu.extract.benchmark import BenchmarkError
 from giwrvu.ml.snapshots import CANDIDATES, environment, folder
 
 MAX_ANSWER = 64
+# The publisher packages the text tensors under its multimodal wrapper.
+GEMMA_TEXT_KEYS = {r"^model\.language_model\.": "model."}
 
 
 def chat(tokenizer, prompt):
@@ -75,6 +77,7 @@ def load(root, name, quantized):
     options = {}
     device_map = {"": 0}
     if cls is Gemma4ForCausalLM:
+        options["key_mapping"] = GEMMA_TEXT_KEYS
         device_map = {
             "model.embed_tokens_per_layer": "cpu",
             "model.embed_tokens": 0,
