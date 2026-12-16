@@ -106,6 +106,7 @@ class Reason:
     key: str
     message: str
     action_id: str = ""
+    pair: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -149,8 +150,9 @@ class CodedLine:
     def level(self) -> Level:
         return level(self.flags)
 
-    def explain(self, key: str, message: str) -> None:
-        reason = Reason(key, message)
+    def explain(self, key: str, message: str, *, other=None) -> None:
+        pair = (self.review_key, other.review_key) if other else None
+        reason = Reason(key, message, pair=pair)
         if reason not in self.reasons:
             self.reasons.append(reason)
 

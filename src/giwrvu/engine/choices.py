@@ -192,6 +192,22 @@ def exam_options(lines, catalog):
 def _inclusions(line, lines, actions, state):
     """A single inclusion flag can represent several separate questions."""
     flags = json.loads(line["reasons"])
+    if line.get("links") is not None:
+        by_key = {other["review_key"]: other for other in lines}
+        return [
+            {
+                "scope": flag.removeprefix("check:assumed_"),
+                "target": other_key.partition("/")[0],
+                "code": by_key[other_key]["code"],
+                "line_key": line_key,
+                "other_key": other_key,
+            }
+            for flag, pairs in json.loads(line["links"]).items()
+            if flag in flags and flag.startswith("check:assumed_same_")
+            for line_key, other_key in pairs
+            if other_key in by_key
+        ]
+    # M5.2 stored the parent code and the included spans.
     source = line["review_key"].partition("/")[0]
     answers = state.get("inclusions", {}).get(source, {})
     spans = json.loads(line["spans"])
@@ -211,7 +227,15 @@ def _inclusions(line, lines, actions, state):
             actions[source]["attrs"].get(attr) and actions[target]["attrs"].get(attr)
         ):
             continue
-        pending.append({"scope": scope, "target": target, "code": other["code"]})
+        pending.append(
+            {
+                "scope": scope,
+                "target": target,
+                "code": other["code"],
+                "line_key": line["review_key"],
+                "other_key": other["review_key"],
+            }
+        )
     return pending
 
 
@@ -500,6 +524,7 @@ def record(state, row, lines, operation, fields, catalog, database):
             None,
         )
         require(choice and decision in {"same", "different"})
+        source = choice["line_key"].partition("/")[0]
         state.setdefault("inclusions", {}).setdefault(source, {})[target] = {
             "scope": choice["scope"],
             "decision": decision,

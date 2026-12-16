@@ -89,10 +89,10 @@ class Candidate:
     def unlisted(self) -> bool:
         return self.row.family == "unlisted" or self.row.variant_value == "unlisted"
 
-    def modify(self, modifier: str, key: str, message: str):
+    def modify(self, modifier: str, key: str, message: str, *, other=None):
         if not self.unlisted and modifier not in self.line.modifiers:
             self.line.modifiers.append(modifier)
-            self.line.explain(key, message)
+            self.line.explain(key, message, other=other)
 
     def merge(self, other: "Candidate"):
         self.sources.extend(other.sources)
@@ -102,7 +102,8 @@ class Candidate:
                 self.line.action_ids.append(action_id)
         self.line.spans.extend(other.line.spans)
         for reason in other.line.reasons:
-            self.line.explain(reason.key, reason.message)
+            if reason not in self.line.reasons:
+                self.line.reasons.append(reason)
         self.line.explain(
             "repeat_once", f"Repeated occurrences of {self.row.code} count once."
         )

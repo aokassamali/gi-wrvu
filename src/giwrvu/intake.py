@@ -44,6 +44,12 @@ def initialize(database: Path, site_name: str = "Local site") -> None:
             db.executescript(
                 MIGRATION.with_name("005_review.sql").read_text(encoding="utf-8")
             )
+        if not any(
+            c["name"] == "links" for c in db.execute("PRAGMA table_info(case_lines)")
+        ):
+            db.executescript(
+                MIGRATION.with_name("008_line_evidence.sql").read_text(encoding="utf-8")
+            )
         for name in ("006_review_preferences.sql", "007_comparison_answers.sql"):
             db.executescript(MIGRATION.with_name(name).read_text(encoding="utf-8"))
         db.execute(
@@ -113,6 +119,10 @@ def _decimal(value):
 
 def _save_lines(db, case_id, case, release):
     def save(line, amount=None, drop=None):
+        links = {}
+        for reason in line.reasons:
+            if reason.pair:
+                links.setdefault(reason.key, []).append(reason.pair)
         spans = list(line.spans)
         for action in case.actions:
             if action.span in line.spans:
@@ -121,8 +131,8 @@ def _save_lines(db, case_id, case, release):
             """INSERT INTO case_lines (
                 case_id, code, modifiers, units, wrvu_full, wrvu_credited, release,
                 origin, action_id, label, comparator_code, flag_level, reasons, spans,
-                dropped, drop_reason, included_by, review_key
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                dropped, drop_reason, included_by, review_key, links, family_base
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 case_id,
                 line.code,
@@ -142,6 +152,8 @@ def _save_lines(db, case_id, case, release):
                 drop.reason.key if drop else None,
                 drop.included_by if drop else None,
                 line.review_key,
+                json.dumps(links),
+                amount.family_base if amount else None,
             ),
         )
 

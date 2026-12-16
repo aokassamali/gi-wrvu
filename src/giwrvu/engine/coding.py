@@ -71,6 +71,7 @@ def _included(case, items, target, decisions):
                     source.line.explain(
                         f"check:assumed_{scope}",
                         f"Assumed the same {attr} for {source.row.code} and {target.row.code} because a detail is missing.",
+                        other=target.line,
                     )
             _absorb(case, source, target, scope)
             return True
@@ -80,6 +81,7 @@ def _included(case, items, target, decisions):
 def _combine(items, settings):
     merged = {}
     seen = Counter()
+    first_units = {}
     for item in items:
         row, attrs = item.row, item.sources[0].attrs
         key = (row.code, row.modifier)
@@ -105,7 +107,9 @@ def _combine(items, settings):
                 mod,
                 "check:separate_service",
                 f"Added {mod} to an additional unit of {row.code}.",
+                other=first_units[row.code],
             )
+        first_units.setdefault(row.code, item.line)
         seen[row.code] += 1
     return list(merged.values())
 
@@ -167,6 +171,7 @@ def _check_primary_and_exchange(items):
                 item.line.explain(
                     "check:possible_exchange",
                     f"Check whether {left.row.code} and {right.row.code} represent an exchange in the same duct.",
+                    other=right.line if item is left else left.line,
                 )
 
 
@@ -212,7 +217,11 @@ def _edits(case, items, database, day, modifier, coverage_edits):
         left, right = next(pairs)
         if finding.reason == "never_together":
             for item in (left, right):
-                item.line.explain("needs:never_together", finding.message)
+                item.line.explain(
+                    "needs:never_together",
+                    finding.message,
+                    other=right.line if item is left else left.line,
+                )
         elif finding.reason == "allowed_with_modifier":
             first, second = (
                 (left, right) if left.row.code == finding.codes[0] else (right, left)
@@ -222,11 +231,13 @@ def _edits(case, items, database, day, modifier, coverage_edits):
                     modifier,
                     "check:separate_service",
                     f"Added {modifier} to {second.row.code} for a separate service from {first.row.code}.",
+                    other=first.line,
                 )
             else:
                 second.line.explain(
                     "check:allowed_with_modifier",
                     f"Review {first.row.code} and {second.row.code}. A modifier requires a justified separate service.",
+                    other=first.line,
                 )
 
 
@@ -254,6 +265,7 @@ def _secondary(items):
                 "51",
                 "check:modifier_51",
                 f"Added 51 to secondary line {item.row.code}.",
+                other=highest.line,
             )
 
 

@@ -28,6 +28,7 @@ class LineValue:
     full: Decimal | None
     credited: Decimal | None
     reasons: list[Reason] = field(default_factory=list)
+    family_base: str | None = None
 
     def manual(self, detail: str) -> None:
         self.credited = None
@@ -142,6 +143,8 @@ def value(
             result.manual(detail)
             continue
 
+        if fee.mult_proc == "3":
+            result.family_base = fee.endo_base or None
         result.full = work * line.units
         result.credited = result.full
         if modifier:

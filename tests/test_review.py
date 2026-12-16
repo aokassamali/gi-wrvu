@@ -785,3 +785,34 @@ def test_site_evidence_does_not_depend_on_phrase_boundary(work):
         key = add(work, text)
         assert "check:assumed_site" in line(work, key, "option")["reasons"]
         assert "check:extra_words" not in snapshot(work, key)[0]["reasons"]
+
+
+def test_engine_records_both_lines_for_inclusions_and_bundling(work):
+    key = add(work, "triangle | token | emr")
+    with connect(work.database) as db:
+        rows = {
+            item["action_id"]: item
+            for item in db.execute("SELECT * FROM case_lines WHERE case_id=?", (key,))
+        }
+    assert json.loads(rows["combine"]["links"])["check:assumed_same_lesion"] == [
+        [rows["combine"]["review_key"], rows["piece"]["review_key"]]
+    ]
+    other = add(work, "snare | token")
+    pair = line(work, other, "piece")
+    assert json.loads(pair["links"])["check:allowed_with_modifier"] == [
+        [pair["review_key"], line(work, other, "colon_snare")["review_key"]]
+    ]
+    assert pair["family_base"] == "Z0001"
+
+
+def test_two_identical_codes_only_link_the_assuming_line(work):
+    key = add(work, "2 pin | cannulation", "ercp")
+    pins = [
+        item
+        for item in card(work, key)["lines"]
+        if item["action_id"] == "ercp_stent_place"
+    ]
+    first, second = pins
+    assert first["inclusions"][0]["other_key"] == "ring@8/0"
+    assert first["inclusions"][0]["line_key"] == first["review_key"]
+    assert not second["inclusions"]
