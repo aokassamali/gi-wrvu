@@ -1,0 +1,74 @@
+{% set h = r.hospital %}
+{% set f = hospital_fields %}
+{% set show_dollars = pay and not printing %}
+{% if not printing or h.ytd %}
+<section class="ledger hospital" id="hospital">
+  <h2>What the hospital reported <span>{{ p.month.strftime('%B %Y') }}</span></h2>
+  {% if not printing %}
+    {% if hospital_error %}<p role="alert" class="resolve">{{ hospital_error }}</p>{% endif %}
+    <form action="/month/hospital#hospital" method="post" class="hospital-form preferences" autocomplete="off">
+      <input type="hidden" name="month" value="{{ month }}">
+      <label>Cases
+        <input name="case_count" type="number" required min="0" value="{{ f.case_count if f else '' }}">
+      </label>
+      <label>Total wRVUs
+        <input name="wrvu" type="number" required step="any" value="{{ f.wrvu if f else '' }}">
+      </label>
+      <label>Visits (optional)
+        <input name="visit_count" type="number" min="0" value="{{ f.visit_count if f and f.visit_count is not none else '' }}">
+      </label>
+      <label>Source
+        <input name="source" value="{{ f.source if f else '' }}" placeholder="Monthly productivity report" spellcheck="false">
+      </label>
+      <button class="primary">{{ 'Update figures' if h.entry else 'Save figures' }}</button>
+    </form>
+    <p class="subtle">{% if h.entry %}Saved {{ h.entry.entered_at }} UTC · {% endif %}Leave out names and identifiers. These figures do not change your credit.</p>
+  {% endif %}
+
+  {% if h.ytd %}
+  <div class="scroll-table">
+    <table class="numbers hospital-gaps">
+      <thead>
+        <tr><th>Period</th><th>Measure</th><th>My log</th><th>Hospital</th><th>Gap</th>
+          {% if show_dollars %}<th>Gap at my rate</th>{% endif %}</tr>
+      </thead>
+      {% for label, item in [('Month',h.month), ('Contract YTD',h.ytd)] if item %}
+      <tbody>
+        <tr>
+          <th scope="rowgroup" rowspan="{{ 4 if item.hospital_visits is not none else 3 }}">{{ label }}{% if loop.last and h.missing_months %}<small>Reported months only</small>{% endif %}</th>
+          <th>Confirmed cases</th><td>{{ item.log_cases }}</td><td>{{ item.hospital_cases }}</td><td>{{ '%+d'|format(item.case_gap) if item.case_gap else '0' }}</td>
+          {% if show_dollars %}<td>—</td>{% endif %}
+        </tr>
+        {% if item.hospital_visits is not none %}
+          <tr><th>Visits</th><td>{{ item.log_visits }}</td><td>{{ item.hospital_visits }}</td><td>{{ '%+d'|format(item.visit_gap) if item.visit_gap else '0' }}</td>{% if show_dollars %}<td>—</td>{% endif %}</tr>
+        {% endif %}
+        {% for key, name in [('full','Full'), ('modifier_adjusted','Modifier-adjusted')] %}
+          {% set diff = item[key] %}
+          <tr{% if key == mode %} class="chosen"{% endif %}>
+            <th>{{ name }} wRVUs</th><td>{{ number(diff.log) }}</td><td>{{ number(item.hospital_wrvu) }}</td>
+            <td>{{ number(diff.gap, True) }}</td>
+            {% if show_dollars %}<td>{% if diff.pay_gap is not none %}{{ '−' if diff.pay_gap < 0 else '+' if diff.pay_gap > 0 else '' }}${{ number(diff.pay_gap|abs) }}{% else %}—{% endif %}</td>{% endif %}
+          </tr>
+        {% endfor %}
+      </tbody>
+      {% endfor %}
+    </table>
+  </div>
+  <p class="subtle">Gap = my log minus hospital. Positive means my log is higher.{% if show_dollars %} The dollar gap uses the rate per wRVU before incentive.{% endif %}</p>
+  {% if h.missing_months %}<p class="subtle">Months without a report are excluded from both sides of this comparison. Missing reports · {{ h.missing_months|join(', ') }}</p>{% endif %}
+  {% endif %}
+
+  {% if h.month %}
+    {% set why = h.possible %}
+    <h3>Possible explanations <span class="subtle">This month</span></h3>
+    <dl class="possible">
+      <div><dt>Estimate of unvalued work · unlisted</dt><dd>{{ number(why.unlisted) }} wRVUs</dd></div>
+      <div><dt>Other lines with no value</dt><dd>{{ why.unvalued }} lines</dd></div>
+      <div><dt>Cases still unconfirmed</dt><dd>{{ why.pending }} cases · {{ number(why.provisional) }} known wRVUs</dd></div>
+      <div><dt>Visit uplift</dt><dd>{{ number(why.uplift) }} wRVUs</dd></div>
+      <div><dt>Difference between credit modes</dt><dd>{{ number(why.modes) }} wRVUs</dd></div>
+    </dl>
+    <p class="subtle">These amounts can overlap. They do not establish the cause of the gap.</p>
+  {% endif %}
+</section>
+{% endif %}

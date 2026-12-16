@@ -74,6 +74,7 @@
   {% if r.ytd.calls is none or r.month.calls is none %}
     <p class="resolve check">Enter a weekly average or benchmark in {% if printing %}Settings{% else %}<a href="/settings#contract">Settings</a>{% endif %} to complete the totals.</p>
   {% endif %}
+  {% include "hospital_month.html" %}
   {% if not printing %}
     {% if pay %}
     <section class="summary-grid">

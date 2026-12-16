@@ -968,3 +968,67 @@ def test_printed_unlisted_comparison_is_separate_from_active_work(client, projec
             for s in ("Z0010", "Z0003", "3.00 wRVUs", "Estimate of unvalued work")
         )
         assert "north pole" not in response.text
+
+
+def test_hospital_figures_in_month_and_print(client, project):
+    page = client.get("/month?month=2099-01")
+    assert "What the hospital reported" in page.text
+    assert "Possible explanations" not in page.text
+    client.post("/add", data=form("Colonoscopy | snare"))
+    with connect(project[1]) as db:
+        db.execute("UPDATE cases SET status='confirmed'")
+    data = {
+        "month": "2099-01",
+        "case_count": "0",
+        "wrvu": "2.25",
+        "visit_count": "",
+        "source": "synthetic report",
+    }
+    first = client.post("/month/hospital", data=data)
+    assert first.is_success and "$" not in first.text
+    assert "Possible explanations" in first.text
+    assert first.context["report"].hospital.month.full.gap == 1.75
+    client.post(
+        "/settings/contract", data={"rate_per_wrvu": "20", "base_salary": "1000"}
+    )
+    updated = client.post(
+        "/month/hospital", data={**data, "wrvu": "2.50", "visit_count": "0"}
+    )
+    assert "synthetic report" in updated.text and "$30.00" in updated.text
+    for label in (
+        "Cases still unconfirmed",
+        "Visit uplift",
+        "Difference between credit modes",
+        "Other lines with no value",
+        "Estimate of unvalued work",
+    ):
+        assert label in updated.text
+    printed = client.get("/month/print?month=2099-01")
+    for label in ("What the hospital reported", "Possible explanations", "+1.50"):
+        assert label in printed.text
+    for private in ("synthetic report", "<form", "Performance pay"):
+        assert private not in printed.text
+
+
+def test_hospital_source_is_checked_and_invalid_totals_do_not_replace_an_entry(
+    client, project
+):
+    data = {"month": "2099-02", "case_count": "3", "wrvu": "9.10"}
+    assert client.post("/month/hospital", data=data).is_success
+    for change in (
+        {"source": "paper 12345678"},
+        {"source": "sheet 2/4/2099"},
+        {"case_count": "-1"},
+        {"month": "2099-13"},
+        {"wrvu": "Inf"},
+    ):
+        response = client.post("/month/hospital", data={**data, **change})
+        assert response.status_code == 400
+    with connect(project[1]) as db:
+        (row,) = db.execute("SELECT * FROM hospital_months")
+        assert (
+            row["source"] == ""
+            and row["case_count"] == 3
+            and row["visit_count"] is None
+        )
+    assert "2099-02" == client.get("/month").context["month"]

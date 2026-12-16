@@ -1,4 +1,4 @@
-"""Month and print share one report. Only the call-week form changes data."""
+"""Month and print share the same credit and hospital comparison calculations."""
 
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -10,6 +10,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 from giwrvu.contract import change_week, read_contract, releases
 from giwrvu.engine.pay import Period, rounded, shift
 from giwrvu.intake import connect
+from giwrvu.reports.hospital import save_month
 from giwrvu.reports.month import month_report
 
 
@@ -24,6 +25,9 @@ def register_month(app, database, settings, catalog, render):
     @app.get("/month")
     @app.get("/month/print")
     def month_page(request: Request, month: str = ""):
+        return display(request, month)
+
+    def display(request, month, *, error="", fields=None):
         printing = request.url.path.endswith("/print")
         today = datetime.now(UTC).astimezone().date()
         with connect(database) as db:
@@ -34,6 +38,7 @@ def register_month(app, database, settings, catalog, render):
                        SELECT max(substr(service_date,1,7)) AS m FROM cases WHERE length(service_date)>=7
                        UNION ALL SELECT max(substr(service_date,1,7)) FROM visits WHERE length(service_date)>=7
                        UNION ALL SELECT max(substr(week_start,1,7)) FROM call_weeks
+                       UNION ALL SELECT max(month) FROM hospital_months
                        )"""
                 ).fetchone()[0]
                 month = latest or today.isoformat()[:7]
@@ -48,6 +53,9 @@ def register_month(app, database, settings, catalog, render):
             request,
             "month.html",
             "Month",
+            status=400 if error else 200,
+            hospital_error=error,
+            hospital_fields=fields or report.hospital.entry,
             report=report,
             month=month,
             printing=printing,
@@ -58,6 +66,28 @@ def register_month(app, database, settings, catalog, render):
             before=shift(report.period.month, -1).isoformat()[:7],
             after=shift(report.period.month, 1).isoformat()[:7],
         )
+
+    @app.post("/month/hospital")
+    def hospital(
+        request: Request,
+        month: Annotated[str, Form()] = "",
+        case_count: Annotated[str, Form()] = "",
+        wrvu: Annotated[str, Form()] = "",
+        visit_count: Annotated[str, Form()] = "",
+        source: Annotated[str, Form()] = "",
+    ):
+        fields = {
+            "case_count": case_count,
+            "wrvu": wrvu,
+            "visit_count": visit_count,
+            "source": source,
+        }
+        try:
+            with connect(database) as db:
+                save_month(db, month, **fields)
+        except ValueError as exc:
+            return display(request, month, error=str(exc), fields=fields)
+        return RedirectResponse(f"/month?month={month}#hospital", 303)
 
     @app.post("/month/weeks")
     def weeks(

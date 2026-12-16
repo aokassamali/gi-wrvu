@@ -427,3 +427,24 @@ dialog h2 { margin: 0; font-size: 18px; }
   .visit-price { gap: 9px; }
   .visit-price .spacer { flex-basis: 100%; }
 }
+
+.hospital-form { display:grid; grid-template-columns: 1fr 1fr 1fr 2.3fr auto; align-items:end; gap:12px; }
+.hospital-gaps { margin-top:14px; }
+.hospital-gaps tbody th { text-align:left; }
+.hospital-gaps tbody + tbody { border-top:2px solid var(--line); }
+.hospital h3 { margin-top:16px; }
+.possible { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; margin:0; }
+.possible div { border-top:1px solid var(--line); padding-top:8px; }
+.possible dt { color:var(--muted); font-size:12px; }
+.possible dd { margin:4px 0 0; font-size:14px; font-weight:600; }
+@media screen and (max-width:800px) {
+  .hospital-form, .possible { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .hospital-form label:nth-last-child(2) { grid-column:1 / -1; }
+}
+@media print {
+  .printing .hospital h3 { margin:4pt 0 2pt; font-size:9pt; }
+  .printing .hospital .possible :is(dt,dd) { font-size:8pt; margin:0; }
+  .printing .hospital .possible div { padding-top:2pt; }
+  .printing .hospital .possible { gap:5pt; }
+  .printing .hospital-gaps { margin-top:0; }
+}
