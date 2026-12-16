@@ -16,9 +16,9 @@
   {% endcall %}
 {%- endmacro %}
 
-{% macro variant(card, source, variants, current=None) %}
+{% macro variant(card, source, attribute, variants, current=None) %}
   {% call post(card, "variant", source=source) %}
-    <label>Variant
+    <label>{{ attribute|replace('_', ' ')|capitalize }}
       <select name="variant" required>
         <option value="">Choose…</option>
         {% for key, label in variants.items() %}

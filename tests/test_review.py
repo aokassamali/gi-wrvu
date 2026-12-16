@@ -23,6 +23,12 @@ def work(tmp_path):
     sample = shutil.copytree(SAMPLE, tmp_path / "sample")
     with (sample / "catalog/actions.csv").open("a") as file:
         file.write(
+            "option,unlisted,Left,site,left,Z0010,,per_site,,needs:unlisted,lead,test,,\n"
+        )
+        file.write(
+            "option,unlisted,Right,site,right,Z0019,,per_site,,needs:unlisted,lead,test,,\n"
+        )
+        file.write(
             "colon_screening_medicare,colon,Plan A,risk,average,Z0006,,one,,check:payer,sheet,test,,\n"
         )
         file.write(
@@ -382,3 +388,63 @@ def test_sedation_team_and_omission_preserve_text_without_adding_lines(work):
     work.change(key, "omit", source="choose@6")
     assert not card(work, key)["unresolved"]
     assert "not_coded" in snapshot(work, key)[0]["spans"]
+
+
+def test_changing_an_unlisted_code_requires_a_fresh_decision(work):
+    key = add(work, "Colonoscopy")
+    work.change(key, "add", action="option")
+    source = card(work, key)["unresolved"][0]["source"]
+    work.change(key, "variant", source=source, variant="left")
+    item = line(work, key, "option")
+    with pytest.raises(ReviewError):
+        work.change(key, "comparison", line_id=item["line_id"], code="Z0010")
+    work.change(key, "comparison", line_id=item["line_id"], code="Z0002")
+    work.change(key, "confirm")
+    work.change(key, "reopen")
+    work.change(key, "variant", source=source, variant="right")
+    other = line(work, key, "option")
+    assert other["comparator_code"] is None and "needs:unlisted" in other["reasons"]
+    with pytest.raises(ReviewError):
+        work.change(key, "confirm")
+
+
+def test_removing_an_unknown_hand_entry_without_a_schedule_unblocks_review(work):
+    with connect(work.database) as db:
+        db.execute("DELETE FROM fee_schedule")
+    key = add(work, "Colonoscopy")
+    work.change(key, "manual", code="Z9999")
+    with pytest.raises(ReviewError):
+        work.change(key, "confirm")
+    work.change(key, "remove", line_id=line(work, key, "manual")["line_id"])
+    work.change(key, "confirm")
+    assert snapshot(work, key)[0]["status"] == "confirmed"
+
+
+def test_changes_invalidate_line_approval_and_are_checked_against_pairs(work):
+    key = add(work, "token")
+    work.change(key, "looks_right", line_id=line(work, key)["line_id"])
+    work.change(key, "units", line_id=line(work, key)["line_id"], units=2)
+    assert "check:edited" in line(work, key)["reasons"]
+    work.change(key, "manual", code="Z0003")
+    assert all("needs:never_together" in r["reasons"] for r in snapshot(work, key)[1])
+    with pytest.raises(ReviewError):
+        work.change(key, "confirm")
+
+
+def test_line_acknowledgement_cannot_clear_an_unmapped_phrase(work):
+    key = add(work, "token uncertain")
+    work.change(key, "looks_right", line_id=line(work, key)["line_id"])
+    assert card(work, key)["needs"] == 1
+    with pytest.raises(ReviewError):
+        work.change(key, "looks_right")
+    with pytest.raises(ReviewError):
+        work.change(key, "confirm")
+
+
+def test_generic_choice_without_catalog_options_uses_looks_right(work):
+    key = add(work, "Colonoscopy | standstill")
+    assert "needs:choice" in snapshot(work, key)[0]["reasons"]
+    assert card(work, key)["acknowledge"]
+    work.change(key, "looks_right")
+    work.change(key, "confirm")
+    assert snapshot(work, key)[0]["status"] == "confirmed"

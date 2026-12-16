@@ -266,3 +266,10 @@ def test_bulk_confirmation_count_is_validated(client, project):
     )
     result = client.post("/review/1/confirm_clear", data={"expected": "1"})
     assert "confirmed 1.00" in result.text and "Confirm all clear (0)" in result.text
+
+
+def test_missing_variant_requests_the_catalog_attribute(client):
+    html = client.post("/add", data={**form("choice"), "context": "egd"}).text
+    assert "Choose" in html and "<label>Type" in html
+    assert 'name="variant"' in html and 'value="new"' in html
+    assert "Omit this action" in html

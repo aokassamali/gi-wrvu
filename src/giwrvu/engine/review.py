@@ -255,13 +255,15 @@ class Decisions:
         """Apply explicit no-value decisions and acknowledgements after checking."""
         accepted = self.state.get("accepted", {})
         choices = self.state.get("comparisons", {})
-        for line in [*case.lines, *(d.line for d in case.dropped)]:
-            if line.review_key in choices and "needs:unlisted" in line.flags:
-                line.comparator = choices[line.review_key]
+        for line in case.lines:
+            decision = choices.get(line.review_key, {})
+            if decision.get("code") == line.code and "needs:unlisted" in line.flags:
+                line.comparator = decision["comparator"]
                 _discard(line.reasons, {"needs:unlisted", "needs:manual_value"})
                 _discard(case.reasons, {"needs:unlisted"})
             if line.action_ids[0] == "manual" and case.valuation is None:
                 line.explain("needs:manual_value", flag_message("needs:manual_value"))
+        for line in [*case.lines, *(d.line for d in case.dropped)]:
             approval = accepted.get(line.review_key, {})
             if approval.get("signature") == [line.code, line.units, line.modifiers]:
                 _discard(line.reasons, approval["flags"])

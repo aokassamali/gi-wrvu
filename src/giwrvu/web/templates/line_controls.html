@@ -27,7 +27,7 @@
     {% endcall %}
   {% endif %}
 {% if not line.dropped %}
-  {% if line.choose_variant %}{{ variant(card, line.source, line.variant_options, line.current) }}{% endif %}
+  {% if line.choose_variant %}{{ variant(card, line.source, line.attribute, line.variant_options, line.current) }}{% endif %}
   {% if line.comparison %}
     {% call post(card, "comparison", line=line) %}
       <label>Comparison code <input type="text" name="code" size="6" maxlength="5" pattern="[A-Za-z0-9]{5}" value="{{ line.comparator_code or '' }}" required></label>

@@ -38,7 +38,7 @@
         <button class="small">Apply count</button>
       {% endcall %}
     {% elif action.variants %}
-      {{ variant(card, action.source, action.variants) }}
+      {{ variant(card, action.source, action.attribute, action.variants) }}
     {% endif %}
     {% call post(card, "omit", source=action.source) %}<button class="small">Omit this action</button>{% endcall %}
   </div>

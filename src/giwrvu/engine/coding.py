@@ -290,9 +290,7 @@ def code_case(
         if decisions:
             decisions.modifiers(item)
         if item.unlisted:
-            item.line.explain(
-                "needs:unlisted", "Confirm the site, comparison code and manual value."
-            )
+            item.line.explain("needs:unlisted", flag_message("needs:unlisted"))
         case.lines.append(item.line)
     if priced:
         case.valuation = value(

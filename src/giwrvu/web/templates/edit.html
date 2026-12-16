@@ -14,7 +14,7 @@
         <label>Units <input type="number" name="units" min="1" required value="{{ line.units }}"></label>
         <button class="small">Apply units</button>
       {% endcall %}
-      {% if line.variant_options %}{{ variant(card, line.source, line.variant_options, line.current) }}{% endif %}
+      {% if line.variant_options %}{{ variant(card, line.source, line.attribute, line.variant_options, line.current) }}{% endif %}
       {% if not line.comparison %}
         {% call post(card, "modifier_add", line=line) %}
           <label>Modifier <input type="text" name="modifier" pattern="[A-Za-z0-9]{2}" size="3" maxlength="2" autocomplete="off" required></label>

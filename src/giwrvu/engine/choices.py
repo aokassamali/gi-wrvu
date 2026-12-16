@@ -95,7 +95,7 @@ def _positive(value):
     return int(value)
 
 
-def acknowledgements(flags):
+def acknowledgements(flags, *, has_choices=False):
     # Acknowledgement never substitutes for evidence, a mandatory choice or
     # an edit to an invalid line.
     dedicated = {
@@ -110,7 +110,6 @@ def acknowledgements(flags):
         "needs:manual_value",
         "needs:primary",
         "needs:incomplete_exam",
-        "needs:choice",
         "needs:screening_risk",
         "needs:variant",
         "needs:sedation_confirmation",
@@ -120,11 +119,15 @@ def acknowledgements(flags):
         "check:count_and_duct",
         "check:debris_found",
     }
+    if has_choices or "needs:variant" in flags:
+        dedicated.add("needs:choice")
     return [k for k in flags if k not in dedicated]
 
 
-def _acknowledge(state, line, case, flags):
-    allowed = acknowledgements(flags)
+def _acknowledge(state, line, case, flags, catalog):
+    allowed = acknowledgements(
+        flags, has_choices=line and variants(catalog, line["action_id"])
+    )
     require(allowed, "Use the specific review control for this item.")
     target = line["review_key"] if line else "case"
     accepted = state.setdefault("accepted", {})
@@ -222,12 +225,13 @@ def controls(row, lines, catalog):
         )
         line.update(
             source=source,
-            acknowledge=bool(acknowledgements(reasons)),
+            acknowledge=bool(acknowledgements(reasons, has_choices=bool(choices))),
             sweep=bool(
                 {"check:debris_found", "needs:nothing_removed"}.intersection(reasons)
             ),
             comparison=unlisted(catalog, line),
             variant_options=choices,
+            attribute=row_options[0].variant_attr if row_options else "",
             current=current,
             choose_variant=bool(
                 choices
@@ -260,6 +264,7 @@ def controls(row, lines, catalog):
                 "source": ref,
                 "label": rows[0].label,
                 "variants": variants(catalog, name),
+                "attribute": rows[0].variant_attr,
                 "sedation": rows[0].units_rule in {"first_15_min", "each_extra_15_min"}
                 and "needs:sedation_confirmation" in action.get("issues", flags),
                 "minutes": action["attrs"].get("minutes", ""),
@@ -268,10 +273,16 @@ def controls(row, lines, catalog):
             }
         )
     return {
-        "needs": needs,
+        "needs": max(needs, int(row["flag_level"] == "needs")),
         "unresolved": missing,
         "colon": is_colon(row),
-        "risks": variants(catalog, "colon_screening_medicare"),
+        "risks": variants(catalog, "colon_screening_medicare")
+        if any(
+            not line["dropped"]
+            and line["action_id"] in {"colon_diagnostic", "colon_screening_medicare"}
+            for line in lines
+        )
+        else {},
         "risk": json.loads(row["review_state"]).get("risk", ""),
         "acknowledge": bool(acknowledgements(flags)),
         "ask_context": "needs:procedure_type" in flags,
@@ -300,7 +311,7 @@ def record(state, row, lines, operation, fields, catalog, database):
         reasons = json.loads(line["reasons"])
         require(not line["dropped"] or operation == "looks_right")
     if operation == "looks_right":
-        _acknowledge(state, line, row, reasons)
+        _acknowledge(state, line, row, reasons, catalog)
     elif operation == "context":
         require("needs:procedure_type" in reasons and fields.get("context") in CONTEXTS)
         state["context"] = fields["context"]
@@ -356,7 +367,7 @@ def record(state, row, lines, operation, fields, catalog, database):
         require(CODE.fullmatch(code), "Enter a five-character code.")
         state.setdefault("manual", []).append(code)
     elif operation in {"variant", "details", "sedation", "sweep", "omit"}:
-        require(source in actions)
+        require(source in actions and actions[source]["action_id"] in catalog.actions)
         name = actions[source]["action_id"]
         attrs = state.setdefault("attributes", {}).setdefault(source, {})
         if operation == "variant":
@@ -427,7 +438,10 @@ def record(state, row, lines, operation, fields, catalog, database):
                 fee and fee.has_value and fee.work_rvu is not None,
                 "Choose a comparison code with a work value.",
             )
-        state.setdefault("comparisons", {})[key] = code
+        state.setdefault("comparisons", {})[key] = {
+            "code": line["code"],
+            "comparator": code,
+        }
     elif line and operation in {"remove", "units", "modifier_add", "modifier_remove"}:
         edit = state.setdefault("edits", {}).setdefault(key, {})
         if operation == "remove":

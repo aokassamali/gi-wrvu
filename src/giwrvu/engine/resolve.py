@@ -28,7 +28,7 @@ FLAG_MESSAGES = {
     "needs:no_code": "No dedicated code is supplied.",
     "needs:incomplete_exam": "Choose reduced or discontinued exam and record the extent reached.",
     "needs:screening_risk": "Choose the screening risk from the catalog.",
-    "needs:unlisted": "Confirm the site, comparison code and manual value.",
+    "needs:unlisted": "Choose a comparison code or leave this line without a value.",
     "check:history_mention": "Check whether an earlier procedure was also done today.",
     "check:not_coded": "Review the context that was left uncoded.",
     "check:typo": "Check the approximate spelling match.",
