@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from contextlib import closing
 from decimal import Decimal
@@ -29,6 +30,50 @@ def db(tmp_path):
 
 def adjusted(db, *lines):
     return value(lines, "SAMPLE", "modifier_adjusted", database=db)
+
+
+def test_combined_family_regression(db, tmp_path, capsys):
+    path = Path(__file__).parent / "golden/m3_combined_case.json"
+    case = json.loads(path.read_text(encoding="utf-8"))
+    expected = case["expected"]
+    lines = []
+    with closing(sqlite3.connect(db)) as conn, conn:
+        for family, base, members in zip(
+            case["families"],
+            ["Z0001", "Z0006"],
+            [["Z0002", "Z0003"], ["Z0007"]],
+            strict=True,
+        ):
+            for code, work in zip(
+                [base, *members], [family["base_wrvu"], *family["items"]], strict=True
+            ):
+                conn.execute(
+                    "UPDATE fee_schedule SET work_rvu=? WHERE code=?", (work, code)
+                )
+            lines.extend(Line(code) for code in members)
+
+    full = value(lines, "SAMPLE", "full", database=db)
+    assert full.credited_total == Decimal(expected["full"])
+    result = adjusted(db, *lines)
+    assert sum(line.credited for line in result.lines[:2]) == Decimal(
+        expected["family_one_credit"]
+    )
+    assert result.credited_unrounded == Decimal(expected["adjusted_unrounded"])
+    assert (
+        main(
+            [
+                "value",
+                *(line.code for line in lines),
+                "--release",
+                "SAMPLE",
+                "--mode",
+                "modifier_adjusted",
+            ],
+            root=tmp_path,
+        )
+        == 0
+    )
+    assert f"Credited total: {expected['adjusted_display']}" in capsys.readouterr().out
 
 
 def reasons(result):

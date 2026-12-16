@@ -44,7 +44,13 @@ class CaseValue:
     mode: str
     lines: list[LineValue]
     full_total: Decimal | None
-    credited_total: Decimal | None
+    credited_unrounded: Decimal | None
+
+    @property
+    def credited_total(self) -> Decimal | None:
+        if self.credited_unrounded is None:
+            return None
+        return self.credited_unrounded.quantize(HUNDREDTH, rounding=ROUND_HALF_UP)
 
 
 @dataclass
@@ -100,7 +106,7 @@ def _total(values) -> Decimal | None:
         if amount is None:
             return None
         total += amount
-    return total.quantize(HUNDREDTH, rounding=ROUND_HALF_UP)
+    return total
 
 
 def value(
@@ -170,10 +176,10 @@ def value(
 
     # Add the exact unit credits before rounding each displayed line.
     full_total = _total(result.full for result in results)
-    credited_total = _total(result.credited for result in results)
+    credited_unrounded = _total(result.credited for result in results)
     for result in results:
         if result.credited is not None:
             result.credited = result.credited.quantize(
                 HUNDREDTH, rounding=ROUND_HALF_UP
             )
-    return CaseValue(release, mode, results, full_total, credited_total)
+    return CaseValue(release, mode, results, full_total, credited_unrounded)

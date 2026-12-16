@@ -1,0 +1,25 @@
+{
+  "about": "Regression case for the two multiple-procedure rules, taken from a published teaching example. Values are fixed test inputs, not current fee schedule values. Use fake codes in the fixture.",
+  "families": [
+    {
+      "base_wrvu": "3.18",
+      "items": [
+        "4.46",
+        "3.47"
+      ]
+    },
+    {
+      "base_wrvu": "0.00",
+      "items": [
+        "2.33"
+      ]
+    }
+  ],
+  "expected": {
+    "full": "10.26",
+    "family_one_credit": "4.75",
+    "adjusted_unrounded": "5.915",
+    "adjusted_display": "5.92"
+  },
+  "note": "The published slide shows 6.42 for the adjusted total, which is an arithmetic slip (it uses 1.67 where half of 2.33 is 1.165). The second family's base value is irrelevant here because it has a single item."
+}
