@@ -407,6 +407,14 @@ def test_size_without_context_or_action_is_still_a_note(matcher):
     assert not result.unmapped and not result.not_coded
 
 
+def test_standalone_ignored_unit_does_not_block_size_or_change_count(matcher):
+    result = matcher.match("dilate 6-7-8 mm", "ercp")
+    (action,) = explicit(result)
+    assert [note.text for note in action.size_notes] == ["6-7-8 mm"]
+    assert "count" not in action.attrs and not result.unmapped and not result.not_coded
+    assert matcher.match("mm", "ercp").actions[0].action_id == "_ignore"
+
+
 def test_sizes_stay_in_phrase_and_on_nearest_explicit_action(matcher):
     text = "dilate 6-7-8 mm       pin 10fr x 7cm | 18 mm"
     result = matcher.match(text, "ercp")
@@ -429,6 +437,10 @@ def test_size_does_not_overwrite_an_explicit_count(matcher):
     assert "count" not in stretch.attrs
     assert stretch.size_notes[0].text == "6-7-8 mm"
     assert not result.unmapped and not result.not_coded
+    compact = matcher.match("pin x2 x18 mm", "ercp")
+    (item,) = explicit(compact)
+    assert item.attrs["count"] == 2 and len(item.size_notes) == 1
+    assert not compact.unmapped
 
 
 def test_alias_with_size_wins_before_measurements(matcher):

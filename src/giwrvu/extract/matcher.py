@@ -41,8 +41,9 @@ COUNT = re.compile(
     re.IGNORECASE,
 )
 NUMBER = r"\d+(?:\.\d+)?"
-DIMENSION = rf"{NUMBER}(?:\s*[-–]\s*{NUMBER})*\s*(?:mm|cm|fr)"
-SIZE = re.compile(rf"\b{DIMENSION}(?:\s*[x×]\s*{DIMENSION})*\b", re.IGNORECASE)
+SIZE_UNITS = ("mm", "cm", "fr")
+DIMENSION = rf"{NUMBER}(?:\s*[-–]\s*{NUMBER})*\s*(?:{'|'.join(SIZE_UNITS)})"
+SIZE = re.compile(rf"\bx?{DIMENSION}(?:\s*[x×]\s*{DIMENSION})*\b", re.IGNORECASE)
 DUCT = re.compile(r"\b(biliary|bile duct|cbd|hepatic|pd|pancreatic)\b", re.IGNORECASE)
 MINUTES = re.compile(r"\b(\d+)\s*(?:mins?|minutes?)\b", re.IGNORECASE)
 EXTENT = re.compile(r"\b(limited|complete)\b", re.IGNORECASE)
@@ -291,7 +292,17 @@ class Matcher:
             yield HistorySpan(original[left:right], (left, right), list(ids))
 
     def _read(self, text, phrase, extent, result):
-        hits = self.index.hits(phrase, phrase.context)
+        # A bare unit can be an ignore alias. Leave it with its number so the
+        # whole measurement survives until _sizes. Longer aliases still win.
+        hits = [
+            hit
+            for hit in self.index.hits(phrase, phrase.context)
+            if not (
+                hit.alias.action_id == "_ignore"
+                and hit.alias.pattern.casefold() in SIZE_UNITS
+                and text[phrase.start : hit.start].rstrip()[-1:].isdigit()
+            )
+        ]
         phrase.covered.extend((h.start, h.end) for h in hits)
         for i, hit in enumerate(hits):
             left = hits[i - 1].end if i else phrase.start
