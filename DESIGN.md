@@ -137,6 +137,17 @@ These are settings she can change, and each one shows as a "check" flag when the
 - **Modifier 51:** added to secondary procedure lines, never to add-on, imaging or unlisted lines. The exact placement is for the coding team to confirm.
 - **ERCP image interpretation:** on for every ERCP, with the code chosen by the ducts imaged.
 
+### Reading her text
+
+The matcher turns free text into actions with six rules, and never guesses an action for text it cannot place.
+
+1. **Procedure type.** Each case has a starting procedure type: the one she picks, the sheet it was imported from, or the first procedure word in the text. The base exam of that type is implied even when the text does not name it, with a `check` flag. With no type and no procedure word, the matcher picks the type whose phrases fit the most text, and a tie is flagged for her.
+2. **Two procedures in one case.** A procedure word later in the text switches the type for the phrases that follow, so "EUS, then ERCP" yields actions from both families. Inside an EUS case, "EGD" does not switch the type, because the EUS codes include the upper endoscopy.
+3. **Phrases.** Text is split on line breaks, vertical bars, commas, semicolons, plus signs and the words "with" and "and". Connecting words such as "of", "for", "sp" and "hx of" are never reported as unmapped. A bare number is a count.
+4. **Typos.** Small spelling errors are tolerated against the phrases of the active type, and against general phrases for words of nine letters or more.
+5. **Not done or only attempted.** Words such as "no", "unable", "failed", "attempted" and "aborted" are kept. The action they refer to gets a `check` flag, and a sweep followed by "no stone" is flagged for her under rule 17.
+6. **Leftover text.** Leftover words inside a phrase that produced an action, or any leftover in a case with no coded action, are "unmapped" and need her. A whole phrase with no action, in a case that has other coded actions, is kept as context (usually the reason for the procedure), shown highlighted as "not coded", and gets a `check` flag.
+
 ### Answers for her ten examples
 
 She confirmed examples 1 to 7 and 10 on 15 Dec 2026. Examples 8 and 9 each have one point held for the coding team, listed under the table. Work values are read from the fee schedule file at build time.

@@ -96,6 +96,7 @@ full_thickness_resection,unlisted,Full-thickness resection with an over-the-scop
 full_thickness_resection,unlisted,Full-thickness resection with an over-the-scope device,site,rectum,45999,,per_site,,needs:unlisted,lead,MD-2026-12-15,45390,
 pegj,egd,Feeding tube into the jejunum,type,new,44372,,one,,check:variant,lead,MD-2026-12-15,,"New tube through the abdominal wall, or conversion of an existing stomach tube."
 pegj,egd,Feeding tube into the jejunum,type,conversion,44373,,one,,check:variant,lead,MD-2026-12-15,,"New tube through the abdominal wall, or conversion of an existing stomach tube."
+endoflip,egd,Balloon-probe measurement of the esophagus or pylorus (EndoFLIP),,,,,none,,needs:no_code,open,MEMORY,,No code confirmed. Physician to say what she reports for it.
 colon_diagnostic,colon,"Colonoscopy, looking only",,,45378,,one,,,sheet,ASGE-COL-2026,,Family base. Dropped when any other colonoscopy action is present.
 colon_foreign_body,colon,Foreign body removal,,,45379,,one,,,sheet,ASGE-COL-2026,,
 colon_biopsy,colon,"Biopsy, or polyp removal with cold forceps",,,45380,,one,,,confirmed,ASGE-COL-2026;MD-2026-12-15,,One unit however many.
