@@ -20,6 +20,11 @@ def test_example_without_private_directory(project):
     assert settings.fee_schedule_release == "SAMPLE"
     assert settings.credit_mode == "full"
     assert settings.date_precision == "month"
+    assert settings.separate_service_modifier == "59"
+    assert settings.modifier_51 == "on"
+    assert settings.default_eus_extent == "complete"
+    assert settings.default_scope == "egd"
+    assert settings.ercp_image_interpretation_default is True
     assert isinstance(settings.rate_per_wrvu, Decimal)
     assert isinstance(settings.incentive_share, Decimal)
     assert isinstance(settings.base_salary, Decimal)
@@ -70,4 +75,17 @@ def test_local_file_takes_precedence_and_keeps_exact_numbers(project, precision)
 def test_invalid_local_settings_do_not_fall_back(project, overrides, field):
     write_settings(project, **overrides)
     with pytest.raises(ValueError, match=field):
+        load_settings(project)
+
+
+def test_coding_defaults_are_optional_and_overridable(project):
+    write_settings(project)
+    assert load_settings(project).modifier_51 == "on"
+    path = project / "private/data/settings.toml"
+    with path.open("a") as out:
+        out.write('separate_service_modifier = "XS"\nmodifier_51 = "off"\n')
+    assert load_settings(project).separate_service_modifier == "XS"
+    assert load_settings(project).modifier_51 == "off"
+    path.write_text(path.read_text().replace('"XS"', '"XX"'))
+    with pytest.raises(ValueError, match="separate_service_modifier"):
         load_settings(project)

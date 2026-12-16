@@ -6,8 +6,29 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
+@dataclass(frozen=True, kw_only=True)
+class CodingSettings:
+    separate_service_modifier: str = "59"
+    modifier_51: str = "on"
+    default_eus_extent: str = "complete"
+    default_scope: str = "egd"
+    ercp_image_interpretation_default: bool = True
+
+    def __post_init__(self):
+        if self.separate_service_modifier not in ("59", "XS"):
+            raise ValueError("separate_service_modifier must be 59 or XS")
+        if self.modifier_51 not in ("on", "off"):
+            raise ValueError("modifier_51 must be on or off")
+        if not isinstance(self.ercp_image_interpretation_default, bool):
+            raise ValueError("ercp_image_interpretation_default must be a boolean")
+        if not isinstance(self.default_eus_extent, str) or not isinstance(
+            self.default_scope, str
+        ):
+            raise ValueError("default_eus_extent and default_scope must be strings")
+
+
 @dataclass(frozen=True)
-class Settings:
+class Settings(CodingSettings):
     fee_schedule_release: str
     credit_mode: str
     date_precision: str

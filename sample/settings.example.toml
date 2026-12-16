@@ -20,3 +20,16 @@ base_salary = 10000.00
 
 # Average work RVUs per week in the previous year.
 avg_weekly_wrvu_prior_year = 25.00
+
+# Applied only to matching variants when the text omits these details.
+default_eus_extent = "complete"
+default_scope = "egd"
+
+# Use "59" or "XS" when a separate service is supported.
+separate_service_modifier = "59"
+
+# Add 51 to eligible secondary lines. Choose "on" or "off".
+modifier_51 = "on"
+
+# Suggest the image line for ERCP by default and flag it for review.
+ercp_image_interpretation_default = true
