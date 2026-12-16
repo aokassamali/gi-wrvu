@@ -1,48 +1,52 @@
-"""Local alias matching. No case text is retained between calls."""
+"""Read case text against the supplied catalog, retaining original character spans."""
 
 import re
-from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import replace
 
-from giwrvu.catalog import CONTEXTS, Alias, Catalog
-from giwrvu.engine.models import ActionInstance, Attributes, MatchResult, Span, Unmapped
+from giwrvu.catalog import SPECIAL, Catalog
+from giwrvu.engine.models import (
+    ActionInstance,
+    Attributes,
+    MatchResult,
+    Reason,
+    Unmapped,
+)
+from giwrvu.extract.phrases import (
+    BASE,
+    MARKER,
+    STOP,
+    AliasIndex,
+    Hit,
+    Phrase,
+    split_phrases,
+)
 
-FAMILIES = {
-    **{key: key for key in CONTEXTS},
-    "colonoscopy": "colon",
-    "sigmoidoscopy": "sig",
-    "flex sig": "sig",
-    "upper endoscopy": "egd",
-    "esophagoscopy": "egd",
-    "endoscopic ultrasound": "eus",
-}
-KEYWORD = re.compile(r"\b(?:" + "|".join(FAMILIES) + r")\b", re.IGNORECASE)
-PHRASE = re.compile(r"[^,;.+/\n]+")
-WORD = re.compile(r"\w+")
-COUNTS = {
-    "one": 1,
-    "two": 2,
-    "three": 3,
-    "four": 4,
-    "five": 5,
-    "six": 6,
-    "seven": 7,
-    "eight": 8,
-    "nine": 9,
-    "ten": 10,
-}
+NUMBERS = [
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+]
 COUNT = re.compile(
-    r"\b(?:x\s*(\d+)|(\d+)(?=\s+(?!(?:mm|min|minutes|mins)\b)\w+)|("
-    + "|".join(COUNTS)
-    + r"))\b",
+    r"\b(?:x\s*)?(\d+|" + "|".join(NUMBERS) + r")\b(?!\s*(?:mm|mins?|minutes?)\b)",
     re.IGNORECASE,
 )
 DUCT = re.compile(r"\b(biliary|bile duct|cbd|hepatic|pd|pancreatic)\b", re.IGNORECASE)
 MINUTES = re.compile(r"\b(\d+)\s*(?:mins?|minutes?)\b", re.IGNORECASE)
 EXTENT = re.compile(r"\b(limited|complete)\b", re.IGNORECASE)
+BOTH_SIDES = re.compile(
+    r"\b(?:right and left|left and right) hepatic ducts\b", re.IGNORECASE
+)
+MATERIAL = re.compile(r"\b(?:stones?|sludge|debris)\b", re.IGNORECASE)
+NEGATIVE_MATERIAL = re.compile(r"\bno\s+(?:stones?|sludge|debris)\b", re.IGNORECASE)
 NOTHING_REMOVED = re.compile(
-    r"\b(?:nothing (?:was )?removed|nothing came out|no (?:stones?|sludge|debris) (?:removed|found))\b",
-    re.IGNORECASE,
+    r"\bnothing (?:was removed|removed|came out)\b", re.IGNORECASE
 )
 PROCEDURE_BLEEDING = re.compile(
     r"\bbleeding caused by (?:the )?procedure(?: itself)?\b", re.IGNORECASE
@@ -60,199 +64,283 @@ SITES = {
 }
 
 
-def _close(word: str, pattern: str) -> bool:
-    """Bounded Levenshtein distance for a single catalog word."""
-    if word == pattern:
-        return True
-    limit = 2 if len(pattern) >= 7 else 1 if len(pattern) >= 5 else 0
-    if not limit or abs(len(word) - len(pattern)) > limit or not word.isalpha():
-        return False
-    previous = list(range(len(pattern) + 1))
-    for i, char in enumerate(word, 1):
-        row = [i]
-        for j, other in enumerate(pattern, 1):
-            row.append(
-                min(row[-1] + 1, previous[j] + 1, previous[j - 1] + (char != other))
-            )
-        if min(row) > limit:
-            return False
-        previous = row
-    return previous[-1] <= limit
-
-
-@dataclass(frozen=True)
-class _Hit:
-    alias: Alias
-    start: int
-    end: int
-    fuzzy: bool
-
-
 def _attributes(
-    text: str, start: int, end: int, hit: _Hit, covered: list[Span]
+    text: str, phrase: Phrase, hit: Hit, start: int, end: int
 ) -> Attributes:
-    """Read qualifiers in the local phrase and keep their offsets out of the gaps."""
     attrs: Attributes = {}
     if m := DUCT.search(text, start, end):
         attrs["duct"] = (
             "pancreatic" if m[0].lower() in {"pd", "pancreatic"} else "biliary"
         )
-        covered.append(m.span())
+        phrase.covered.append(m.span())
     if m := SITE.search(text, start, end):
         site = m[0].lower()
         attrs["site"] = SITES.get(site, site)
         lesion = LESION.match(text, m.end(), end)
         stop = lesion.end() if lesion else m.end()
         attrs["lesion"] = text[m.start() : stop].lower()
-        covered.append((m.start(), stop))
+        phrase.covered.append((m.start(), stop))
     if m := MINUTES.search(text, start, end):
         attrs["minutes"] = int(m[1])
-        covered.append(m.span())
+        phrase.covered.append(m.span())
     if m := EXTENT.search(text, start, end):
         attrs["extent"] = m[0].lower()
-        covered.append(m.span())
-    if hit.alias.flag == "check:debris_found" and (
-        m := NOTHING_REMOVED.search(text, start, end)
-    ):
-        attrs["debris_found"] = False
-        covered.append(m.span())
+        phrase.covered.append(m.span())
+    if m := re.compile(r"\besophagoscopy\b", re.IGNORECASE).search(text, start, end):
+        attrs["scope"] = "esophagoscopy"
+        phrase.covered.append(m.span())
     if hit.alias.action_id.endswith("_bleeding_control") and (
         m := PROCEDURE_BLEEDING.search(text, start, end)
     ):
         attrs["procedure_caused"] = True
-        covered.append(m.span())
-    for m in COUNT.finditer(text, start, end):
-        attrs["count"] = COUNTS[m[3].lower()] if m[3] else int(m[1] or m[2])
-        covered.append(m.span())
-    for key, pattern in (
-        ("scope", r"\b(esophagoscopy)\b"),
-        ("count", r"\b(?:right and left|left and right) hepatic ducts\b"),
-    ):
-        if m := re.compile(pattern, re.IGNORECASE).search(text, start, end):
-            if key == "count":
-                attrs.setdefault(key, 2)
-            else:
-                attrs[key] = m[0].lower()
-            covered.append(m.span())
+        phrase.covered.append(m.span())
     attrs.update(hit.alias.sets)
     return attrs
 
 
-def _gaps(text, phrase, covered):
-    start = phrase.start()
-    for left, right in sorted(covered) + [(phrase.end(), phrase.end())]:
-        words = list(WORD.finditer(text, start, left))
-        if words:
-            a, b = words[0].start(), words[-1].end()
-            yield Unmapped(text[a:b], (a, b))
-        start = max(start, right)
+def _nearest(actions, start, end):
+    def distance(action):
+        left, right = action.span
+        return max(0, start - right, left - end)
+
+    return min(actions, key=distance, default=None)
+
+
+def _counts(text, phrases):
+    # A standalone count can be in an adjacent phrase. Do not count numbers
+    # already used by an alias, a time or a measurement.
+    actions = [
+        a for p in phrases for a in p.actions if a.action_id not in SPECIAL and a.span
+    ]
+    for phrase in phrases:
+        for match in COUNT.finditer(text, phrase.start, phrase.end):
+            if any(start <= match.start() < end for start, end in phrase.covered):
+                continue
+            phrase.covered.append(match.span())
+            if target := _nearest(actions, *match.span()):
+                word = match[1].lower()
+                target.attrs["count"] = (
+                    NUMBERS.index(word) + 1 if word in NUMBERS else int(word)
+                )
+    # Keep the existing two-sided count across the new "and" boundary.
+    for match in BOTH_SIDES.finditer(text):
+        if target := _nearest(actions, *match.span()):
+            target.attrs.setdefault("count", 2)
+            target.attrs.setdefault("duct", "biliary")
+            for phrase in phrases:
+                if phrase.start < match.end() and phrase.end > match.start():
+                    phrase.covered.append(match.span())
+
+
+def _sweep(text, action, phrase, following):
+    """Resolve the catalog's material check using just this phrase and the next."""
+    for part in (phrase, following):
+        if part is None or part.context != phrase.context:
+            continue
+        if match := NOTHING_REMOVED.search(text, part.start, part.end):
+            part.covered.append(match.span())
+            action.attrs["debris_found"] = False
+            return action
+        if action.action_id != "ercp_stone_removal":
+            continue
+        if match := NEGATIVE_MATERIAL.search(text, part.start, part.end):
+            part.covered.append(match.span())
+            return replace(
+                action, extra_flags=(*action.extra_flags, "needs:nothing_removed")
+            )
+        if MARKER.search(text, part.start, part.end):
+            return action
+        if match := MATERIAL.search(text, part.start, part.end):
+            part.covered.append(match.span())
+            action.attrs["debris_found"] = True
+            return replace(
+                action,
+                alias_flag=""
+                if action.alias_flag == "check:debris_found"
+                else action.alias_flag,
+                cleared_flags=("check:debris_found",),
+            )
+    return action
+
+
+def _qualify(text, phrases):
+    previous = None
+    for i, phrase in enumerate(phrases):
+        following = phrases[i + 1] if i + 1 < len(phrases) else None
+        targets = []
+        implied = None
+        for index, action in enumerate(phrase.actions):
+            if action.action_id in SPECIAL:
+                continue
+            if action.origin == "implied":
+                implied = (phrase, index)
+                continue
+            if (
+                action.action_id == "ercp_stone_removal"
+                or action.alias_flag == "check:debris_found"
+            ):
+                phrase.actions[index] = _sweep(text, action, phrase, following)
+            targets.append((phrase, index))
+        if not targets and implied:
+            targets.append(implied)
+        if targets:
+            previous = targets[-1]
+        elif previous:
+            targets = [previous]
+        markers = tuple(
+            Unmapped(m[0], m.span())
+            for m in MARKER.finditer(text, phrase.start, phrase.end)
+        )
+        if markers and targets:
+            phrase.covered.extend(m.span for m in markers)
+            for part, index in targets:
+                action = part.actions[index]
+                part.actions[index] = replace(
+                    action,
+                    extra_flags=(*action.extra_flags, "check:negated_or_attempted"),
+                    markers=action.markers + markers,
+                )
+
+
+def _leftovers(text: str, phrase: Phrase, result: MatchResult, coded: bool):
+    used = [
+        *phrase.covered,
+        *(m.span() for m in STOP.finditer(text, phrase.start, phrase.end)),
+    ]
+    gaps = []
+    first = last = None
+    for token in phrase.tokens:
+        if any(left <= token.start < right for left, right in used):
+            if first is not None:
+                gaps.append(Unmapped(text[first:last], (first, last)))
+                first = None
+        else:
+            first = token.start if first is None else first
+            last = token.end
+    if first is not None:
+        gaps.append(Unmapped(text[first:last], (first, last)))
+    if not gaps:
+        return
+    if coded and not any(a.action_id not in SPECIAL and a.span for a in phrase.actions):
+        result.not_coded.append(
+            Unmapped(text[phrase.start : phrase.end], (phrase.start, phrase.end))
+        )
+    else:
+        result.unmapped.extend(gaps)
 
 
 class Matcher:
     def __init__(self, catalog: Catalog):
-        self.patterns = defaultdict(list)
-        self.by_extent = {
-            name
-            for name, rows in catalog.actions.items()
-            if rows[0].variant_attr == "extent"
+        self.index = AliasIndex(catalog)
+        self.catalog = catalog
+        self.coded_ids = {
+            key
+            for key, rows in catalog.actions.items()
+            if any(row.code and row.units_rule != "none" for row in rows)
         }
-        # In particular, "removed" in a negative qualifier is not a typo for "removal".
-        self.vocabulary = {"removed"}
-        for alias in catalog.aliases:
-            words = WORD.findall(alias.pattern.casefold())
-            self.vocabulary.update(words)
-            self.patterns[alias.context].append((words, alias))
-        for patterns in self.patterns.values():
-            patterns.sort(
-                key=lambda pair: (len(pair[0]), len(pair[1].pattern)), reverse=True
+
+    def _infer(self, phrases):
+        scores = {
+            context: sum(
+                h.end - h.start for p in phrases for h in self.index.hits(p, context)
+            )
+            for context in BASE
+        }
+        best = max(scores.values())
+        winners = [name for name, score in scores.items() if score == best]
+        return winners[0] if best and len(winners) == 1 else None
+
+    def _read(self, text, phrase, extent):
+        hits = self.index.hits(phrase, phrase.context)
+        phrase.covered.extend((h.start, h.end) for h in hits)
+        for i, hit in enumerate(hits):
+            left = hits[i - 1].end if i else phrase.start
+            right = phrase.end
+            if i + 1 < len(hits) and hits[i + 1].alias.action_id not in SPECIAL:
+                right = hits[i + 1].start
+            alias = hit.alias
+            attrs = _attributes(text, phrase, hit, left, right)
+            rows = self.catalog.actions.get(alias.action_id)
+            if rows and rows[0].variant_attr == "extent" and extent:
+                attrs.setdefault("extent", extent)
+            phrase.actions.append(
+                ActionInstance(
+                    alias.action_id,
+                    attrs,
+                    (hit.start, hit.end),
+                    alias_flag=alias.flag,
+                    fuzzy=hit.fuzzy,
+                    context=phrase.context,
+                )
             )
 
-    def _hits(self, text, phrase, context):
-        tokens = list(WORD.finditer(text, phrase.start(), phrase.end()))
-        words = [t[0].casefold() for t in tokens]
-        matches = []
-        for i in range(len(words)):
-            # A known dictionary word in another phrase is not a typo.
-            candidates = []
-            for pattern, alias in self.patterns.get(context, ()):
-                chunk = words[i : i + len(pattern)]
-                if len(chunk) == len(pattern) and all(
-                    a == b or (a not in self.vocabulary and _close(a, b))
-                    for a, b in zip(chunk, pattern, strict=True)
+    def _imply_base(self, phrases, context, extent):
+        base = BASE[context]
+        if base not in self.catalog.actions:
+            return
+        for phrase in phrases:
+            for action in phrase.actions:
+                if action.action_id == base or any(
+                    (base, "always") in row.absorbs
+                    for row in self.catalog.actions.get(action.action_id, ())
                 ):
-                    candidates.append((len(pattern), chunk == pattern, alias))
-            if not candidates:
-                for pattern, alias in self.patterns["any"]:
-                    if words[i : i + len(pattern)] == pattern:
-                        candidates.append((len(pattern), True, alias))
-                        break
-            if not candidates:
-                continue
-            length, exact, alias = max(candidates, key=lambda c: c[:2])
-            if not exact and any(
-                n == length and row.action_id != alias.action_id
-                for n, _, row in candidates
-            ):
-                continue  # ambiguous typo
-            matches.append((i, length, alias, exact))
-
-        # Resolve overlaps across the whole phrase before emitting source spans.
-        # A longer alias may start one word into a shorter one.
-        matches.sort(
-            key=lambda m: (m[2].context == "any", -m[1], not m[3], -len(m[2].pattern))
+                    return
+        attrs = {"extent": extent} if extent and context == "eus" else {}
+        phrases[0].actions.append(
+            ActionInstance(
+                base,
+                attrs,
+                origin="implied",
+                context=context,
+                alias_flag="check:implied_procedure",
+            )
         )
-        used = set()
-        selected = []
-        for i, length, alias, exact in matches:
-            indices = range(i, i + length)
-            if used.isdisjoint(indices):
-                used.update(indices)
-                selected.append(
-                    _Hit(
-                        alias,
-                        tokens[i].start(),
-                        tokens[i + length - 1].end(),
-                        not exact,
-                    )
-                )
-        return sorted(selected, key=lambda h: h.start)
 
     def match(self, text: str, context: str | None = None) -> MatchResult:
-        if context is None and (key := KEYWORD.search(text)):
-            context = FAMILIES[key[0].lower()]
-        extents = {m[0].lower() for m in EXTENT.finditer(text)}
-        actions, unmapped = [], []
-        for phrase in PHRASE.finditer(text):
-            hits = self._hits(text, phrase, context)
-            covered = [(h.start, h.end) for h in hits]
-            for i, hit in enumerate(hits):
-                left, right = phrase.start(), phrase.end()
-                if i:
-                    left = hits[i - 1].end
-                    for sep in re.finditer(
-                        r"\band\b", text[left : hit.start], re.IGNORECASE
-                    ):
-                        left = hits[i - 1].end + sep.end()
-                if i + 1 < len(hits) and not hits[i + 1].alias.action_id.startswith(
-                    "_"
-                ):
-                    right = hits[i + 1].start
-                    if sep := re.search(
-                        r"\band\b", text[hit.end : right], re.IGNORECASE
-                    ):
-                        right = hit.end + sep.start()
-                alias = hit.alias
-                attrs = _attributes(text, left, right, hit, covered)
-                if alias.action_id in self.by_extent and len(extents) == 1:
-                    attrs.setdefault("extent", next(iter(extents)))
-                actions.append(
-                    ActionInstance(
-                        alias.action_id,
-                        attrs,
-                        (hit.start, hit.end),
-                        alias_flag=alias.flag,
-                        fuzzy=hit.fuzzy,
-                    )
+        phrases = split_phrases(text, context, self.index.vocabulary)
+        start = (
+            context or (phrases[0].context if phrases else None) or self._infer(phrases)
+        )
+        result = MatchResult(start, [], [])
+        if not start:
+            result.reasons.append(
+                Reason("needs:procedure_type", "Choose a procedure type before coding.")
+            )
+        elif not phrases:
+            result.actions.append(
+                ActionInstance(
+                    BASE[start],
+                    origin="implied",
+                    context=start,
+                    alias_flag="check:implied_procedure",
                 )
-            unmapped.extend(_gaps(text, phrase, covered))
-        return MatchResult(context, actions, unmapped)
+            )
+        else:
+            groups = {}
+            for phrase in phrases:
+                phrase.context = phrase.context or start
+                groups.setdefault(phrase.context, []).append(phrase)
+            for name, group in groups.items():
+                extents = {
+                    m[0].lower()
+                    for p in group
+                    for m in EXTENT.finditer(text, p.start, p.end)
+                }
+                extent = next(iter(extents)) if len(extents) == 1 else None
+                for phrase in group:
+                    self._read(text, phrase, extent)
+                self._imply_base(group, name, extent)
+            _qualify(text, phrases)
+            result.actions.extend(a for p in phrases for a in p.actions)
+        _counts(text, phrases)
+        coded = any(a.action_id in self.coded_ids for a in result.actions)
+        for phrase in phrases:
+            _leftovers(text, phrase, result, coded)
+        if result.not_coded:
+            result.reasons.append(
+                Reason(
+                    "check:not_coded",
+                    "Review the context phrases that produced no code.",
+                )
+            )
+        return result

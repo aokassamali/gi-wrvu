@@ -16,9 +16,23 @@ class ActionInstance:
     action_id: str
     attrs: Attributes = field(default_factory=dict)
     span: Span | None = None
-    origin: Literal["rule", "model", "manual"] = "rule"
+    origin: Literal["rule", "model", "manual", "implied"] = "rule"
     alias_flag: str = ""
     fuzzy: bool = False
+    context: str | None = None
+    extra_flags: tuple[str, ...] = ()
+    cleared_flags: tuple[str, ...] = ()
+    markers: tuple["Unmapped", ...] = ()
+
+    @property
+    def flags(self) -> list[str]:
+        return list(
+            dict.fromkeys(
+                key
+                for key in (self.alias_flag, *self.extra_flags)
+                if key and key not in self.cleared_flags
+            )
+        )
 
 
 @dataclass(frozen=True)
@@ -32,6 +46,19 @@ class MatchResult:
     context: str | None
     actions: list[ActionInstance]
     unmapped: list[Unmapped]
+    not_coded: list[Unmapped] = field(default_factory=list)
+    reasons: list["Reason"] = field(default_factory=list)
+
+    @property
+    def flags(self) -> list[str]:
+        keys = flag_keys(self.reasons)
+        if self.unmapped:
+            keys.append("needs:unmapped")
+        return list(
+            dict.fromkeys(
+                keys + [key for action in self.actions for key in action.flags]
+            )
+        )
 
 
 @dataclass(frozen=True)
@@ -96,6 +123,7 @@ class CodedCase:
     absorbed: list[Absorbed] = field(default_factory=list)
     reasons: list[Reason] = field(default_factory=list)
     valuation: CaseValue | None = None
+    not_coded: list[Unmapped] = field(default_factory=list)
 
     @property
     def flags(self) -> list[str]:

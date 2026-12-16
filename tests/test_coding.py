@@ -233,8 +233,18 @@ def test_explicit_exclusions_keep_action_and_reason(catalog, code):
         ),
     ]:
         matched = matcher.match(text, context)
-        result = code(*matched.actions, ercp_image_interpretation_default=False)
+        # Test the exclusions in isolation from the separately implied base exam.
+        result = code(
+            *(a for a in matched.actions if a.origin != "implied"),
+            ercp_image_interpretation_default=False,
+        )
         assert not result.lines
         assert result.actions and reason in {r.key for r in result.reasons}
+        complete = code(*matched.actions, ercp_image_interpretation_default=False)
+        (base,) = complete.lines
+        assert base.action_ids == [
+            "ercp_diagnostic" if context == "ercp" else "upper_diagnostic"
+        ]
+        assert reason in {r.key for r in complete.reasons}
     assert "check:debris_found" in code("rinse").flags
     assert len(code("upper_bleeding_control", "upper_bleeding_control").lines) == 1

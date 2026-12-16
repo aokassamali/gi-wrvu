@@ -1,0 +1,226 @@
+"""Find phrasing and procedure boundaries without changing character offsets."""
+
+import re
+from dataclasses import dataclass, field
+
+from giwrvu.catalog import Alias, Catalog
+from giwrvu.engine.models import ActionInstance, Span
+
+WORD = re.compile(r"\w+")
+BREAK = re.compile(r"[\r\n|,;+]|\b(?:with\b|and\b|w/|w\b)", re.IGNORECASE)
+STOP = re.compile(
+    r"\b(?:with|w|and|for|of|the|a|an|sp|s/p|hx|in|on|to|x|from|post|was|is|at|by|status)\b",
+    re.IGNORECASE,
+)
+MARKER = re.compile(
+    r"\b(?:no|neg|negative|not|unable|failed|attempted|attempt|aborted)\b",
+    re.IGNORECASE,
+)
+PROCEDURES = {
+    "ercp": "ercp",
+    "eus": "eus",
+    "egd": "egd",
+    "colonoscopy": "colon",
+    "sigmoidoscopy": "sig",
+}
+BASE = {
+    "ercp": "ercp_diagnostic",
+    "eus": "eus_exam",
+    "egd": "upper_diagnostic",
+    "colon": "colon_diagnostic",
+    "sig": "sig_diagnostic",
+}
+
+
+def _close(word: str, pattern: str, limit: int) -> bool:
+    """Bounded Levenshtein distance for a single word."""
+    if word == pattern:
+        return True
+    if not limit or abs(len(word) - len(pattern)) > limit or not word.isalpha():
+        return False
+    previous = list(range(len(pattern) + 1))
+    for i, char in enumerate(word, 1):
+        row = [i]
+        for j, other in enumerate(pattern, 1):
+            row.append(
+                min(row[-1] + 1, previous[j] + 1, previous[j - 1] + (char != other))
+            )
+        if min(row) > limit:
+            return False
+        previous = row
+    return previous[-1] <= limit
+
+
+@dataclass(frozen=True)
+class Token:
+    word: str
+    start: int
+    end: int
+    corrected: bool = False
+
+
+@dataclass(frozen=True)
+class Hit:
+    alias: Alias
+    start: int
+    end: int
+    fuzzy: bool
+
+
+@dataclass
+class Phrase:
+    tokens: list[Token]
+    context: str | None
+    actions: list[ActionInstance] = field(default_factory=list)
+    covered: list[Span] = field(default_factory=list)
+
+    @property
+    def start(self):
+        return self.tokens[0].start
+
+    @property
+    def end(self):
+        return self.tokens[-1].end
+
+
+def _procedure_word(word, expected, vocabulary):
+    if word == expected:
+        return True
+    if (
+        word in vocabulary
+        or len(word) < 3
+        or STOP.fullmatch(word)
+        or MARKER.fullmatch(word)
+    ):
+        return False
+    # Swapped letters in a short abbreviation are a common single typo.
+    if (
+        len(expected) <= 4
+        and len(word) == len(expected)
+        and any(
+            word[:i] + word[i : i + 2][::-1] + word[i + 2 :] == expected
+            for i in range(len(word) - 1)
+        )
+    ):
+        return True
+    return _close(word, expected, 2 if len(expected) >= 7 else 1)
+
+
+def _procedure(tokens, index, vocabulary):
+    word = tokens[index].word
+    if index + 1 < len(tokens):
+        second = tokens[index + 1].word
+        if _procedure_word(word, "flex", vocabulary) and _procedure_word(
+            second, "sig", vocabulary
+        ):
+            return "sig", ("flex", "sig")
+        if (word, second) in {
+            ("upper", "endoscopy"),
+            ("endoscopic", "ultrasound"),
+            ("flexible", "sigmoidoscopy"),
+        }:
+            return {"upper": "egd", "endoscopic": "eus", "flexible": "sig"}[word], (
+                word,
+                second,
+            )
+    for name, context in PROCEDURES.items():
+        if _procedure_word(word, name, vocabulary):
+            return context, (name,)
+    return None, ()
+
+
+def split_phrases(text: str, context: str | None, vocabulary: set[str]) -> list[Phrase]:
+    phrases = []
+    start = 0
+    for end, after in [
+        *(m.span() for m in BREAK.finditer(text)),
+        (len(text), len(text)),
+    ]:
+        tokens = [
+            Token(m[0].casefold(), m.start(), m.end())
+            for m in WORD.finditer(text, start, end)
+        ]
+        start = after
+        left = i = 0
+        while i < len(tokens):
+            new, names = _procedure(tokens, i, vocabulary)
+            if not new:
+                i += 1
+                continue
+            if not (context == "eus" and new == "egd"):
+                if context and new != context and left < i:
+                    phrases.append(Phrase(tokens[left:i], context))
+                    left = i
+                context = new
+            for name in names:
+                token = tokens[i]
+                tokens[i] = Token(name, token.start, token.end, token.word != name)
+                i += 1
+        if tokens:
+            phrases.append(Phrase(tokens[left:], context))
+    # Words before the first named procedure belong to that starting context.
+    if first := next((p.context for p in phrases if p.context), None):
+        for phrase in phrases:
+            if not phrase.context:
+                phrase.context = first
+    return phrases
+
+
+class AliasIndex:
+    def __init__(self, catalog: Catalog):
+        self.patterns = {name: [] for name in (*BASE, "any")}
+        self.vocabulary = {"removed", *PROCEDURES, "flex", "sig"}
+        for alias in catalog.aliases:
+            words = WORD.findall(alias.pattern.casefold())
+            self.vocabulary.update(words)
+            self.patterns[alias.context].append((words, alias))
+
+    def _matches(self, word, pattern, general):
+        if word == pattern:
+            return True
+        if word in self.vocabulary or len(pattern) < (9 if general else 5):
+            return False
+        return _close(word, pattern, 2 if len(pattern) >= 7 else 1)
+
+    def hits(self, phrase: Phrase, context: str) -> list[Hit]:
+        tokens = phrase.tokens
+        candidates = []
+        for i, token in enumerate(tokens):
+            for group in (context, "any"):
+                for pattern, alias in self.patterns[group]:
+                    if i + len(pattern) > len(tokens) or not self._matches(
+                        token.word, pattern[0], group == "any"
+                    ):
+                        continue
+                    chunk = tokens[i : i + len(pattern)]
+                    if not all(
+                        self._matches(t.word, w, group == "any")
+                        for t, w in zip(chunk[1:], pattern[1:], strict=True)
+                    ):
+                        continue
+                    fuzzy = any(
+                        t.corrected or t.word != w
+                        for t, w in zip(chunk, pattern, strict=True)
+                    )
+                    candidates.append(Hit(alias, token.start, chunk[-1].end, fuzzy))
+
+        # A longer general phrase can contain a shorter context-specific one.
+        # Resolve overlaps before returning the remaining hits in text order.
+        candidates.sort(
+            key=lambda h: (h.start - h.end, h.alias.context == "any", h.fuzzy)
+        )
+        selected = []
+        for hit in candidates:
+            if any(
+                other.start < hit.end and hit.start < other.end for other in selected
+            ):
+                continue
+            if hit.fuzzy and any(
+                (h.start, h.end, h.alias.context)
+                == (hit.start, hit.end, hit.alias.context)
+                and h.alias.action_id != hit.alias.action_id
+                for h in candidates
+            ):
+                continue  # Ambiguous spelling. Leave it visible for review.
+            selected.append(hit)
+        return sorted(selected, key=lambda h: h.start)

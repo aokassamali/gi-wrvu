@@ -1,5 +1,11 @@
 action_id,family,label,variant_attr,variant_value,code,modifier,units_rule,absorbs,flag,status,source,comparator,notes
 base,colon,Start,,,Z0001,,one,,,sheet,test,,Family base
+colon_diagnostic,colon,Start C,,,Z0001,,one,,,sheet,test,,Family base
+ercp_diagnostic,ercp,Start R,,,Z0001,,one,,,sheet,test,,Family base
+eus_exam,eus,Start U,,,Z0006,,one,,,sheet,test,,Family base
+upper_diagnostic,egd,Start G,,,Z0016,,one,,,sheet,test,,Family base
+sig_diagnostic,sig,Start S,,,Z0017,,one,,,sheet,test,,Family base
+ercp_stone_removal,ercp,Sweep,,,Z0018,,one,,check:debris_found,sheet,test,,
 piece,colon,Piece,,,Z0002,,one,,,sheet,test,,
 extra,colon,Extra,,,Z0003,,one,,,sheet,test,,
 stamp,colon,Stamp,,,Z0004,,one,,,confirmed,test,,
