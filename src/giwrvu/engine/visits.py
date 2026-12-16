@@ -15,6 +15,7 @@ from giwrvu.engine.value import ZERO
 from giwrvu.preferences import reviewed_rows
 from giwrvu.refdata.fee_schedule import lookup
 
+ONGOING_CARE_START = "2027-01-01"
 FACTORS = {"B1": Decimal("1.16"), "B2": Decimal("1.32")}
 KINDS = {
     "office": ("new", "established", "consult"),
@@ -166,7 +167,9 @@ def reporting_group(catalog, entry):
 
 
 def allows_ongoing(setting, service_date):
-    return setting == "office" and service_date[:4] >= "2027"
+    return (
+        setting == "office" and service_date >= ONGOING_CARE_START[: len(service_date)]
+    )
 
 
 def _select(rows, entry):

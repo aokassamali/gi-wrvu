@@ -31,6 +31,7 @@ from giwrvu.web.review import (
     preview_cards,
     review_page,
 )
+from giwrvu.web.visits import register_visits
 from giwrvu.web.wording import FLAGS, UNKNOWN, Picker, Prompts
 
 WEB = Path(__file__).parent
@@ -444,6 +445,9 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
         )
 
     register_month(app, database, settings, catalog, render)
+    register_visits(
+        app, database, settings, root / "catalog/visits.csv", render, _warning_parts
+    )
 
     @app.get("/credentials")
     def credentials(request: Request):

@@ -260,3 +260,10 @@ document.addEventListener("input", event => {
     document.getElementById("lookup-results")?.remove();
   }
 });
+
+// Keep a previous visit quote from being submitted while its replacement loads.
+document.addEventListener("input", event => {
+  if (!event.target.matches("#visit-entry [hx-post]")) return;
+  const save = document.querySelector("#visit-result button[value=save]");
+  if (save) save.disabled = true;
+});

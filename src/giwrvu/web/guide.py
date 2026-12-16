@@ -4,7 +4,7 @@ import csv
 import re
 from dataclasses import dataclass
 
-MODIFIERS = re.compile(r"\b(?:59|XS|51|52|53|26|PT|33)\b")
+MODIFIERS = re.compile(r"\b(?:59|XS|51|52|53|26|PT|33|B1|B2)\b")
 PLAIN = "The plain exam is included"
 EXTENSIVE = "The most extensive service wins on one lesion"
 FAMILY = "Why two codes do not add up to their sum"
@@ -42,6 +42,14 @@ class Guide:
                 if MODIFIERS.match(prefix):
                     for modifier in MODIFIERS.findall(prefix):
                         self.modifiers[modifier] = anchor
+
+    @property
+    def visit_levels(self):
+        return self.titles.get("Visit level by time or by complexity")
+
+    @property
+    def consults(self):
+        return self.titles.get("Consults and hospital visits")
 
     def inclusion(self, reason):
         if reason in {"family_base", "always"}:

@@ -37,6 +37,18 @@
         <input type="number" min="0" step="any" name="{{ key }}" value="{{ contract[key] if contract[key] is not none else '' }}">
       </label>
       {% endfor %}
+      <label>Visit-complexity modifier
+        <select name="visit_modifier">
+          {% for option in ("B1","B2") %}<option value="{{ option }}"{% if contract.visit_modifier == option %} selected{% endif %}>{{ option }}</option>{% endfor %}
+        </select>
+        {% if guidebook.modifiers.get("B1") %}<small><a href="/guide#{{ guidebook.modifiers['B1'] }}">Guide to B1 and B2</a></small>{% endif %}
+      </label>
+      <label>Count the uplift toward credit
+        <select name="credit_uplift">
+          <option value="yes"{% if contract.credit_uplift %} selected{% endif %}>Yes</option>
+          <option value="no"{% if not contract.credit_uplift %} selected{% endif %}>No</option>
+        </select>
+      </label>
       <label>Contract year starts
         <select name="start_month">
           {% for n in range(1,13) %}<option value="{{ n }}"{% if contract.start_month == n %} selected{% endif %}>{{ month_names[n] }}</option>{% endfor %}

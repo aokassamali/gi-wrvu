@@ -22,7 +22,8 @@ def visit_date(value, precision):
     if len(value) not in {size, 10}:
         raise ValueError("Choose a valid visit date.")
     try:
-        day = date.fromisoformat(value + "2000-01-01"[len(value) :])
+        suffix = {4: "-01-01", 7: "-01", 10: ""}[len(value)]
+        day = date.fromisoformat(value + suffix)
     except ValueError as error:
         raise ValueError("Choose a valid visit date.") from error
     if day.isoformat()[: len(value)] != value:

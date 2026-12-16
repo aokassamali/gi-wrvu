@@ -1,0 +1,180 @@
+{% macro refresh(target='#visit-workspace') -%}
+hx-post="/visits/preview" hx-include="closest form" hx-target="{{ target }}" hx-swap="outerHTML" hx-sync="closest form:replace"
+{%- endmacro %}
+{% macro guide(anchor,label) -%}
+  {% if anchor %}<a class="visit-guide" href="/guide#{{ anchor }}">{{ label }}</a>{% endif %}
+{%- endmacro %}
+<div id="visit-workspace">
+  {% if not choices %}
+    <p class="resolve">Visit catalog unavailable.</p>
+  {% else %}
+    <form id="visit-entry" method="post" action="/visits" class="panel" autocomplete="off">
+      {% if saved %}
+        <div class="edit-visit"><strong>Edit visit</strong><a href="/visits?date={{ day }}">Cancel edit</a></div>
+        <input type="hidden" name="visit_id" value="{{ saved.visit_id }}">
+        <input type="hidden" name="revision" value="{{ saved.revision }}">
+      {% endif %}
+      {% if error %}<p role="alert" class="resolve">{{ error }}</p>{% endif %}
+      <div class="visit-grid">
+        <label>Date
+          <input id="visit-date" name="service_date" required {{ refresh() }}
+            {% if precision == 'year' %}type="number" min="1" max="9999"
+            {% elif precision == 'month' %}type="month"{% else %}type="date"{% endif %} value="{{ entry.service_date }}">
+        </label>
+        {% if sites|length > 1 %}
+          <label>Site
+            <select name="site_id" id="visit-site">
+              {% for site in sites %}<option value="{{ site.site_id }}"{% if site.site_id == site_id %} selected{% endif %}>{{ site.name }}</option>{% endfor %}
+            </select>
+          </label>
+        {% else %}<input type="hidden" name="site_id" value="{{ site_id }}">{% endif %}
+        <label>Setting
+          <select id="visit-setting" name="setting" {{ refresh() }}>
+            {% for setting in choices %}<option value="{{ setting }}"{% if entry.setting == setting %} selected{% endif %}>{{ setting|capitalize }}</option>{% endfor %}
+          </select>
+        </label>
+        <label>Kind
+          <select id="visit-kind" name="kind" {{ refresh() }}>
+            <option value="">Choose</option>
+            {% for kind in kinds %}<option value="{{ kind }}"{% if entry.kind == kind %} selected{% endif %}>{{ kind|capitalize }}</option>{% endfor %}
+          </select>
+        </label>
+        <label>Payer
+          <select id="visit-payer" name="payer" {{ refresh() }}>
+            <option value="">Choose</option>
+            <option value="medicare"{% if entry.payer == "medicare" %} selected{% endif %}>Medicare</option>
+            <option value="other"{% if entry.payer == "other" %} selected{% endif %}>Other</option>
+          </select>
+        </label>
+        <div>
+          <label for="visit-basis">Level</label>
+          {{ guide(guidebook.visit_levels, "Guide") }}
+          <select id="visit-basis" name="basis" {{ refresh() }}>
+            <option value="time"{% if entry.basis == 'time' %} selected{% endif %}>Time</option>
+            <option value="complexity"{% if entry.basis == 'complexity' %} selected{% endif %}>Complexity</option>
+          </select>
+        </div>
+        {% if entry.basis == 'time' %}
+          <label class="minutes">Minutes
+            <input id="visit-minutes" type="number" min="0" step="1" name="minutes" value="{{ entry.minutes if entry.minutes is not none else '' }}"
+                   {{ refresh("#visit-result") }} hx-trigger="input changed delay:250ms" hx-select="#visit-result">
+          </label>
+        {% else %}
+          <label class="mdm">Complexity
+            <select id="visit-mdm" name="mdm" {{ refresh() }}>
+              <option value="">Choose</option>
+              {% for level in visit_levels %}<option value="{{ level.mdm }}"{% if level.mdm == entry.mdm %} selected{% endif %}>{{ level.mdm|capitalize }}</option>{% endfor %}
+            </select>
+          </label>
+        {% endif %}
+        <div class="visit-ticks">
+          {% if office %}
+            <div><label><input type="checkbox" id="visit-ongoing" name="ongoing"{% if not eligible %} disabled{% elif entry.ongoing %} checked{% endif %} {{ refresh() }}> Ongoing care of a serious or complex condition</label>
+            {{ guide(guidebook.modifiers.get(modifier), modifier) }}</div>
+          {% endif %}
+          <label><input type="checkbox" id="visit-same-day" name="same_day"{% if entry.same_day %} checked{% endif %} {{ refresh() }}> Same-day procedure (modifier 25)</label>
+        </div>
+        <label class="visit-note">Note
+          <input id="visit-note" type="text" name="note" value="{{ note }}" placeholder="Optional" spellcheck="false" autocorrect="off" hx-preserve>
+        </label>
+      </div>
+      {% if office and not eligible %}
+        <p class="subtle">Available for visits from 1 January 2027. Before then this was reported with a separate add-on code, which the app does not handle.</p>
+      {% endif %}
+      {% if report_as %}
+        <label class="report-as">Kind to report instead
+          <select id="visit-report" name="report_as" {{ refresh() }}>
+            <option value="">Choose</option>
+            {% for kind, target in report_as.items() %}<option value="{{ kind }}"{% if entry.report_as == kind %} selected{% endif %}>{{ target|capitalize }} · {{ kind|capitalize }}</option>{% endfor %}
+          </select>
+        </label>
+      {% endif %}
+      {% if entry.kind == 'consult' or entry.setting == 'hospital' %}
+        {{ guide(guidebook.consults,"Consults and hospital visits") }}
+      {% endif %}
+      {% if findings %}
+        <fieldset class="warning" tabindex="-1">
+          <legend>Check the note before saving</legend>
+          <div class="words">{% for phrase, marked in parts %}{% if marked %}<mark>{{ phrase }}</mark>{% else %}{{ phrase }}{% endif %}{% endfor %}</div>
+          {% for finding in findings %}
+            <label><input type="checkbox" name="accepted" value="{{ finding.token }}"{% if finding.token in accepted %} checked{% endif %}> {{ finding.kind }} {{ loop.index }} is not an identifier.</label>
+          {% endfor %}
+        </fieldset>
+      {% endif %}
+      <div id="visit-result" aria-live="polite">
+        {% for reason in result.reasons %}
+          <div class="visit-reason{% if reason.key in ['check:unreviewed','consult','no_value'] %} resolve check{% endif %}">
+            {{ reason.message }}
+            {% if reason.key == "check:unreviewed" %}<label><input type="checkbox" name="remember"{% if remember %} checked{% endif %}> Right every time</label>{% endif %}
+          </div>
+        {% endfor %}
+        <div class="visit-price">
+          {% if result.can_save %}
+            <input type="hidden" name="preview_key" value="{{ preview_key }}">
+            <strong class="mono">{{ result.row.code }}{% for mod in result.modifiers %}-{{ mod }}{% endfor %}</strong>
+            <span>Level {{ result.row.level }}</span>
+            <span>Work {{ number(result.price.full) }} wRVUs</span>
+            <strong>Credit {{ number(result.price.credited) }} wRVUs</strong>
+            <small class="subtle">{{ result.price.release }}</small>
+          {% endif %}
+          <span class="spacer"></span>
+          <button type="submit" name="action" value="preview">Preview</button>
+          <button type="submit" name="action" value="save" class="primary"{% if not result.can_save %} disabled{% endif %}>{{ 'Save changes' if saved else 'Save visit' }}</button>
+        </div>
+      </div>
+    </form>
+    <p class="subtle">Dates are saved to the {{ precision }}. Leave out names and patient identifiers.{% if sites|length == 1 %} · {{ sites[0].name }}{% endif %}</p>
+  {% endif %}
+
+  <div class="bar visit-list-heading">
+    <h2>Visits · {{ day }}</h2>
+    <span class="pill">{{ visits|length }} saved</span>
+    <span class="spacer"></span>
+    {% if dates %}
+      <form action="/visits">
+        <select aria-label="Recorded dates" name="date">
+          {% for date in dates %}<option value="{{ date }}"{% if date == day %} selected{% endif %}>{{ date }}</option>{% endfor %}
+        </select>
+        <button class="small">Show</button>
+      </form>
+    {% endif %}
+    {% if day|length >= 7 %}<a href="/month?month={{ day[:7] }}">View month</a>{% endif %}
+  </div>
+  {% if visits %}
+    <div class="scroll-table">
+      <table class="reference visit-list">
+        <thead><tr><th>Setting and kind</th><th>Level</th><th>Payer</th><th>Code</th><th>Credit</th><th>Note</th><th>Actions</th></tr></thead>
+        <tbody>
+          {% for v in visits %}
+          <tr id="visit-{{ v.visit_id }}">
+            <td>{{ v.setting|capitalize }} · {{ v.kind|capitalize }}{% if sites|length > 1 %}<div class="subtle">{{ v.site }}</div>{% endif %}</td>
+            <td>{{ v.level }} · {% if v.basis == 'time' %}{{ v.minutes }} min{% else %}{{ v.mdm }}{% endif %}</td>
+            <td>{{ v.payer|capitalize }}</td>
+            <td><strong class="mono">{{ v.display }}</strong>
+              {% if v.check %}
+                <form method="post" action="/visits/{{ v.visit_id }}/always">
+                  <input type="hidden" name="revision" value="{{ v.revision }}">
+                  <span class="flag check">{{ review_message }}</span>
+                  <button class="small">Right every time</button>
+                </form>
+              {% endif %}
+            </td>
+            <td>{% if v.credit is none %}No value in fee schedule.{% else %}{{ number(v.credit) }} wRVUs{% endif %}</td>
+            <td>{{ v.note }}</td>
+            <td>
+              <a href="/visits?edit={{ v.visit_id }}">Edit</a>
+              <details>
+                <summary>Delete</summary>
+                <form method="post" action="/visits/{{ v.visit_id }}/delete">
+                  <input type="hidden" name="revision" value="{{ v.revision }}">
+                  <button class="small">Delete visit</button>
+                </form>
+              </details>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}<p class="panel">No saved visits for this date.</p>{% endif %}
+</div>
