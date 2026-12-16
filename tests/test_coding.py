@@ -251,3 +251,72 @@ def test_explicit_exclusions_keep_action_and_reason(catalog, code):
         assert reason in {r.key for r in complete.reasons}
     assert "check:debris_found" in code("rinse").flags
     assert len(code("upper_bleeding_control", "upper_bleeding_control").lines) == 1
+
+
+@pytest.mark.parametrize(
+    "policy, repeat, distinct",
+    [
+        ("by_situation", "59", "XS"),
+        ("59", "59", "59"),
+        ("XS", "XS", "XS"),
+    ],
+)
+def test_separate_service_setting_on_repeats_and_pairs(
+    code, db, policy, repeat, distinct
+):
+    config = {
+        "separate_service_modifier": policy,
+        "ercp_image_interpretation_default": False,
+        "saved_defaults": frozenset({"separate_service_modifier"}),
+    }
+    result = code(action(PLACE, count=2), **config)
+    assert [line.modifiers for line in result.lines] == [[], [repeat]]
+    for first, second in [("piece", "stamp"), ("stamp", "piece")]:
+        result = code(
+            action(first, lesion="x"), action(second, lesion="y"), db=db, **config
+        )
+        assert {line.code: line.modifiers for line in result.lines} == {
+            "Z0004": [],
+            "Z0002": [distinct],
+        }
+        assert "check:separate_service" not in result.flags
+        assert "saved_default" in [r.key for line in result.lines for r in line.reasons]
+
+
+def test_exchange_absorbs_only_the_same_duct_in_either_order(code):
+    exchange = action("ercp_stent_exchange", duct="x")
+    for duct in ("x", "y"):
+        place = action(PLACE, duct=duct)
+        dilation = action("ercp_dilation", duct="x" if duct == "x" else "z")
+        for ordered in [(exchange, place, dilation), (dilation, place, exchange)]:
+            result = code(*ordered, ercp_image_interpretation_default=False)
+            if duct == "x":
+                assert [line.action_ids[0] for line in result.lines] == [
+                    "ercp_stent_exchange"
+                ]
+                assert {a.by for a in result.absorbed} == {"ercp_stent_exchange"}
+                assert {a.action_id for a in result.absorbed} == {
+                    PLACE,
+                    "ercp_dilation",
+                }
+            else:
+                assert {line.action_ids[0] for line in result.lines} == {
+                    "ercp_stent_exchange",
+                    PLACE,
+                    "ercp_dilation",
+                }
+                assert not result.absorbed
+
+
+def test_by_situation_does_not_add_a_second_separate_modifier_to_a_repeat(code, db):
+    result = code(
+        action(PLACE, duct="a", count=2),
+        action("stamp", duct="b"),
+        db=db,
+        separate_service_modifier="by_situation",
+        ercp_image_interpretation_default=False,
+    )
+    assert [line.modifiers for line in result.lines if line.code == "Z0002"] == [
+        ["XS"],
+        ["59"],
+    ]

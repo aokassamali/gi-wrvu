@@ -76,7 +76,7 @@ def seed(database: Path, root: Path = PROJECT_ROOT) -> tuple[int, str]:
         database.exists() and default.exists() and database.samefile(default)
     ):
         raise ValueError("Use a separate demo database.")
-    initialize(database, DEMO_SITE)
+    initialize(database, DEMO_SITE, use_golden_settings=True)
     with connect(database) as db:
         site = db.execute(
             "SELECT site_id FROM sites WHERE name=?", (DEMO_SITE,)

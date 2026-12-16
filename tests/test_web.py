@@ -727,6 +727,7 @@ def test_contract_form_persists_only_in_its_log_and_changes_credit(
 
 def test_coding_defaults_apply_to_new_cases_and_reruns(client, project):
     assert "Coding defaults" in client.get("/settings").text
+    assert 'value="by_situation" selected' in client.get("/settings").text
     chosen = {
         "modifier_51": "on",
         "separate_service_modifier": "XS",

@@ -45,7 +45,22 @@ def _absorb(case, source, target, scope):
 def _included(case, items, target, decisions):
     # Check each occurrence before merging repeated techniques. One of two
     # occurrences can be included while the other is on a separate lesion.
-    for source in items:
+    # When two sources can include the target, prefer the one that also
+    # includes the other source in that scope, independent of phrase order.
+    sources = [
+        s for s in items if any(a == target.row.action_id for a, _ in s.row.absorbs)
+    ]
+    if len(sources) > 1:
+        names = {s.row.action_id for s in sources}
+
+        def includes_sibling(source):
+            return any(
+                name in names and (target.row.action_id, scope) in source.row.absorbs
+                for name, scope in source.row.absorbs
+            )
+
+        sources.sort(key=includes_sibling, reverse=True)
+    for source in sources:
         if source is target:
             continue
         for name, scope in source.row.absorbs:
@@ -78,6 +93,23 @@ def _included(case, items, target, decisions):
     return False
 
 
+def _separate(item, other, settings):
+    if not PAIR_MODIFIERS.isdisjoint(item.line.modifiers):
+        return
+    mod = settings.separate_service_modifier
+    if mod == "by_situation":
+        mod = "59" if item.line.code == other.code else "XS"
+    if "separate_service_modifier" in settings.saved_defaults:
+        item.modify(mod, "saved_default", "Added by your default", other=other)
+    else:
+        item.modify(
+            mod,
+            "check:separate_service",
+            flag_message("check:separate_service"),
+            other=other,
+        )
+
+
 def _combine(items, settings):
     merged = {}
     seen = Counter()
@@ -102,13 +134,7 @@ def _combine(items, settings):
             continue
         merged[key] = item
         if seen[row.code] and row.units_rule in ("per_stent", "per_duct"):
-            mod = settings.separate_service_modifier
-            item.modify(
-                mod,
-                "check:separate_service",
-                f"Added {mod} to an additional unit of {row.code}.",
-                other=first_units[row.code],
-            )
+            _separate(item, first_units[row.code], settings)
         first_units.setdefault(row.code, item.line)
         seen[row.code] += 1
     return list(merged.values())
@@ -190,7 +216,7 @@ def _different(left, right):
     )
 
 
-def _edits(case, items, database, day, modifier, coverage_edits):
+def _edits(case, items, database, day, settings, coverage_edits):
     try:
         findings = check(
             [item.line.as_line() for item in items],
@@ -227,12 +253,7 @@ def _edits(case, items, database, day, modifier, coverage_edits):
                 (left, right) if left.row.code == finding.codes[0] else (right, left)
             )
             if _different(first, second) and not second.unlisted:
-                second.modify(
-                    modifier,
-                    "check:separate_service",
-                    f"Added {modifier} to {second.row.code} for a separate service from {first.row.code}.",
-                    other=first.line,
-                )
+                _separate(second, first.line, settings)
             else:
                 second.line.explain(
                     "check:allowed_with_modifier",
@@ -323,7 +344,7 @@ def code_case(
             items,
             database,
             service_date,
-            settings.separate_service_modifier,
+            settings,
             coverage_edits,
         )
     else:

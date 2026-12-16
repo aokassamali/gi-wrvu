@@ -27,7 +27,7 @@ avg_weekly_wrvu_prior_year = 25.00
 default_eus_extent = "complete"
 default_scope = "egd"
 
-# Use "59" or "XS" when a separate service is supported.
+# New logs use "by_situation". Existing logs keep their saved choice or this fallback ("59" or "XS").
 separate_service_modifier = "59"
 
 # Add 51 to eligible secondary lines. Choose "on" or "off".

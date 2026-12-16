@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from giwrvu.catalog import Action
+from giwrvu.settings import SEPARATE_MODIFIERS
 
 REVIEWABLE = {"lead", "unsourced", "disputed"}
 
@@ -97,7 +98,7 @@ def extent_options(catalog):
 def save_coding_defaults(db, catalog, values):
     choices = {
         "modifier_51": ("off", "on"),
-        "separate_service_modifier": ("59", "XS"),
+        "separate_service_modifier": SEPARATE_MODIFIERS,
         "default_eus_extent": extent_options(catalog),
         "ercp_image_interpretation_default": ("off", "on"),
     }

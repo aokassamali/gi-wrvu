@@ -4,6 +4,7 @@ from decimal import Decimal
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+SEPARATE_MODIFIERS = ("by_situation", "59", "XS")
 DEFAULT_SHEET_CONTEXTS = {
     "ERCP": "ercp",
     "EUS": "eus",
@@ -24,8 +25,8 @@ class CodingSettings:
     saved_defaults: frozenset[str] = frozenset()
 
     def __post_init__(self):
-        if self.separate_service_modifier not in ("59", "XS"):
-            raise ValueError("separate_service_modifier must be 59 or XS")
+        if self.separate_service_modifier not in SEPARATE_MODIFIERS:
+            raise ValueError("separate_service_modifier must be by_situation, 59 or XS")
         if self.modifier_51 not in ("on", "off"):
             raise ValueError("modifier_51 must be on or off")
         if not isinstance(self.ercp_image_interpretation_default, bool):

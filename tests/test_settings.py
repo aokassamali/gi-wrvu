@@ -120,3 +120,26 @@ def test_local_file_can_omit_legacy_pay_examples(project):
     )
     cfg = load_settings(project)
     assert cfg.rate_per_wrvu is None and cfg.base_salary is None
+
+
+def test_new_log_uses_situation_while_existing_log_keeps_its_default(project):
+    from giwrvu.intake import connect, initialize
+    from giwrvu.preferences import coding_defaults
+
+    path = project / "log.db"
+    settings = load_settings(project)
+    initialize(path)
+    with connect(path) as db:
+        assert coding_defaults(db, settings).separate_service_modifier == "by_situation"
+        db.execute(
+            "DELETE FROM app_settings WHERE name='coding.separate_service_modifier'"
+        )
+    initialize(path)
+    with connect(path) as db:
+        assert coding_defaults(db, settings).separate_service_modifier == "59"
+        db.execute(
+            "INSERT INTO app_settings VALUES ('coding.separate_service_modifier','XS')"
+        )
+    initialize(path)
+    with connect(path) as db:
+        assert coding_defaults(db, settings).separate_service_modifier == "XS"

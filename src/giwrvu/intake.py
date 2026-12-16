@@ -18,7 +18,7 @@ from giwrvu.engine.models import (
     level,
 )
 from giwrvu.extract.matcher import Matcher
-from giwrvu.preferences import comparison_answers, reviewed_rows
+from giwrvu.preferences import coding_defaults, comparison_answers, reviewed_rows
 from giwrvu.privacy import Finding, identifiers
 from giwrvu.refdata.fee_schedule import DATABASE_PATH
 from giwrvu.settings import PROJECT_ROOT, Settings, load_settings
@@ -35,9 +35,14 @@ def connect(database: Path, *, read_only=False):
         yield db
 
 
-def initialize(database: Path, site_name: str = "Local site") -> None:
+def initialize(
+    database: Path, site_name: str = "Local site", *, use_golden_settings=False
+) -> None:
     database.parent.mkdir(parents=True, exist_ok=True)
     with connect(database) as db:
+        new_log = not db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE name='cases'"
+        ).fetchone()
         db.executescript(MIGRATION.read_text(encoding="utf-8"))
         if not any(
             c["name"] == "review_state" for c in db.execute("PRAGMA table_info(cases)")
@@ -68,6 +73,10 @@ def initialize(database: Path, site_name: str = "Local site") -> None:
         if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='visits'").fetchone():
             db.executescript(
                 MIGRATION.with_name("010_visits.sql").read_text(encoding="utf-8")
+            )
+        if new_log and not use_golden_settings:
+            db.execute(
+                "INSERT OR IGNORE INTO app_settings VALUES ('coding.separate_service_modifier','by_situation')"
             )
         db.execute(
             "INSERT INTO sites(name) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM sites)",
@@ -336,6 +345,7 @@ def intake(
     with connect(database, read_only=preview) as db:
         if not db.execute("SELECT 1 FROM sites WHERE site_id=?", (site_id,)).fetchone():
             raise ValueError("Choose a site.")
+        settings = coding_defaults(db, settings)
         reviewed = reviewed_rows(db)
         comparisons = comparison_answers(db)
         for raw, match in _read_cases(matcher, text, context, findings):

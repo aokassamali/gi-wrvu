@@ -730,10 +730,8 @@ def test_inclusion_choice_is_specific_to_the_named_pair(work, scope, answer):
     assert len(lines) == (2 if answer == "different" else 1)
     if answer == "different":
         second = line(work, key, "piece")
-        assert work.settings.separate_service_modifier in json.loads(
-            second["modifiers"]
-        )
-        assert "check:separate_service" in second["reasons"]
+        assert "XS" in json.loads(second["modifiers"])
+        assert "check:separate_service" not in second["reasons"]
     assert all(not action["attrs"] for action in json.loads(case["details"]))
     work.change(key, "screening", screening="none")
     assert len(snapshot(work, key)[1]) == len(lines)
