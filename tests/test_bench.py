@@ -395,3 +395,24 @@ def test_rendered_text_check_across_phrase_boundary(root, split, capsys):
     )
     assert "held-out" in capsys.readouterr().err
     assert not (root / TRAIN).exists()
+
+
+def test_shared_only_wording_stays_on_one_side_across_contexts(root):
+    from giwrvu.catalog import Alias, Catalog
+    from giwrvu.extract.benchmark import _phrases
+
+    aliases = [
+        Alias(context, word, action, {}, "", "")
+        for context, action in [("egd", "scope"), ("colon", "piece")]
+        for word in ("blue square", "yellow star", "orange circle")
+    ]
+    # Both actions have the very same three choices. Reserve one jointly.
+    shared = Catalog({}, aliases)
+    train, held = _phrases(root / "bench", shared, "train", 7, {})
+    val, same = _phrases(root / "bench", shared, "val", 7, {})
+    assert held == same and len(held) == 1
+    assert val["colon"]["piece"][0].phrase == val["egd"]["scope"][0].phrase
+    assert len(train["colon"]["piece"]) == len(train["egd"]["scope"]) == 2
+    assert {p.phrase for p in train["colon"]["piece"]}.isdisjoint(
+        p.phrase for p in val["egd"]["scope"]
+    )

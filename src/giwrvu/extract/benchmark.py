@@ -60,6 +60,55 @@ class Phrase:
     alias_overlap: bool
 
 
+def _validation_phrases(sources, owners, contexts, frames, seed):
+    """Reserve distinct phrases by action. Shared phrases must move together."""
+    fixed = [_words(value) for values in frames.values() for value in values]
+    available = {key for key in owners if not any(key in frame for frame in fixed)}
+    independent = {
+        key
+        for key in available
+        if len(owners[key]) == 1
+        and not any(key in other for other in owners if key != other)
+    }
+    needed = {
+        name: max(1, (15 * len(choices) + 50) // 100) if len(choices) >= 3 else 0
+        for name, choices in sources.items()
+    }
+    held = set()
+
+    # Handle constrained actions first so another action can count the same holdout.
+    def priority(name):
+        choices = sources[name].keys()
+        return len(choices & independent) - needed[name], len(choices)
+
+    for name in sorted(sources, key=priority):
+        if not needed[name]:
+            continue
+        choices = sources[name]
+        eligible = sorted(choices.keys() & independent)
+        rng = Random(f"{seed}:{name}")
+        rng.shuffle(eligible)
+        if contexts[name]:
+            active = contexts[name] | {"any"}
+            eligible.sort(key=lambda key: not active.intersection(choices[key]))
+        if len(eligible) < needed[name]:
+            # Small catalogs can have only shared or nested aliases. Prefer longer
+            # ones, as every rendered training note still needs to pass the guard.
+            shared = sorted((choices.keys() & available) - independent - held)
+            rng.shuffle(shared)
+            eligible.extend(sorted(shared, key=len, reverse=True))
+        for key in eligible:
+            if all(needed[owner] for owner in owners[key]):
+                held.add(key)
+                for owner in owners[key]:
+                    needed[owner] -= 1
+                if not needed[name]:
+                    break
+        if needed[name]:
+            raise BenchmarkError(f"Too few independent validation phrases for {name}.")
+    return held
+
+
 def _learning_phrases(bank, catalog, aliases, seed, frames):
     """Choose whole phrases once, across all contexts and both learning splits."""
     sources = defaultdict(lambda: defaultdict(dict))
@@ -93,31 +142,7 @@ def _learning_phrases(bank, catalog, aliases, seed, frames):
             for context in sorted(targets or {row.family}):
                 add(name, context, row.label, "label")
 
-    # Shared wording, frame words and substrings of other phrases stay in training.
-    # Otherwise a validation phrase could reappear even after splitting by source row.
-    fixed = [_words(value) for values in frames.values() for value in values]
-    held = set()
-    for name, choices in sources.items():
-        if len(choices) < 3:
-            continue
-        count = max(1, (15 * len(choices) + 50) // 100)
-        eligible = [
-            key
-            for key in sorted(choices)
-            if len(owners[key]) == 1
-            and not any(key in frame for frame in fixed)
-            and not any(key in other for other in owners if key != other)
-        ]
-        if len(eligible) < count:
-            raise BenchmarkError(f"Too few independent validation phrases for {name}.")
-        rng = Random(f"{seed}:{name}")
-        rng.shuffle(eligible)
-        # Keep a validation draw possible in the action set's context.
-        active = contexts[name] | {"any"}
-        if contexts[name]:
-            eligible.sort(key=lambda key: not active.intersection(choices[key]))
-        held.update(eligible[:count])
-
+    held = _validation_phrases(sources, owners, contexts, frames, seed)
     pools = {
         split: defaultdict(lambda: defaultdict(list)) for split in ("train", "val")
     }
