@@ -1,33 +1,33 @@
 # GI coding and wRVU tracker: design doc
-
+ 
 Dec 15, 2026 · @Asad
-
+ 
 ## Summary
-
+ 
 A local app turns a GI physician's end-of-day case notes into procedure codes and work RVUs (wRVUs), tracks them against her pay and the hospital's numbers, and reminds her of credential deadlines. It runs entirely on her MacBook.
-
+ 
 - **Primary goal:** correct codes and an accurate monthly wRVU total she can check against the hospital's report.
 - **Secondary goal:** a credentials ledger with due dates, payment history, receipts and continuing-education hours.
 - **Never done by the app:** submitting claims, paying dues, logging into portals, or storing patient identifiers.
 - **Rule for the model:** it maps her words to a fixed list of actions. Codes, bundling checks and wRVUs are computed in code from Medicare's published files.
 - **Human check:** she confirms every suggested code before it counts, and the hospital's coding team reviews the code table once.
 - **Build approach:** designed here, implemented with Codex in small milestones, in a public repository that contains no data.
-
+ 
 ## Scope by version
-
+ 
 Each version is usable on its own, and v0 and v1 need nothing from her hospital.
-
+ 
 | Version | What works | Depends on |
 | --- | --- | --- |
 | v0 | Reference engine: Medicare files loaded; a coded case returns checked codes and wRVUs from the command line | Public Medicare files |
 | v1 | Case log: add cases by typing or pasting, rule-based code suggestions, review and confirm in the browser, month view with pay math | v0, action catalog |
 | v2 | Local model reads free text; clinic visits and consults; hospital report import and comparison | Her MacBook (January), first hospital report |
 | v3 | Credentials ledger, calendar reminders, education hours, capture inbox, import of her historical log | Expiration dates, receipts |
-
+ 
 ## How a case flows
-
+ 
 A case passes through seven steps, and only step 2 can involve the model.
-
+ 
 1. **Capture.** She types or pastes the day's cases, one per line, with site and date. No names or record numbers.
 2. **Extract.** The text becomes actions from a fixed catalog, for example "biliary stent placement, count 2, ducts: right and left hepatic". A rule matcher runs first; the local model handles what it misses. Anything unrecognized is kept as "unmapped" and shown to her.
 3. **Code.** Each action maps to a candidate code and units through the reviewed action-to-code table.
@@ -35,11 +35,11 @@ A case passes through seven steps, and only step 2 can involve the model.
 5. **Value.** Code looks up work RVUs and applies the multiple-procedure rules according to her contract settings.
 6. **Review.** She sees one card per case and confirms or edits. Edits are saved as corrections and become test cases.
 7. **Report.** Confirmed cases roll into the month view and, later, the comparison against the hospital's report.
-
+ 
 ## Billing concepts
-
+ 
 Each milestone teaches one idea, in the order the build needs it.
-
+ 
 | Concept | Plain meaning | Milestone |
 | --- | --- | --- |
 | Procedure code (CPT) | Five-digit code for what was done. This is what carries RVUs. | M0 |
@@ -54,11 +54,11 @@ Each milestone teaches one idea, in the order the build needs it.
 | Screening vs diagnostic | The same colonoscopy is reported differently depending on why it was ordered | M5 |
 | Visit levels | Clinic visits and consults are coded by complexity or time; 2027 adds a visit-complexity modifier that raises the work value | M8 |
 | Billed vs performed | What the billers submitted can differ from what she coded, in either direction | M9 |
-
+ 
 ## Data sources
-
+ 
 Every number comes from a public Medicare file fetched by script; nothing licensed or personal is stored in the repository.
-
+ 
 | Source | Used for | Where it lives |
 | --- | --- | --- |
 | Medicare Physician Fee Schedule relative value file, 2027 (zip RVU27A, data file PPRRVU27) | Work RVU, status, multiple-procedure indicator and endoscopic base code for each code and modifier | Downloaded by script |
@@ -68,15 +68,15 @@ Every number comes from a public Medicare file fetched by script; nothing licens
 | ASGE 2026 coding sheets (ERCP, EUS, EGD, esophagoscopy, colonoscopy) and the 2027 tri-society update | Code lists and reporting reminders for the action catalog | Reference only, private |
 | Her de-identified log (1,055 case texts) | Vocabulary and coverage testing | Private, local |
 | Her ten worded examples | Golden test cases | Private; synthetic rewrites in the repository |
-
+ 
 The fee schedule file has one record per code and modifier. The fields the app uses are: code, modifier (blank, 26, TC or 53), status code, work RVU, facility and non-facility practice expense RVU, malpractice RVU, global period, multiple-procedure indicator (2 = standard rule, 3 = endoscopic family rule) and endoscopic base code.
-
+ 
 Medicare reissues the file in January, April, July and October (releases A to D). Every stored value keeps its release name so past months can be recomputed under any release.
-
+ 
 ## Data model
-
+ 
 One SQLite file holds everything, and no table has a field for a patient name, record number or birth date.
-
+ 
 | Table | Key fields | Notes |
 | --- | --- | --- |
 | `fee_schedule` | release, code, modifier, status, work\_rvu, pe\_fac, pe\_nonfac, mp, global, mult\_proc, endo\_base | One row per code and modifier per release |
@@ -94,17 +94,17 @@ One SQLite file holds everything, and no table has a field for a patient name, r
 | `payments` | credential\_id, paid\_on, amount, covers\_from, covers\_to, receipt\_path |  |
 | `education` | date, title, hours, category, certificate\_path |  |
 | `settings` | key, value | Contract and privacy settings |
-
+ 
 Four further fields support the review rules: `sites.pos_code` (place of service), `cases.sedation_minutes`, `cases.extent_reached` (for a reduced or discontinued exam) and `case_lines.comparator_code` (for unlisted codes).
-
+ 
 ## Coding engine
-
+ 
 The engine is a closed action catalog plus twelve rules in code, each with its own test.
-
+ 
 The catalog has one list of actions per family: ERCP, EUS, EGD, esophagoscopy, colonoscopy, sigmoidoscopy and visits. Each action carries attributes such as count, duct, site, technique and exam extent.
-
+ 
 ### Rules
-
+ 
 1. **Diagnostic is included.** A therapeutic code in a family drops that family's diagnostic code.
 2. **Inclusion by descriptor.** ERCP stent placement, stent exchange and duct dilation include a sphincterotomy in the same duct.
 3. **Repeats count once.** The same technique repeated in one region is one code and one unit (several biopsies, several snare removals).
@@ -117,9 +117,9 @@ The catalog has one list of actions per family: ERCP, EUS, EGD, esophagoscopy, c
 10. **Bundling pairs.** Every pair of codes on a case is checked against the quarterly file. Indicator 0 means never together; indicator 1 means allowed with a justified modifier.
 11. **Unit limits.** Units above the daily limit are flagged.
 12. **No dedicated code.** The case is flagged "unlisted". She picks the unlisted code and a comparison code; the engine never force-fits.
-
+ 
 ### Further rules
-
+ 
 13. **Unlisted codes.** An unlisted code carries no modifiers, appears once per site per session, and stores a comparison code and a one-line description of the procedure.
 14. **Temporary codes first.** Where a Category III code describes the service, it is used before any unlisted code.
 15. **Reduced or discontinued exam.** She chooses modifier 52 (reduced) or 53 (discontinued) and records how far the exam got. For Medicare, an incomplete screening or diagnostic colonoscopy takes 53. Modifier 52 triggers no automatic change in credit.
@@ -127,20 +127,20 @@ The catalog has one list of actions per family: ERCP, EUS, EGD, esophagoscopy, c
 17. **Sweep with nothing removed.** Stone removal is reported only when stones, sludge or debris came out. A bare "sweep" is flagged for her to confirm.
 18. **Sedation.** Sedation codes are added only when she ticks "sedation by me" and enters the minutes. Cases with an anesthesia team get none.
 19. **Submucosal dissection.** The dissection codes include closure, biopsy of the same lesion, edge ablation and bleeding control, and are never reported with mucosal resection of the same lesion.
-
+ 
 ### Her defaults
-
+ 
 These are settings she can change, and each one shows as a "check" flag when the app applies it.
-
+ 
 - **EUS extent:** complete, unless her text says limited.
 - **Separate-service modifier:** 59. XS is the more specific alternative.
 - **Modifier 51:** added to secondary procedure lines, never to add-on, imaging or unlisted lines. The exact placement is for the coding team to confirm.
 - **ERCP image interpretation:** on for every ERCP, with the code chosen by the ducts imaged.
-
+ 
 ### Reading her text
-
+ 
 The matcher turns free text into actions with eight rules, and never guesses an action for text it cannot place.
-
+ 
 1. **Procedure type.** Each case has a starting procedure type: the one she picks, the sheet it was imported from, or the first procedure word in the text. The base exam of that type is implied even when the text does not name it, with a `check` flag. With no type and no procedure word, the matcher picks the type whose phrases fit the most text, and a tie is flagged for her.
 2. **Two procedures in one case.** A procedure word later in the text switches the type for the phrases that follow, so "EUS, then ERCP" yields actions from both families. Inside an EUS case, "EGD" does not switch the type, because the EUS codes include the upper endoscopy.
 3. **Phrases.** Text is split on line breaks, vertical bars, commas, semicolons, plus signs and the words "with" and "and". Connecting words such as "of", "for", "sp" and "hx of" are never reported as unmapped. A bare number is a count.
@@ -149,11 +149,11 @@ The matcher turns free text into actions with eight rules, and never guesses an 
 6. **Leftover text.** Leftover words inside a phrase that produced an action, or any leftover in a case with no coded action, are "unmapped" and need her. A whole phrase with no action, in a case that has other coded actions, is kept as context (usually the reason for the procedure), shown highlighted as "not coded", and gets a `check` flag.
 7. **Earlier procedures.** The markers "sp", "s/p", "status post", "hx", "hx of", "history of", "prior", "previous" and "previously" mean that what follows happened before this case. The marker covers the rest of its segment, where a segment ends at a line break, vertical bar, semicolon or full stop. Actions named there are not coded. The text is kept as context and shown as "history". When it names an action, the case gets a `check` flag so she can add the action back if it was done that day.
 8. **Measurements.** A number followed by mm, cm or Fr, including ranges such as "6-7-8 mm" and pairs such as "10 Fr x 7 cm", is a size. It is not a count and is never unmapped. Catalog phrases that contain a size, such as a 30 mm balloon, are matched first; any other size is kept as a note on the nearest action.
-
+ 
 ### Answers for her ten examples
-
+ 
 She confirmed examples 1 to 7 and 10 on 15 Dec 2026. Examples 8 and 9 each have one point held for the coding team, listed under the table. Work values are read from the fee schedule file at build time.
-
+ 
 | # | Case in short | Draft codes | Rule shown |
 | --- | --- | --- | --- |
 | 1 | EGD, forceps biopsies of stomach and duodenum | 43239 | Rule 3 |
@@ -166,106 +166,106 @@ She confirmed examples 1 to 7 and 10 on 15 Dec 2026. Examples 8 and 9 each have 
 | 8 | ERCP, biliary sphincterotomy, sludge sweep, pancreatic stent, cholangioscopy with brushings, biliary metal stent | 43274 x 2, 43264, +43273, 74330-26 | Rules 2, 4, 7, 9; brushings are included |
 | 9 | ERCP, needle-knife sphincterotomy, debris sweep, right and left hepatic plastic stents | 43274 x 2, 43264, 74328-26 | Rules 2, 4, 9 |
 | 10 | EGD with feeding tube placed through the abdominal wall | 43246 | Single code |
-
+ 
 Two points are held for the coding team, and the app follows the code-set rule until they decide:
-
+ 
 - **Example 8:** she would also report 43262. The code set says 43262 is not reported with a stent placed in the same duct, and both were in the bile duct.
 - **Example 9:** she would use 74330 for every ERCP. The code definitions assign 74328 to the bile duct, 74329 to the pancreatic duct and 74330 to both.
-
+ 
 She can override either on the case card. An override is saved, flagged as differing from the rule, and listed for the coding review.
-
+ 
 ## wRVU and pay math
-
+ 
 Every case line stores two values, full credit and modifier-adjusted credit, and a contract setting decides which one counts.
-
+ 
 ### Credit for one case
-
+ 
 Full credit is each code's work value times its units, where w is the work RVU and u the units:
-
+ 
 ```latex
 W_{\text{full}} = \sum_i w_i \, u_i
 ```
-
+ 
 Modifier-adjusted credit applies Medicare's two payment rules. Within an endoscopic family (codes that share a base code), the highest-valued code counts in full and each other code counts only for what it adds above the base:
-
+ 
 ```latex
 W_{\text{family}} = w_{\max} + \sum_{i \neq \max} \max\left(0,\; w_i - w_{\text{base}}\right)
 ```
-
+ 
 Across families, the standard rule ranks the groups by value: the highest counts at 100% and each additional one at 50%. The family rule is applied first.
-
+ 
 These are payment rules. Whether her employer also applies them to wRVU credit is the setting `credit_mode` (full or modifier\_adjusted), to be confirmed with the hospital.
-
+ 
 ### Special cases
-
+ 
 - **Modifier 26:** the fee schedule has its own row for the code with 26; that row's work value is used.
 - **Modifier 53:** the file has values for discontinued colonoscopy only. Other discontinued procedures are flagged for a manual value.
 - **Unlisted codes:** no value in the file. The case stores a comparison code and the value the hospital assigns.
 - **Release:** the setting `fee_schedule_release` picks which year's values count. It defaults to the current release.
-
+ 
 ### Month and year
-
+ 
 The month total is confirmed case credit plus visit credit plus call-week credit. For a call week, the contract credits 75% of her average weekly wRVUs from the previous year, where A is that average:
-
+ 
 ```latex
 W_{\text{call}} = 0.75 \times A_{\text{weekly, prior year}}
 ```
-
+ 
 In her first year, A is the weekly equivalent of the benchmark median, entered as a setting.
-
+ 
 Performance pay uses the contract rate r per wRVU, the scorecard incentive s (0 to 0.05) and base salary B, all read from settings:
-
+ 
 ```latex
 P = r \cdot W \cdot (1 + s) \qquad \text{payout} = \max(0,\; P - B) \qquad W^{*} = \frac{B}{r\,(1+s)}
 ```
-
+ 
 The month view shows W against the break-even W\* prorated to date.
-
+ 
 **Credit date.** The setting `credit_date_basis` decides which month a case counts in: date of service (the default), claim submitted, claim posted or payment posted. The last three dates come from the hospital report, not from her entry.
-
+ 
 **Unlisted work.** Each month lists the cases coded with an unlisted code, with their comparison codes and the comparison work values. Unlisted codes carry no value in the fee schedule, so this list is her material for agreeing credit with her employer.
-
+ 
 ## Interface
-
+ 
 The interface is a small web app served from her own laptop and opened in the browser, with four screens.
-
+ 
 | Screen | What she does there | What it shows |
 | --- | --- | --- |
 | Add cases | Pastes text, drops a text file, or types cases one per line; picks site and date | A warning before saving if the text contains a long number or a full date |
 | Review | Confirms or edits each case; one key approves | One card per case: her words, the suggested codes, the reason for each change, wRVUs, and flags such as "unlisted" or "extent not stated" |
 | Month | Reads totals | Counts by procedure type, wRVUs against break-even, trend by month, and discrepancies once hospital reports exist |
 | Credentials | Records a payment, attaches a receipt | What is due and when, what each payment covered, education hours against each requirement |
-
-The Review screen matters most, because it is where a wrong code is caught before it reaches a claim. Its mockup is a separate design step before M5.
-
+ 
+The Review screen matters most, because it is where a wrong code is caught before it reaches a claim. Its layout follows the mockup in docs/mockups/review.html, which uses made-up codes and values.
+ 
 ### Review, compare and flags
-
+ 
 Nothing counts toward a total until she has confirmed it, and anything the app is unsure about is marked on the card.
-
+ 
 **Compare view.** Each card shows her original words on one side and the result on the other. Every code is linked to the phrase it came from, and selecting one highlights the other. Text that produced no code stays highlighted, so nothing she wrote is dropped silently.
-
+ 
 **Flags.** Every case line carries one of three levels:
-
+ 
 | Level | Shown when | What she does |
 | --- | --- | --- |
 | Needs her | Text the app could not map; a procedure with no dedicated code; two codes that can never be billed together; a missing detail the code depends on, such as the number of stents or the ducts imaged; a code with no value in the fee schedule | Opens the case and resolves it before confirming |
 | Check | A phrase read by the model instead of the rule matcher; a catalog entry the coding team has not reviewed; a modifier the app added; a default it assumed, such as a complete EUS exam or her own image interpretation; a code she changed that now differs from the rule | Confirms after a look |
 | Clear | Rule-matched, reviewed entry, nothing adjusted | Confirms in bulk |
-
+ 
 **Review queue.** Flagged cases sort first. "Confirm all clear" applies only to cases with no flags. A case can be parked as "review later" with a short reason.
-
+ 
 **Her own notes.** Each case has a private notes field for her comments on technique, devices or anything to remember. Notes never affect coding and get the same identifier check as case text.
-
+ 
 **Reopening.** A confirmed case can be reopened and changed at any time. Each change is kept in `corrections` with its before and after, and the month totals update.
-
+ 
 **Pending work stays visible.** The Month screen lists unconfirmed and parked cases separately with their provisional wRVUs, so a total is never mistaken for final.
-
+ 
 **Stored as.** `cases.status` is draft, review\_later or confirmed, and `cases.note` holds her private note. Each case line stores the character span of the phrase it came from, its flag level and its flag reasons.
-
+ 
 ## Model and runtime
-
+ 
 The app works with the model switched off; the model only improves how much free text is understood.
-
+ 
 - **Stack:** Python 3.12, SQLite, FastAPI with server-rendered pages (Jinja and HTMX), pytest, uv. No JavaScript build step.
 - **Extraction order:** a rule matcher (alias dictionary plus fuzzy matching) runs first. The model handles only the text the matcher leaves unmapped.
 - **The model's one job:** turn text into a JSON list of actions from the catalog, with schema-constrained output and temperature 0. It never outputs a code or a value.
@@ -274,24 +274,24 @@ The app works with the model switched off; the model only improves how much free
 - **Development:** Windows PC under WSL2, with Codex in VS Code.
 - **Deployment (January):** her MacBook with 24GB memory. The app runs as a login service, checks at startup that disk encryption is on, and writes a nightly encrypted backup to a folder she chooses.
 - **Capture inbox (later):** a plain-text note or email she writes at work, with no identifiers, pulled into the Add cases screen. The database and model stay on the laptop.
-
+ 
 ## Privacy rules
-
+ 
 The app is built so that patient identifiers have nowhere to go and nothing leaves the laptop.
-
+ 
 1. **No identifier fields.** No table has a name, record number or birth date column.
 2. **Imports drop identifiers.** Any imported column that looks like an ID or account number is discarded before the data is stored.
 3. **Free text is checked.** Text with a long digit run or a full date triggers a warning before saving.
 4. **Local only.** Local model, local database, no telemetry, and the data folder must not sit in a cloud-synced location.
 5. **Date precision is a setting.** Day, month or year, changeable later without losing data already stored at a coarser level.
 6. **Synthetic test data.** Everything in the repository is made up. Her real log, contract values and receipts live in a git-ignored `private/` folder.
-
+ 
 What she may keep on a personal laptop is decided by her hospital's policy. The defaults assume no patient data.
-
+ 
 ## Repository
-
+ 
 The repository is public and holds code, a download script and synthetic sample data only.
-
+ 
 ```
 gi-wrvu/
   README.md
@@ -310,42 +310,42 @@ gi-wrvu/
   scripts/fetch_refdata.py
   private/         # git-ignored: real log, settings, receipts, downloaded files
 ```
-
+ 
 Four things stay out of the repository:
-
+ 
 - **Medicare files.** Each user downloads them with the script and accepts the licence shown at download.
 - **Coding sheets and descriptor text.** The code descriptions belong to the AMA; the README links to the sources.
 - **Her data.** The log, contract values, credentials and receipts.
 - **Personal details.** No names, employer or site names in code, tests or this document.
-
+ 
 ## Evaluation
-
+ 
 Two test sets measure the engine: a small golden set with confirmed answers and a large coverage set without answers.
-
+ 
 | Set | Size | Has answers | Measures |
 | --- | --- | --- | --- |
 | Golden | 10 now, target 100 | Yes, confirmed by her | Whether the suggested actions, codes and wRVUs are right |
 | Coverage | 1,055 de-identified case texts | No | How much of her real wording the catalog understands |
-
+ 
 Metrics, reported for the rule matcher and the model side by side:
-
+ 
 - **Action match:** share of golden cases where the extracted action set is exactly right.
 - **Code match:** share of golden cases where the final code set, modifiers and units are exactly right.
 - **wRVU error:** absolute difference per case between computed and confirmed credit.
 - **Unmapped rate:** share of coverage cases with at least one unrecognized action.
-
+ 
 Three practices keep the numbers honest:
-
+ 
 - **Rule tests:** each of the twelve engine rules has a unit test drawn from a sentence in the policy manual or a coding sheet reminder.
 - **Growing golden set:** every correction she makes on the Review screen becomes a golden case.
 - **Review badge:** each action-to-code entry is marked reviewed or not, and unreviewed entries show a badge on the case card.
-
+ 
 The real golden set runs locally; synthetic rewrites of it run in CI.
-
+ 
 ## Milestones
-
+ 
 The first Codex batch is M0 to M2; each milestone is one small session with a test that proves it is done.
-
+ 
 | # | Build | Concept learned | Done when |
 | --- | --- | --- | --- |
 | M0 | Repository skeleton, settings, synthetic sample data, CI | Codes, diagnoses, modifiers | Tests run in CI on the sample data |
@@ -361,11 +361,11 @@ The first Codex batch is M0 to M2; each milestone is one small session with a te
 | M10 | Credentials ledger, payment history, receipts, calendar file export, education hours |  | Due dates appear in her calendar from the exported file |
 | M11 | Mac deployment: login service, backup, encryption check, capture inbox |  | The app starts at login on the MacBook |
 | M12 | Historical log import with counts by year and type |  | Counts match her spreadsheet |
-
+ 
 ## Open items
-
+ 
 Nothing open blocks the build through M6. The open points affect coding sign-off and how far the pay totals can be trusted.
-
+ 
 | Item | Owner | Needed by |
 | --- | --- | --- |
 | Whether 43262 is reported with a same-duct stent, and whether 74330 is used for every ERCP | Coding team, or the ASGE member coding question service | M4 sign-off |
@@ -373,7 +373,7 @@ Nothing open blocks the build through M6. The open points affect coding sign-off
 | Which ampullectomy coding she uses: snare, mucosal resection or unlisted | Her | M4 sign-off |
 | Whether a same-session drainage is reported beside an unlisted necrosectomy | Coding team | M4 sign-off |
 | Review of the full catalog | Coding team | Before she relies on it |
-| Review-screen mockup | Claude | M5 |
+| Review-screen mockup (done, in docs/mockups) | Claude | M5 |
 | Local model choice | Decided on the golden set | M6 |
 | Which fee schedule year the contract uses; whether modifiers reduce credit; which date a case counts on | Hospital admin | M7 totals she can trust |
 | How unlisted codes are credited | Hospital admin | M7 |
@@ -381,3 +381,4 @@ Nothing open blocks the build through M6. The open points affect coding sign-off
 | Whether the visit-complexity uplift counts toward her wRVUs | Hospital admin | M8 |
 | First hospital report with identifiers removed | Her | M9 |
 | Exact dates: payer-profile attestation, fluoroscopy permit, DEA registration | Her | M10 |
+ 

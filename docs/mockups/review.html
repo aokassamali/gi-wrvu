@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review mockup (synthetic data)</title>
+<style>
+  :root {
+    --ink: #1c2530; --muted: #5d6b7a; --line: #d9dee4; --bg: #f4f5f7; --card: #ffffff;
+    --needs: #b3261e; --needs-bg: #fdeceb;
+    --check: #8a5a00; --check-bg: #fff4d6;
+    --clear: #1f6b3a; --clear-bg: #e6f4ea;
+    --coded-bg: #dcebfb; --coded-line: #2f6fb5;
+    --history-bg: #ececec; --notcoded-bg: #fff4d6; --unmapped-bg: #fdeceb;
+    --accent: #1f4f82;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); }
+  code, .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.93em; }
+  header.top { background: var(--card); border-bottom: 1px solid var(--line); }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+  nav { display: flex; gap: 4px; align-items: center; height: 52px; }
+  nav .brand { font-weight: 650; margin-right: 20px; }
+  nav a { padding: 6px 12px; border-radius: 6px; color: var(--muted); text-decoration: none; }
+  nav a.on { background: var(--bg); color: var(--ink); font-weight: 600; }
+  nav .count { font-size: 12px; background: var(--needs-bg); color: var(--needs); border-radius: 10px; padding: 1px 7px; margin-left: 4px; }
+  .banner { background: #fff9e0; border-bottom: 1px solid #ecd98a; font-size: 13px; padding: 6px 0; color: #5c4a00; }
+
+  .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 18px 0 10px; }
+  .bar h1 { font-size: 20px; margin: 0 12px 0 0; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 4px 12px; font-size: 13px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .dot.needs { background: var(--needs); } .dot.check { background: #d39a00; } .dot.clear { background: var(--clear); }
+  .spacer { flex: 1; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 6px 12px; cursor: pointer; color: var(--ink); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.small { padding: 2px 8px; font-size: 12.5px; }
+  kbd { font: 11.5px ui-monospace, Menlo, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: #fafafa; color: var(--muted); }
+  .hint { font-size: 12.5px; color: var(--muted); padding-bottom: 12px; display: flex; gap: 16px; flex-wrap: wrap; }
+  .legend span.sw { padding: 1px 6px; border-radius: 3px; }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--line); border-radius: 8px; margin: 0 0 14px; }
+  .card.needs { border-left-color: var(--needs); } .card.check { border-left-color: #d39a00; } .card.clear { border-left-color: var(--clear); }
+  .card.focus { box-shadow: 0 0 0 2px var(--accent); }
+  .card .head { display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+  .level { font-weight: 650; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; padding: 2px 8px; border-radius: 4px; }
+  .level.needs { background: var(--needs-bg); color: var(--needs); } .level.check { background: var(--check-bg); color: var(--check); } .level.clear { background: var(--clear-bg); color: var(--clear); }
+  .cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+  .cols > div { padding: 12px 14px; }
+  .cols > div + div { border-left: 1px solid var(--line); }
+  .coltitle { font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 6px; }
+  .words { white-space: pre-wrap; line-height: 1.9; }
+  .sp { padding: 2px 4px; border-radius: 3px; }
+  .sp.coded { background: var(--coded-bg); border-bottom: 2px solid var(--coded-line); cursor: pointer; }
+  .sp.history { background: var(--history-bg); color: var(--muted); font-style: italic; }
+  .sp.notcoded { background: var(--notcoded-bg); }
+  .sp.unmapped { background: var(--unmapped-bg); border-bottom: 2px dotted var(--needs); }
+  .sp.size { color: var(--muted); }
+  .hl { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .spnote { font-size: 12.5px; color: var(--muted); margin-top: 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+  table.lines { width: 100%; border-collapse: collapse; }
+  table.lines th { text-align: left; font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 500; padding: 0 8px 4px 0; }
+  table.lines td { padding: 6px 8px 6px 0; border-top: 1px solid var(--line); vertical-align: top; }
+  table.lines tr.line { cursor: pointer; }
+  table.lines td.num, table.lines th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .why { font-size: 12.5px; color: var(--muted); }
+  .flag { display: inline-block; font-size: 12px; border-radius: 4px; padding: 1px 7px; margin: 2px 4px 0 0; }
+  .flag.needs { background: var(--needs-bg); color: var(--needs); } .flag.check { background: var(--check-bg); color: var(--check); }
+  .dropped td { color: var(--muted); text-decoration: line-through; }
+  .dropped .why { display: inline-block; width: 100%; text-decoration: none; }
+  .resolve { background: var(--needs-bg); border-radius: 6px; padding: 8px 10px; margin-top: 8px; font-size: 13.5px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .resolve.check { background: var(--check-bg); }
+  select, input[type=text] { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; background: #fff; }
+  .foot { display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+  .foot .total { font-weight: 650; font-variant-numeric: tabular-nums; }
+  .foot input[type=text] { flex: 1; min-width: 180px; }
+  .rowcard { display: flex; gap: 12px; align-items: center; padding: 9px 14px; font-size: 14px; }
+  .rowcard .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rowcard .c { color: var(--muted); }
+  h2.group { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 22px 0 8px; font-weight: 600; }
+  @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } .cols > div + div { border-left: 0; border-top: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+
+<div class="banner"><div class="wrap">Mockup with synthetic data. Codes such as Z4385 and all work values are made up. Layout reference for M5; not the built screen.</div></div>
+
+<header class="top"><div class="wrap">
+  <nav>
+    <span class="brand">GI wRVU tracker</span>
+    <a href="#">Add cases</a>
+    <a href="#" class="on">Review <span class="count">4</span></a>
+    <a href="#">Month</a>
+    <a href="#">Credentials</a>
+  </nav>
+</div></header>
+
+<main class="wrap">
+
+  <div class="bar">
+    <h1>Review</h1>
+    <span class="pill">Tue 12 Jan 2027 · Main hospital</span>
+    <span class="pill"><span class="dot needs"></span>Needs you: 2</span>
+    <span class="pill"><span class="dot check"></span>Check: 2</span>
+    <span class="pill"><span class="dot clear"></span>Clear: 3</span>
+    <span class="spacer"></span>
+    <span class="pill">Draft total 36.60 wRVU · confirmed 0.00</span>
+    <button class="primary">Confirm all clear (3)</button>
+  </div>
+  <div class="hint">
+    <span><kbd>J</kbd> <kbd>K</kbd> next / previous</span>
+    <span><kbd>Enter</kbd> confirm</span>
+    <span><kbd>E</kbd> edit codes</span>
+    <span><kbd>L</kbd> review later</span>
+    <span class="legend">Text: <span class="sw sp coded">coded</span> <span class="sw sp history">history</span> <span class="sw sp notcoded">not coded</span> <span class="sw sp unmapped">could not read</span></span>
+  </div>
+
+  <h2 class="group">Needs you</h2>
+
+  <!-- Case 1: unreadable word + sweep with nothing removed -->
+  <section class="card needs focus">
+    <div class="head"><span class="level needs">Needs you</span><span>Case 1 of 7 · ERCP</span><span class="spacer"></span><span>2 things to resolve</span></div>
+    <div class="cols">
+      <div>
+        <div class="coltitle">Your words</div>
+        <div class="words"><span class="sp notcoded">bile duct stricture</span> | <span class="sp coded" data-l="c1a">ERCP</span> | <span class="sp coded" data-l="c1b">exchange</span> | <span class="sp coded" data-l="c1c">sweep</span> | <span class="sp coded" data-l="c1c">no stone</span> | <span class="sp unmapped">stesnt in cystic</span></div>
+        <div class="spnote">"stesnt in cystic" was not read. <button class="small">Pick a procedure</button> <button class="small">Not a procedure</button></div>
+      </div>
+      <div>
+        <div class="coltitle">Suggested codes</div>
+        <table class="lines">
+          <tr><th>Code</th><th>What</th><th class="num">Units</th><th class="num">wRVU</th></tr>
+          <tr class="line" data-l="c1b"><td class="mono">Z3276</td><td>Stent exchange, bile duct<div class="why">From "exchange". <span class="flag check">Confirm number of stents and duct</span></div></td><td class="num">1</td><td class="num">8.84</td></tr>
+          <tr class="line" data-l="c1c"><td class="mono">Z3264</td><td>Stone or debris removal<div class="why">From "sweep". <span class="flag needs">Nothing was removed</span></div></td><td class="num">1</td><td class="num">held</td></tr>
+          <tr class="line dropped" data-l="c1a"><td class="mono">Z3260</td><td>Diagnostic exam<div class="why">Dropped: included in the stent exchange.</div></td><td class="num"></td><td class="num"></td></tr>
+          <tr class="line"><td class="mono">Z7328‑26</td><td>Image interpretation, bile duct<div class="why">Added by your default. <span class="flag check">Assumed</span></div></td><td class="num">1</td><td class="num">0.47</td></tr>
+        </table>
+        <div class="resolve">The sweep found no stone. Stone removal is reported only when something comes out.
+          <button class="small">Drop this code</button> <button class="small">Debris was removed, keep it</button></div>
+      </div>
+    </div>
+    <div class="foot">
+      <span class="total">9.31 wRVU</span>
+      <input type="text" placeholder="Your note (never affects coding)">
+      <button>Edit codes</button><button>Review later</button><button class="primary" disabled style="opacity:.45">Confirm</button>
+    </div>
+  </section>
+
+  <!-- Case 2: no dedicated code -->
+  <section class="card needs">
+    <div class="head"><span class="level needs">Needs you</span><span>Case 2 of 7 · EUS</span><span class="spacer"></span><span>1 thing to resolve</span></div>
+    <div class="cols">
+      <div>
+        <div class="coltitle">Your words</div>
+        <div class="words"><span class="sp coded" data-l="c2a">EUS</span> | <span class="sp notcoded">pancreatic head mass</span> | <span class="sp coded" data-l="c2a">FNB</span> | <span class="sp coded" data-l="c2b">gallbladder drainage</span> <span class="sp size">10 mm x 10 mm</span></div>
+      </div>
+      <div>
+        <div class="coltitle">Suggested codes</div>
+        <table class="lines">
+          <tr><th>Code</th><th>What</th><th class="num">Units</th><th class="num">wRVU</th></tr>
+          <tr class="line" data-l="c2a"><td class="mono">Z3242</td><td>EUS with needle sampling<div class="why">From "EUS" and "FNB". <span class="flag check">Complete exam assumed</span></div></td><td class="num">1</td><td class="num">4.73</td></tr>
+          <tr class="line" data-l="c2b"><td class="mono">Z7999</td><td>Unlisted procedure, biliary<div class="why">From "gallbladder drainage". <span class="flag needs">No dedicated code, no value</span></div></td><td class="num">1</td><td class="num">n/a</td></tr>
+        </table>
+        <div class="resolve">Unlisted codes have no work value. Choose a comparison code so the month view can show an estimate.
+          <select><option>Comparison code…</option><option>Z3274 Stent placement (8.48)</option><option>Other…</option></select>
+          <button class="small">Leave without a value</button></div>
+      </div>
+    </div>
+    <div class="foot">
+      <span class="total">4.73 wRVU + 1 unlisted</span>
+      <input type="text" placeholder="Your note (never affects coding)">
+      <button>Edit codes</button><button>Review later</button><button class="primary" disabled style="opacity:.45">Confirm</button>
+    </div>
+  </section>
+
+  <h2 class="group">Check</h2>
+
+  <!-- Case 3: history mention -->
+  <section class="card check">
+    <div class="head"><span class="level check">Check</span><span>Case 3 of 7 · Colonoscopy</span><span class="spacer"></span><span>History mention</span></div>
+    <div class="cols">
+      <div>
+        <div class="coltitle">Your words</div>
+        <div class="words"><span class="sp coded" data-l="c3a">colonoscopy</span> | <span class="sp history">sp EMR ascending</span> | <span class="sp coded" data-l="c3b">cold snare x2</span> | <span class="sp notcoded">tubular adenoma</span></div>
+        <div class="spnote">"sp EMR" was read as an earlier procedure and not coded. <button class="small">It was done today, add it</button></div>
+      </div>
+      <div>
+        <div class="coltitle">Suggested codes</div>
+        <table class="lines">
+          <tr><th>Code</th><th>What</th><th class="num">Units</th><th class="num">wRVU</th></tr>
+          <tr class="line" data-l="c3b"><td class="mono">Z4385</td><td>Snare removal<div class="why">From "cold snare x2". Two polyps, one unit: the code covers all snare removals.</div></td><td class="num">1</td><td class="num">4.57</td></tr>
+          <tr class="line dropped" data-l="c3a"><td class="mono">Z4378</td><td>Diagnostic exam<div class="why">Dropped: included in the snare removal.</div></td><td class="num"></td><td class="num"></td></tr>
+        </table>
+        <div class="resolve check">Screening exam? <select><option>Not screening</option><option>Screening, Medicare</option><option>Screening, other payer</option></select></div>
+      </div>
+    </div>
+    <div class="foot">
+      <span class="total">4.57 wRVU</span>
+      <input type="text" placeholder="Your note (never affects coding)">
+      <button>Edit codes</button><button>Review later</button><button class="primary">Confirm</button>
+    </div>
+  </section>
+
+  <!-- Case 4: modifier added by the app -->
+  <section class="card check">
+    <div class="head"><span class="level check">Check</span><span>Case 4 of 7 · Colonoscopy</span><span class="spacer"></span><span>Modifier added</span></div>
+    <div class="cols">
+      <div>
+        <div class="coltitle">Your words</div>
+        <div class="words"><span class="sp coded" data-l="c4a">snare polypectomy cecum</span>, <span class="sp coded" data-l="c4b">forceps bx transverse</span></div>
+      </div>
+      <div>
+        <div class="coltitle">Suggested codes</div>
+        <table class="lines">
+          <tr><th>Code</th><th>What</th><th class="num">Units</th><th class="num">wRVU</th></tr>
+          <tr class="line" data-l="c4a"><td class="mono">Z4385</td><td>Snare removal<div class="why">From "snare polypectomy cecum". <span class="flag check">Procedure type assumed: colonoscopy</span></div></td><td class="num">1</td><td class="num">4.57</td></tr>
+          <tr class="line" data-l="c4b"><td class="mono">Z4380‑59</td><td>Biopsy, separate site<div class="why">From "forceps bx transverse". <span class="flag check">Modifier added: different lesion from the snare</span></div></td><td class="num">1</td><td class="num">0.33</td></tr>
+        </table>
+      </div>
+    </div>
+    <div class="foot">
+      <span class="total">4.90 wRVU</span>
+      <input type="text" placeholder="Your note (never affects coding)">
+      <button>Edit codes</button><button>Review later</button><button class="primary">Confirm</button>
+    </div>
+  </section>
+
+  <h2 class="group">Clear</h2>
+
+  <section class="card clear">
+    <div class="rowcard"><span class="level clear">Clear</span><span class="t">EGD with biopsies, stomach and duodenum</span><span class="c mono">Z3239</span><span class="mono">2.39</span><button class="small">Open</button></div>
+  </section>
+  <section class="card clear">
+    <div class="rowcard"><span class="level clear">Clear</span><span class="t">EGD | TTS balloon dilation esophagus</span><span class="c mono">Z3249</span><span class="mono">2.67</span><button class="small">Open</button></div>
+  </section>
+  <section class="card clear">
+    <div class="rowcard"><span class="level clear">Clear</span><span class="t">ERCP | sphincterotomy | sweep, stones removed</span><span class="c mono">Z3262 · Z3264 · Z7328‑26</span><span class="mono">8.03</span><button class="small">Open</button></div>
+  </section>
+
+</main>
+
+<script>
+  // Hovering a code line highlights the words it came from, and the reverse.
+  document.querySelectorAll('[data-l]').forEach(function (el) {
+    var key = el.getAttribute('data-l');
+    function set(on) {
+      document.querySelectorAll('[data-l="' + key + '"]').forEach(function (m) { m.classList.toggle('hl', on); });
+    }
+    el.addEventListener('mouseenter', function () { set(true); });
+    el.addEventListener('mouseleave', function () { set(false); });
+  });
+</script>
+</body>
+</html>
