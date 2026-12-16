@@ -7,9 +7,9 @@ ercp_manometry,ercp,Sphincter pressure measurement,,,43263,,one,,,sheet,ASGE-ERC
 ercp_stone_removal,ercp,"Removal of stones, sludge or debris",,,43264,,one,,check:debris_found,sheet,ASGE-ERCP-2026;CPT-NOTE-WEB,,"Reported only when stones, sludge or debris were actually removed. A sweep that finds nothing is not reported."
 ercp_lithotripsy,ercp,"Breaking up stones, any method",,,43265,,one,,,sheet,ASGE-ERCP-2026,,
 ercp_cholangioscopy,ercp,Direct look inside the bile or pancreatic duct,,,43273,,addon,,,sheet,ASGE-ERCP-2026,,Add-on. Needs a primary ERCP code on the same case.
-ercp_stent_place,ercp,Stent placed in a bile or pancreatic duct,,,43274,,per_stent,ercp_sphincterotomy@same_duct,,sheet,ASGE-ERCP-2026;CPT-NOTE-WEB,,One line per stent. Lines after the first carry the separate-service modifier. Physician asked to add 43262 with a same-duct stent; code-set note says not reportable. Coding team to decide.
-ercp_stent_removal,ercp,"Stent or foreign body removed from a duct, not replaced",,,43275,,one,,check:removal_plus_placement,sheet,ASGE-ERCP-2026,,"If a stent is removed and another placed in the same duct, the case is a stent exchange."
-ercp_stent_exchange,ercp,Stent removed and replaced in the same duct,,,43276,,per_stent,ercp_sphincterotomy@same_duct,,sheet,ASGE-ERCP-2026;CPT-NOTE-WEB,,
+ercp_stent_place,ercp,Stent placed in a bile or pancreatic duct,,,43274,,per_stent,ercp_sphincterotomy@same_duct;ercp_dilation@same_duct,,sheet,ASGE-ERCP-2026;CPT-NOTE-WEB;HOSP-TIPS-2026,,One line per stent. Lines after the first carry the separate-service modifier. Includes sphincterotomy and dilation in the same duct; hospital coding tips confirm these are not reported with it.
+ercp_stent_removal,ercp,"Stent or foreign body removed from a duct, not replaced",,,43275,,one,,check:removal_plus_placement,sheet,ASGE-ERCP-2026;HOSP-TIPS-2026,,"With a stent placed in the same duct the case is an exchange. With a stent placed in a different duct both are reported, and the removal carries the modifier."
+ercp_stent_exchange,ercp,Stent removed and replaced in the same duct,,,43276,,per_stent,ercp_sphincterotomy@same_duct;ercp_dilation@same_duct;ercp_stent_place@same_duct,,sheet,ASGE-ERCP-2026;CPT-NOTE-WEB;HOSP-TIPS-2026,,One line per stent exchanged; lines after the first carry the separate-service modifier. Not reported with a stent placement in the same duct. Includes sphincterotomy and dilation in the same duct.
 ercp_dilation,ercp,Balloon dilation of a duct or the ampulla,,,43277,,per_duct,ercp_sphincterotomy@same_duct,,sheet,ASGE-ERCP-2026;NCCI-CH6-2027,,"One unit per duct, however many strictures in it."
 ercp_ablation,ercp,Ablation of a lesion in a duct,,,43278,,one,,,sheet,ASGE-ERCP-2026,,
 ercp_image_interpretation,imaging,Her own reading of the ERCP fluoroscopy images,ducts,biliary,74328,26,one,,check:assumed_default,disputed,CPT-DEF-WEB;MD-2026-12-15,,On by default for every ERCP (she reads her own images; radiology does not bill). Code follows the ducts imaged. Physician prefers 74330 for all cases; code definitions split by duct. Coding team to decide.
@@ -25,16 +25,16 @@ eus_fna,eus,"EUS-guided needle aspiration or biopsy, any target including liver"
 eus_fna,eus,"EUS-guided needle aspiration or biopsy, any target including liver",extent,limited,43238,,one,eus_exam@always,,sheet,ASGE-EUS-2026,,One unit however many passes or targets.
 eus_fna,eus,"EUS-guided needle aspiration or biopsy, any target including liver",extent,esophagus,43232,,one,eus_exam@always,,sheet,ASGE-EUS-2026,,One unit however many passes or targets.
 eus_injection,eus,"EUS-guided injection or marker placement, e.g. celiac plexus block",,,43253,,one,eus_exam@always,,sheet,ASGE-EUS-2026,,
-eus_cyst_drainage,eus,"Drainage of a pseudocyst through the stomach or duodenum wall, with stent",,,43240,,one,eus_exam@always,,confirmed,ASGE-EUS-2026;MD-2026-12-15;BSC-AXIOS-2023,,Confirmed for pseudocyst. Whether the same code is used for walled-off necrosis was not answered.
+eus_cyst_drainage,eus,"Drainage of a pseudocyst through the stomach or duodenum wall, with stent",,,43240,,one,eus_exam@always,,confirmed,ASGE-EUS-2026;MD-2026-12-15;BSC-AXIOS-2023;HOSP-TIPS-2026,,"The report should name a cyst or pseudocyst, and describe the drainage in full when no needle was used for the puncture."
 eus_lower_exam,eus,Lower EUS exam without sampling,scope,sigmoidoscopy,45341,,one,,,sheet,ASGE-EUS-2026,,
 eus_lower_exam,eus,Lower EUS exam without sampling,scope,colonoscopy,45391,,one,,,sheet,ASGE-EUS-2026,,
 eus_lower_exam,eus,Lower EUS exam without sampling,scope,stoma,44406,,one,,,sheet,ASGE-EUS-2026,,
 eus_lower_fna,eus,Lower EUS-guided needle aspiration or biopsy,scope,sigmoidoscopy,45342,,one,eus_lower_exam@always,,sheet,ASGE-EUS-2026,,
 eus_lower_fna,eus,Lower EUS-guided needle aspiration or biopsy,scope,colonoscopy,45392,,one,eus_lower_exam@always,,sheet,ASGE-EUS-2026,,
 eus_lower_fna,eus,Lower EUS-guided needle aspiration or biopsy,scope,stoma,44407,,one,eus_lower_exam@always,,sheet,ASGE-EUS-2026,,
-necrosectomy,unlisted,Endoscopic removal of dead pancreatic tissue,,,48999,,per_site,,needs:unlisted,sheet,ASGE-UNLISTED-DEN;MD-2026-12-15;BSC-AXIOS-2023,48105,No dedicated code. Whether a same-session drainage (43240) is also reported is a coding-team question.
-eus_gastrojejunostomy,unlisted,EUS-guided stomach-to-jejunum connection with a stent,,,43999,,per_site,,needs:unlisted,lead,MD-2026-12-15,,
-edge_access,unlisted,EDGE stage 1: EUS-guided access to the excluded stomach with a stent,,,43999,,per_site,,needs:unlisted,open,MD-2026-12-15,,Physician did not name a code for the access stage. The ERCP stage is coded with ordinary ERCP actions.
+necrosectomy,unlisted,Endoscopic removal of dead pancreatic tissue,,,48999,,per_site,,needs:unlisted,sheet,ASGE-UNLISTED-DEN;MD-2026-12-15;BSC-AXIOS-2023;HOSP-TIPS-2026;ATTENDING-LIST-2026,48105,No dedicated code. Pseudocyst drainage in the same session may be reported beside it; the report should name a cyst or pseudocyst.
+eus_gastrojejunostomy,unlisted,EUS-guided stomach-to-jejunum connection with a stent,,,43999,,per_site,,needs:unlisted,lead,MD-2026-12-15;ATTENDING-LIST-2026,43820,
+edge_access,unlisted,EDGE stage 1: EUS-guided access to the excluded stomach with a stent,,,43999,,per_site,,needs:unlisted,open,MD-2026-12-15;ATTENDING-LIST-2026,,"Still open. The attending list reports EDGE as three codes together (an EUS injection code, an upper stent code and an ERCP stent code). Not applied automatically."
 eus_hepaticogastrostomy,unlisted,EUS-guided liver-duct-to-stomach drainage,,,47999,,per_site,,needs:unlisted,open,MEMORY,,Unanswered by physician. Site-based unlisted code is a placeholder.
 eus_choledochoduodenostomy,unlisted,EUS-guided bile-duct-to-duodenum drainage,,,47999,,per_site,,needs:unlisted,open,MEMORY,,Unanswered by physician. Placeholder.
 eus_gallbladder_drainage,unlisted,EUS-guided gallbladder drainage,,,47999,,per_site,,needs:unlisted,open,MEMORY,,Unanswered by physician. Placeholder.
@@ -80,7 +80,7 @@ upper_ablation,egd,"Ablation of a lesion (radiofrequency, cryo, argon plasma)",s
 upper_ablation,egd,"Ablation of a lesion (radiofrequency, cryo, argon plasma)",scope,esophagoscopy,43229,,one,,,sheet,ASGE-ESO-2026,,Physician notes some payers want an unlisted code for cryotherapy.
 poem,egd,Esophageal muscle-cutting procedure through the mouth (POEM),,,43497,,one,upper_diagnostic@always,,sheet,TRI-2027,,Not reported with a diagnostic upper endoscopy.
 esd_upper,egd,"Submucosal dissection, upper GI tract",,,43498,,one,upper_biopsy@same_lesion;upper_ablation@same_lesion;upper_bleeding_control@same_lesion;upper_emr@same_lesion;endoscopic_suturing@same_lesion,,confirmed,TRI-2027,,"New for 2027. Covers esophagus, stomach or small intestine. Includes closure, same-lesion biopsy, edge ablation and bleeding control. Never with mucosal resection codes."
-gpoem,unlisted,Pylorus muscle-cutting procedure through the mouth (gastric POEM),,,43999,,per_site,,needs:unlisted,sheet,ASGE-UNLISTED-GEN;MD-2026-12-15,,ASGE suggests a surgical pyloroplasty code as the comparison; no code number given.
+gpoem,unlisted,Pylorus muscle-cutting procedure through the mouth (gastric POEM),,,43999,,per_site,,needs:unlisted,sheet,ASGE-UNLISTED-GEN;MD-2026-12-15;ATTENDING-LIST-2026,43520,Comparison code from the attending list.
 zenker_septotomy,unlisted,Flexible endoscopic division of a Zenker diverticulum,,,43499,,per_site,,needs:unlisted,lead,MD-2026-12-15,,
 endovac,unlisted,Endoscopic vacuum (sponge) therapy,site,esophagus,43499,,per_site,,needs:unlisted,lead,MD-2026-12-15;ASGE-UNLISTED-GEN,,Physician says unlisted; site code chosen by location.
 endovac,unlisted,Endoscopic vacuum (sponge) therapy,site,stomach,43999,,per_site,,needs:unlisted,lead,MD-2026-12-15;ASGE-UNLISTED-GEN,,Physician says unlisted; site code chosen by location.
@@ -96,7 +96,7 @@ full_thickness_resection,unlisted,Full-thickness resection with an over-the-scop
 full_thickness_resection,unlisted,Full-thickness resection with an over-the-scope device,site,rectum,45999,,per_site,,needs:unlisted,lead,MD-2026-12-15,45390,
 pegj,egd,Feeding tube into the jejunum,type,new,44372,,one,,check:variant,lead,MD-2026-12-15,,"New tube through the abdominal wall, or conversion of an existing stomach tube."
 pegj,egd,Feeding tube into the jejunum,type,conversion,44373,,one,,check:variant,lead,MD-2026-12-15,,"New tube through the abdominal wall, or conversion of an existing stomach tube."
-endoflip,egd,Balloon-probe measurement of the esophagus or pylorus (EndoFLIP),,,,,none,,needs:no_code,open,MEMORY,,No code confirmed. Physician to say what she reports for it.
+endoflip,egd,Balloon-probe measurement of the esophagus or pylorus (EndoFLIP),,,91040,26,one,,,sheet,MEMORY;HOSP-TIPS-2026,,Reported with the professional-component modifier.
 colon_diagnostic,colon,"Colonoscopy, looking only",,,45378,,one,,,sheet,ASGE-COL-2026,,Family base. Dropped when any other colonoscopy action is present.
 colon_foreign_body,colon,Foreign body removal,,,45379,,one,,,sheet,ASGE-COL-2026,,
 colon_biopsy,colon,"Biopsy, or polyp removal with cold forceps",,,45380,,one,,,confirmed,ASGE-COL-2026;MD-2026-12-15,,One unit however many.
@@ -138,3 +138,14 @@ unlisted_other,unlisted,Any other procedure with no dedicated code,site,liver,47
 unlisted_other,unlisted,Any other procedure with no dedicated code,site,biliary,47999,,per_site,,needs:unlisted,sheet,ASGE-UNLISTED-GEN,,She describes the procedure and picks a comparison code.
 unlisted_other,unlisted,Any other procedure with no dedicated code,site,pancreas,48999,,per_site,,needs:unlisted,sheet,ASGE-UNLISTED-GEN,,She describes the procedure and picks a comparison code.
 unlisted_other,unlisted,Any other procedure with no dedicated code,site,gi_diagnostic,91299,,per_site,,needs:unlisted,sheet,ASGE-UNLISTED-GEN,,She describes the procedure and picks a comparison code.
+bravo_interpretation,egd,Reading of a wireless pH capsule study (Bravo),,,91035,26,one,,,sheet,HOSP-TIPS-2026,,"Reported on the day the study is read. On the day the capsule is placed, only the upper endoscopy is reported."
+tif,egd,Incisionless fundoplication through the mouth (TIF),,,43210,,one,upper_diagnostic@always,,lead,ATTENDING-LIST-2026,,
+sleeve_gastroplasty,egd,Endoscopic sleeve gastroplasty,,,43889,,one,,,lead,BSC-2027;ATTENDING-LIST-2026,,Dedicated code in the 2027 payment guide. The attending list predates it and used the stomach unlisted code with a surgical comparison. Confirm which the hospital uses.
+peg_replacement,egd,Replacement of an existing stomach feeding tube,revision,none,43762,,one,,check:variant,lead,BSC-2027,,Different from placing a new tube. Confirm the hospital reports replacement this way when it is done during an endoscopy.
+peg_replacement,egd,Replacement of an existing stomach feeding tube,revision,with,43763,,one,,check:variant,lead,BSC-2027,,Different from placing a new tube. Confirm the hospital reports replacement this way when it is done during an endoscopy.
+fistula_closure,unlisted,"Endoscopic closure of a fistula, done on its own",fistula,gastrocutaneous,43999,,per_site,,needs:unlisted,lead,ATTENDING-LIST-2026,43870,
+fistula_closure,unlisted,"Endoscopic closure of a fistula, done on its own",fistula,gastrogastric,43999,,per_site,,needs:unlisted,lead,ATTENDING-LIST-2026,44650,
+fistula_closure,unlisted,"Endoscopic closure of a fistula, done on its own",fistula,gastroenteric,43999,,per_site,,needs:unlisted,lead,ATTENDING-LIST-2026,44650,
+fistula_closure,unlisted,"Endoscopic closure of a fistula, done on its own",fistula,colon,43999,,per_site,,needs:unlisted,lead,ATTENDING-LIST-2026,44650,The attending list uses the stomach unlisted code for a colon fistula; confirm.
+fistula_closure,unlisted,"Endoscopic closure of a fistula, done on its own",fistula,rectum,45999,,per_site,,needs:unlisted,lead,ATTENDING-LIST-2026,45800,
+perforation_closure,unlisted,"Endoscopic closure of a stomach or duodenal perforation with suturing, done on its own",,,44799,,per_site,,needs:unlisted,lead,ATTENDING-LIST-2026,43840,

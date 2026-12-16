@@ -182,7 +182,6 @@ egd,overstich,endoscopic_suturing,,needs:unlisted,
 egd,suture,endoscopic_suturing,,needs:unlisted,
 egd,suturing,endoscopic_suturing,,needs:unlisted,
 egd,x-tack,endoscopic_suturing,,needs:unlisted,
-egd,fistula closure,endoscopic_suturing,,needs:unlisted,
 egd,perforation closure,endoscopic_suturing,,needs:unlisted,
 egd,leak closure,endoscopic_suturing,,needs:unlisted,
 egd,endovac,endovac,,,
@@ -376,8 +375,6 @@ ercp,hemostasis,upper_bleeding_control,,check:variant,Bleeding treated during an
 egd,biliary stent removal,ercp_stent_removal,,check:variant,"Removed through the duct during ERCP, or pulled with a snare during an upper endoscopy?"
 egd,endoflip,endoflip,,,
 egd,flip,endoflip,,,
-egd,peg tube replacement,upper_peg,,check:variant,Replacement of an existing tube may be a different code from a new placement.
-egd,peg replacement,upper_peg,,check:variant,Replacement of an existing tube may be a different code from a new placement.
 any,c/f,_ignore,,,
 any,concern for,_ignore,,,
 any,indwelling,_ignore,,,
@@ -543,11 +540,6 @@ egd,endosuture,endoscopic_suturing,,,
 egd,endoscopic suturing,endoscopic_suturing,,,
 egd,overstich suture,endoscopic_suturing,,,
 egd,overstitch suture,endoscopic_suturing,,,
-egd,clip fistula closure,unlisted_other,site=stomach,needs:unlisted,Closure of a fistula or tube site as the main procedure; code and site not confirmed.
-egd,peg site closure,unlisted_other,site=stomach,needs:unlisted,Closure of a fistula or tube site as the main procedure; code and site not confirmed.
-egd,site closure,unlisted_other,site=stomach,needs:unlisted,Closure of a fistula or tube site as the main procedure; code and site not confirmed.
-egd,replace peg,upper_peg,,check:variant,Replacement of an existing tube may be a different code from a new placement.
-egd,peg exchange,upper_peg,,check:variant,Replacement of an existing tube may be a different code from a new placement.
 egd,pej replacement,pegj,,check:variant,Replacement of an existing tube may be a different code from a new placement.
 egd,pegj replacement,pegj,,check:variant,Replacement of an existing tube may be a different code from a new placement.
 egd,dilation gj,upper_dilation_gastroduodenal,,,
@@ -604,9 +596,6 @@ egd,failure to thrive,_indication,,,
 egd,esophageal mucosal tear,_indication,,,
 egd,mucosal tear,_indication,,,
 colon,colo,colon_diagnostic,,,
-colon,fistula clip closure,unlisted_other,site=colon,needs:unlisted,Closure of a fistula as the main procedure; code not confirmed.
-colon,fistula closure,unlisted_other,site=colon,needs:unlisted,Closure of a fistula as the main procedure; code not confirmed.
-colon,anastomotic fistula clip closure,unlisted_other,site=colon,needs:unlisted,Closure of a fistula as the main procedure; code not confirmed.
 colon,ao,_indication,,,
 colon,ao polyp,_indication,,,
 colon,ao orifice polyp,_indication,,,
@@ -756,8 +745,54 @@ egd,fcsems,upper_stent,,,
 egd,fully covered stent,upper_stent,,,
 egd,barrx,upper_ablation,,,
 egd,barrx 360,upper_ablation,,,
-egd,closure,unlisted_other,site=stomach,needs:unlisted,Closure of a fistula or tube site as the main procedure; code and site not confirmed.
-egd,gc closure,unlisted_other,site=stomach,needs:unlisted,Closure of a fistula or tube site as the main procedure; code and site not confirmed.
-egd,gastrocutaneous fistula closure,unlisted_other,site=stomach,needs:unlisted,Closure of a fistula or tube site as the main procedure; code and site not confirmed.
-egd,cutaneous/endoscopic closure,unlisted_other,site=stomach,needs:unlisted,Closure of a fistula or tube site as the main procedure; code and site not confirmed.
-egd,cutaneous/endosopic closure,unlisted_other,site=stomach,needs:unlisted,Closure of a fistula or tube site as the main procedure; code and site not confirmed.
+egd,peg tube replacement,peg_replacement,,check:variant,"Was the tract or tube revised, or a straight swap?"
+egd,peg replacement,peg_replacement,,check:variant,"Was the tract or tube revised, or a straight swap?"
+egd,replace peg,peg_replacement,,check:variant,"Was the tract or tube revised, or a straight swap?"
+egd,peg exchange,peg_replacement,,check:variant,"Was the tract or tube revised, or a straight swap?"
+egd,g tube replacement,peg_replacement,,check:variant,"Was the tract or tube revised, or a straight swap?"
+egd,gc closure,fistula_closure,fistula=gastrocutaneous,needs:unlisted,
+egd,gastrocutaneous fistula closure,fistula_closure,fistula=gastrocutaneous,needs:unlisted,
+egd,peg site closure,fistula_closure,fistula=gastrocutaneous,needs:unlisted,
+egd,cutaneous/endoscopic closure,fistula_closure,fistula=gastrocutaneous,needs:unlisted,
+egd,cutaneous/endosopic closure,fistula_closure,fistula=gastrocutaneous,needs:unlisted,
+egd,gastrocutaneous fistula,fistula_closure,fistula=gastrocutaneous,needs:unlisted,
+egd,gastrogastric fistula closure,fistula_closure,fistula=gastrogastric,needs:unlisted,
+egd,gg fistula closure,fistula_closure,fistula=gastrogastric,needs:unlisted,
+egd,gastrogastric fistula,fistula_closure,fistula=gastrogastric,needs:unlisted,
+egd,fistula closure,fistula_closure,,needs:unlisted,Which kind of fistula?
+egd,clip fistula closure,fistula_closure,,needs:unlisted,Which kind of fistula?
+egd,site closure,fistula_closure,,needs:unlisted,Which kind of fistula?
+egd,closure,fistula_closure,,needs:unlisted,Which kind of fistula?
+colon,fistula clip closure,fistula_closure,fistula=colon,needs:unlisted,
+colon,fistula closure,fistula_closure,fistula=colon,needs:unlisted,
+colon,anastomotic fistula clip closure,fistula_closure,fistula=colon,needs:unlisted,
+colon,colon fistula closure,fistula_closure,fistula=colon,needs:unlisted,
+colon,rectal fistula closure,fistula_closure,fistula=rectum,needs:unlisted,
+egd,perforation closure with suturing,perforation_closure,,needs:unlisted,
+egd,suture closure of perforation,perforation_closure,,needs:unlisted,
+egd,perforation suture closure,perforation_closure,,needs:unlisted,
+egd,tif,tif,,,
+egd,incisionless fundoplication,tif,,,
+egd,transoral incisionless fundoplication,tif,,,
+egd,esg,sleeve_gastroplasty,,,
+egd,endoscopic sleeve,sleeve_gastroplasty,,,
+egd,sleeve gastroplasty,sleeve_gastroplasty,,,
+egd,endoscopic sleeve gastroplasty,sleeve_gastroplasty,,,
+egd,bravo interpretation,bravo_interpretation,,,
+egd,bravo read,bravo_interpretation,,,
+egd,bravo reading,bravo_interpretation,,,
+egd,ph study read,bravo_interpretation,,,
+egd,bravo,_included,,check:variant,Placing the capsule is part of the endoscopy. The reading is reported on the day you interpret it.
+egd,bravo placement,_included,,check:variant,Placing the capsule is part of the endoscopy. The reading is reported on the day you interpret it.
+egd,bravo capsule,_included,,check:variant,Placing the capsule is part of the endoscopy. The reading is reported on the day you interpret it.
+egd,clip,_included,,check:variant,"A clip used with a resection, for marking, or as part of bleeding control is not reported on its own."
+egd,clips,_included,,check:variant,"A clip used with a resection, for marking, or as part of bleeding control is not reported on its own."
+egd,clip placed,_included,,check:variant,"A clip used with a resection, for marking, or as part of bleeding control is not reported on its own."
+egd,clip for marking,_included,,check:variant,"A clip used with a resection, for marking, or as part of bleeding control is not reported on its own."
+egd,a clip,_included,,check:variant,"A clip used with a resection, for marking, or as part of bleeding control is not reported on its own."
+eus,clip,_included,,check:variant,A clip used for marking is not reported on its own.
+eus,clips,_included,,check:variant,A clip used for marking is not reported on its own.
+eus,clip placed,_included,,check:variant,A clip used for marking is not reported on its own.
+eus,clip for marking,_included,,check:variant,A clip used for marking is not reported on its own.
+ercp,fluoro,_included,,,
+ercp,fluoroscopy,_included,,,
