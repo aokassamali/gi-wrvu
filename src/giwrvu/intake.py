@@ -1,0 +1,225 @@
+"""Local case intake. All lines in a submission pass the privacy check together."""
+
+import json
+import sqlite3
+from contextlib import closing, contextmanager
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+
+from giwrvu.catalog import CONTEXTS, SPECIAL, Catalog, load_catalog
+from giwrvu.engine.coding import code_match
+from giwrvu.engine.models import CodedCase, MatchResult, flag_keys, level
+from giwrvu.extract.matcher import Matcher
+from giwrvu.privacy import Finding, identifiers
+from giwrvu.refdata.fee_schedule import DATABASE_PATH
+from giwrvu.settings import PROJECT_ROOT, Settings, load_settings
+
+MIGRATION = Path(__file__).parent / "migrations/004_case_log.sql"
+
+
+@contextmanager
+def connect(database: Path):
+    with closing(sqlite3.connect(database)) as db, db:
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys = ON")
+        yield db
+
+
+def initialize(database: Path, site_name: str = "Local site") -> None:
+    database.parent.mkdir(parents=True, exist_ok=True)
+    with connect(database) as db:
+        db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        db.execute(
+            "INSERT INTO sites(name) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM sites)",
+            (site_name,),
+        )
+
+
+@dataclass
+class IntakeResult:
+    case_ids: list[int] = field(default_factory=list)
+    findings: list[Finding] = field(default_factory=list)
+
+
+def _spans(match: MatchResult, case: CodedCase):
+    """Snapshot matcher offsets. No string searches are needed to redisplay them."""
+    spans = []
+
+    def add(kind, span, flags=(), ids=()):
+        spans.append(
+            {
+                "class": kind,
+                "start": span[0],
+                "end": span[1],
+                "action_ids": ids,
+                "reasons": flags,
+                "level": level(flags),
+            }
+        )
+
+    for action in match.actions:
+        if action.span and action.action_id != "_ignore":
+            flags = list(action.flags)
+            for line in case.lines:
+                if action.span in line.spans:
+                    flags.extend(line.flags)
+            flags.extend(r.key for r in case.reasons if r.action_id == action.action_id)
+            kind = "not_coded" if action.action_id in SPECIAL else "coded"
+            add(kind, action.span, list(dict.fromkeys(flags)), [action.action_id])
+            for marker in action.markers:
+                add("coded", marker.span, action.flags, [action.action_id])
+        for size in action.size_notes:
+            add("size", size.span, ids=[action.action_id])
+    for size in match.size_notes:
+        add("size", size.span)
+    for past in match.history:
+        add(
+            "history",
+            past.span,
+            ["check:history_mention"] if past.action_ids else [],
+            past.action_ids,
+        )
+    for gap in match.unmapped:
+        add("unmapped", gap.span, ["needs:unmapped"])
+    for gap in match.not_coded:
+        add("not_coded", gap.span, ["check:not_coded"])
+    return sorted(spans, key=lambda part: part["start"])
+
+
+def _decimal(value):
+    return str(value) if value is not None else None
+
+
+def _save_lines(db, case_id, case, release):
+    def save(line, amount=None, drop=None):
+        spans = list(line.spans)
+        for action in case.actions:
+            if action.span in line.spans:
+                spans.extend(marker.span for marker in action.markers)
+        db.execute(
+            """INSERT INTO case_lines (
+                case_id, code, modifiers, units, wrvu_full, wrvu_credited, release,
+                origin, action_id, label, comparator_code, flag_level, reasons, spans,
+                dropped, drop_reason, included_by
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'suggested', ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                case_id,
+                line.code,
+                json.dumps(line.modifiers),
+                line.units,
+                _decimal(amount.full) if amount else None,
+                _decimal(amount.credited) if amount else None,
+                release,
+                line.action_ids[0],
+                line.label,
+                line.comparator or None,
+                line.level,
+                json.dumps(line.flags),
+                json.dumps(sorted(set(spans))),
+                drop is not None,
+                drop.reason.key if drop else None,
+                drop.included_by if drop else None,
+            ),
+        )
+
+    for index, line in enumerate(case.lines):
+        save(line, case.valuation.lines[index] if case.valuation else None)
+    for dropped in case.dropped:
+        save(dropped.line, drop=dropped)
+
+
+def _save(db, raw, site_id, day, match, case, settings):
+    spans = _spans(match, case)
+    flags = [*case.flags, *(key for part in spans for key in part["reasons"])]
+    flags.extend(key for drop in case.dropped for key in drop.line.flags)
+    actions = match.actions
+    indications = [
+        raw[slice(*a.span)] for a in actions if a.action_id == "_indication" and a.span
+    ]
+    minutes = next((a.attrs["minutes"] for a in actions if "minutes" in a.attrs), None)
+    screening = next(
+        (a.attrs["screening"] for a in actions if "screening" in a.attrs), None
+    )
+    details = [
+        {
+            "action_id": a.action_id,
+            "attrs": a.attrs,
+            "origin": a.origin,
+            "context": a.context,
+        }
+        for a in actions
+    ]
+    case_id = db.execute(
+        """INSERT INTO cases (
+            service_date, site_id, family, raw_text, indication, screening, details,
+            sedation_minutes, flag_level, reasons, spans, release, credit_mode, credited_unrounded
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (
+            day,
+            site_id,
+            match.context,
+            raw,
+            " | ".join(indications) or None,
+            screening,
+            json.dumps(details),
+            minutes,
+            level(flags),
+            json.dumps(flag_keys(case.reasons)),
+            json.dumps(spans),
+            settings.fee_schedule_release,
+            settings.credit_mode,
+            _decimal(case.valuation.credited_unrounded) if case.valuation else None,
+        ),
+    ).lastrowid
+    _save_lines(db, case_id, case, settings.fee_schedule_release)
+    return case_id
+
+
+def intake(
+    text: str,
+    site_id: int,
+    service_date: date,
+    context: str | None = None,
+    *,
+    accepted=(),
+    database: Path = PROJECT_ROOT / DATABASE_PATH,
+    catalog: Catalog | None = None,
+    settings: Settings | None = None,
+) -> IntakeResult:
+    """Return pending findings or commit one draft per non-empty line atomically."""
+    findings = identifiers(text)
+    if any(f.token not in accepted for f in findings):
+        return IntakeResult(findings=findings)
+    if context is not None and context not in CONTEXTS:
+        raise ValueError("Choose a valid procedure type.")
+    if not text.strip():
+        raise ValueError("Enter at least one case.")
+    if isinstance(service_date, str):
+        service_date = date.fromisoformat(service_date)
+    settings = settings or load_settings()
+    catalog = catalog or load_catalog()
+    matcher = Matcher(catalog)
+    day = service_date.isoformat()[
+        : {"day": 10, "month": 7, "year": 4}[settings.date_precision]
+    ]
+    result = IntakeResult()
+    initialize(database)
+    with connect(database) as db:
+        if not db.execute("SELECT 1 FROM sites WHERE site_id=?", (site_id,)).fetchone():
+            raise ValueError("Choose a site.")
+        for raw in text.splitlines():
+            if not raw.strip():
+                continue
+            match = matcher.match(raw, context)
+            case = code_match(
+                match,
+                catalog,
+                settings,
+                database=database,
+                service_date=service_date,
+                release=settings.fee_schedule_release,
+                mode=settings.credit_mode,
+            )
+            result.case_ids.append(_save(db, raw, site_id, day, match, case, settings))
+    return result
