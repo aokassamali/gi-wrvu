@@ -5,8 +5,8 @@
 - `bench build` draws weighted action sets, phrases, note styles and six optional distractors from the supplied inputs.
 - `bench score` runs the existing matcher with and without procedure type. Each prediction is scored in two views.
 - The report includes breakdowns, per-action results, the top 30 confusions per run and 60 failed examples across six styles.
-- `bench agree` prints two counts. Only synthetic data was used to test it.
-- Generated files stay in the ignored `bench/out/` directory. No new dependencies were needed.
+- `bench agree` prints two counts. `review-sheet` and `review-import` collect physician feedback under `private/`.
+- Generated benchmark notes and reports stay in the ignored `bench/out/` directory. No new dependencies were needed.
 
 ## Run
 
@@ -31,6 +31,26 @@ uv run giwrvu bench build --split train --n 50 --seed 7 --out bench/out/train-sm
 Training uses aliases and, when present, `bench/phrases_train.csv`. The alias-only run dropped three sets for missing wording. The builder checks candidate phrases and rendered training text for held-out wording before replacing the output.
 
 The private placeholder is `uv run giwrvu bench agree --input private/data/case_text.csv`. It counts nonblank text rows and matches them by exact text to confirmed database rows, using each occurrence once. It opens an existing database read-only. It reports zero confirmed if there is no database. No real log was opened for this milestone.
+
+## Physician review
+
+Generate the sheet from the de-identified log. Use the same source file and row order for each review round. The row ID is the original data row number, starting at 1 after the header. Repeated notes get separate IDs.
+
+```sh
+uv run giwrvu bench review-sheet --input private/data/case_text.csv --out private/review/review_sheet.csv --hard 120 --clean 40 --seed 7
+```
+
+The command reads the `sheet` and `text` columns and uses the same procedure-type mapping as coverage. It skips empty text. Up to 120 rows are drawn in proportion to the eligible rows on each sheet. Within each sheet, rows with more distinct checks come first. The six checks cover unmapped text, extra words, uncoded phrases, history, negated or attempted actions, and typos. Up to 40 more rows are sampled randomly from those with none of these checks. The command shuffles both groups together and prints only counts.
+
+Open the UTF-8 CSV in Excel or Numbers. The reading uses catalog labels and lists history and steps not done separately. The export masks code and flag tokens and protects cells that look like spreadsheet formulas. Keep the headers and row IDs intact. Sorting the sheet is fine. Fill the last three columns and save a separate UTF-8 CSV inside `private/review/`.
+
+```sh
+uv run giwrvu bench review-import --input private/review/review_filled.csv
+```
+
+Use `y` or `yes`, `n` or `no`, `?` for unsure, or leave the answer blank. Capitalization does not matter. The command prints counts for all four outcomes. It saves only the answer, correction and comment by row ID in `private/review/review_answers.json`. A later import replaces entries for the IDs in that file, including blank answers, and preserves other IDs.
+
+Both commands write only inside `private/`. The existing identifier check runs on selected text and on new corrections and comments. If it finds a long digit sequence or a full date, correct the source or filled CSV and rerun. A failed check leaves the previous output intact. These commands were verified with synthetic rows only.
 
 ## Matcher headline
 
@@ -86,14 +106,14 @@ These are intersections with each view's normalized done set. Moving a flagged a
 ## Tests
 
 ```sh
-uv run pytest tests/test_bench.py tests/test_bench_score.py
+uv run pytest tests/test_bench.py tests/test_bench_score.py tests/test_bench_review.py
 uv run pytest tests/test_golden.py -m refdata
 uv run pytest
 uv run ruff check
 uv run ruff format --check
 ```
 
-All 655 tests passed locally. A clean clone without `private/` passed 622 and skipped 33 reference-data tests. Both Ruff checks passed in each environment.
+All 666 tests passed locally. A clean clone without `private/` passed 633 and skipped 33 reference-data tests. Both Ruff checks passed in each environment.
 
 ## Why the reader is constrained
 
@@ -107,4 +127,4 @@ The [design](../../DESIGN.md#reader-benchmark-and-fine-tuned-model) separates re
 
 ## Open questions
 
-None for M6a. The private command counts matching texts only. It does not score real cases.
+None for M6a. `bench agree` counts text matches only. The review answers stay separate from the benchmark scores.
