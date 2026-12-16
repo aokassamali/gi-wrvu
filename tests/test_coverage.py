@@ -6,7 +6,7 @@ import pytest
 
 from giwrvu.catalog import load_catalog
 from giwrvu.cli import main
-from giwrvu.reports.coverage import measure
+from giwrvu.reports.coverage import context_for_sheet, measure
 
 SAMPLE = Path(__file__).resolve().parents[1] / "sample"
 
@@ -21,27 +21,91 @@ def test_per_sheet_counts_shares_and_phrase_frequency():
     with (SAMPLE / "coverage.csv").open(newline="") as source:
         report = measure(source, load_catalog(SAMPLE / "catalog"))
     assert report.total.cases == 4
-    assert report.total.coded == 3
-    assert report.total.fully_mapped == 2
-    assert report.phrases == {"odd phrase": 2}
+    assert report.total.explicit == 3
+    assert report.total.coded == 4
+    assert report.total.no_unmapped == 3
+    assert report.total.fully_mapped == 1
+    assert report.unmapped == {"hazy": 1}
+    assert report.not_coded == {"odd phrase": 2}
     markdown = report.markdown()
-    assert "| Group A | 2 | 100.0% | 50.0% |" in markdown
-    assert "| Group B | 2 | 50.0% | 50.0% |" in markdown
-    assert "| Total | 4 | 75.0% | 50.0% |" in markdown
-    assert "| odd phrase | 2 |" in markdown
+    assert (
+        "| Sheet | Cases | With an explicit coded action | With a coded action including implied ones | No unmapped text | Fully mapped |"
+        in markdown
+    )
+    assert "| Colonoscopy | 2 | 100.0% | 100.0% | 100.0% | 50.0% |" in markdown
+    assert "| Group B | 2 | 50.0% | 100.0% | 50.0% | 0.0% |" in markdown
+    assert "| Total | 4 | 75.0% | 100.0% | 75.0% | 25.0% |" in markdown
+    unmapped, not_coded = markdown.split("## Most common not_coded phrases")
+    assert "## Most common unmapped phrases" in unmapped
+    assert "| hazy | 1 |" in unmapped and "| odd phrase | 2 |" in not_coded
 
 
-def test_top_150_and_no_special_or_blank_as_coded_action():
-    cases = "sheet,year,text\nA,2099,noise\nA,2099,\n"
-    cases += "".join(f"A,2099,unmapped{n}\n" for n in range(155))
-    cases += "A,2099,UNMAPPED154\n"
+def test_top_100_of_each_kind_and_special_actions_are_not_explicit():
+    cases = "sheet,year,text\nA,2099,noise\n"
+    cases += "".join(f"A,2099,EGD unmapped{n} | context{n}\n" for n in range(110))
+    cases += "A,2099,EGD UNMAPPED109 | CONTEXT109\n"
     result = measure(StringIO(cases), load_catalog(SAMPLE / "catalog"))
-    assert result.total.cases == 158 and result.total.coded == 0
-    assert result.total.fully_mapped == 0
+    assert result.total.cases == result.total.coded == 112
+    assert result.total.explicit == 111
+    assert result.total.fully_mapped == 1
     markdown = result.markdown()
-    assert markdown.count("| unmapped") == 150
-    assert "| unmapped154 | 2 |" in markdown
-    assert "| unmapped153 |" not in markdown
+    for prefix in ("unmapped", "context"):
+        assert markdown.count(f"| {prefix}") == 100
+        assert f"| {prefix}109 | 2 |" in markdown
+        assert f"| {prefix}108 |" not in markdown
+
+
+@pytest.mark.parametrize(
+    ("sheet", "context"),
+    [
+        ("ERCP", "ercp"),
+        ("eus", "eus"),
+        (" EGD ", "egd"),
+        ("Colonoscopy", "colon"),
+        ("Flex sig", "sig"),
+    ],
+)
+def test_sheet_mapping_precedes_site_words(sheet, context):
+    assert context_for_sheet(sheet, "cecum") == context
+
+
+def test_other_sheets_use_whole_site_words():
+    for site in [
+        "colon",
+        "rectal",
+        "rectum",
+        "sigmoid",
+        "cecal",
+        "cecum",
+        "ascending",
+        "transverse",
+        "descending",
+    ]:
+        assert context_for_sheet("misc", f"near {site.upper()}.") == "colon"
+    assert context_for_sheet("misc", "unrelated colonist") == "egd"
+
+
+def test_cli_uses_local_sheet_settings_without_printing_text(project, capsys):
+    folder = project / "private/data"
+    folder.mkdir(parents=True)
+    example = (SAMPLE / "settings.example.toml").read_text()
+    (folder / "settings.toml").write_text(example + '\n"Invented" = "ercp"\n')
+    source = project / "input.csv"
+    source.write_text(
+        "sheet,year,text\nInvented,2099,pin\nOther,2099,rectal triangle\n"
+    )
+    args = [
+        "coverage",
+        "--input",
+        str(source),
+        "--out",
+        str(project / "private/reports/check.md"),
+    ]
+    assert main(args, root=project) == 0
+    captured = capsys.readouterr()
+    assert "With an explicit coded action: 2" in captured.out
+    assert "Invented" not in captured.out and "pin" not in captured.out
+    assert not captured.err
 
 
 def test_coverage_cli_writes_report_prints_only_totals(project, capsys):
@@ -49,7 +113,11 @@ def test_coverage_cli_writes_report_prints_only_totals(project, capsys):
     args = ["coverage", "--input", str(SAMPLE / "coverage.csv"), "--out", str(output)]
     assert main(args, root=project) == 0
     captured = capsys.readouterr()
-    assert captured.out == "Cases: 4\nWith a coded action: 3\nFully mapped: 2\n"
+    assert captured.out == (
+        "Cases: 4\nWith an explicit coded action: 3\n"
+        "With a coded action including implied ones: 4\n"
+        "No unmapped text: 3\nFully mapped: 1\n"
+    )
     assert not captured.err
     assert output.is_file() and output.stat().st_size > 0
 

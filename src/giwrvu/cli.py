@@ -250,9 +250,18 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
             if args.command == "code":
                 run_code(args, root, table)
             elif args.command == "coverage":
-                counts = write_coverage(table, args.input, args.out, root / "private")
+                sheets = None
+                if (root / "private/data/settings.toml").is_file() or (
+                    root / "sample/settings.example.toml"
+                ).is_file():
+                    sheets = load_settings(root).sheet_contexts
+                counts = write_coverage(
+                    table, args.input, args.out, root / "private", sheets
+                )
                 print(f"Cases: {counts.cases}")
-                print(f"With a coded action: {counts.coded}")
+                print(f"With an explicit coded action: {counts.explicit}")
+                print(f"With a coded action including implied ones: {counts.coded}")
+                print(f"No unmapped text: {counts.no_unmapped}")
                 print(f"Fully mapped: {counts.fully_mapped}")
             else:
                 catalog_check(table, root / DATABASE_PATH, configured_release(root))
