@@ -45,15 +45,14 @@
     {% endif %}
     {% if card.exam_subject %}
     {% call post(card, "exam_choice") %}
-      {{ options([card.exam_subject], "incomplete", {"reduced":"Reduced","discontinued":"Discontinued"}, card.pending_exam.decision, "decision") }}
+      {% if card.colon_extent %}
+        {{ options([card.exam_subject], "colon_extent", {"past_flexure":"","short_of_flexure":""}, card.pending_exam.decision, "decision", "colon") }}
+      {% else %}
+        {{ options([card.exam_subject], "incomplete", {"reduced":"Reduced","discontinued":"Discontinued"}, card.pending_exam.decision, "decision") }}
+      {% endif %}
     {% endcall %}
     {% endif %}
     {% if card.pending_exam.decision and card.exam_subject %}
-      {% if card.colon %}
-        {% call post(card, "exam_choice") %}
-          {{ options([card.exam_subject], "medicare", {"yes":"Yes","no":"No"}, card.pending_exam.medicare) }}
-        {% endcall %}
-      {% endif %}
       {% call post(card, "incomplete") %}
         {{ entry(card.exam_subject, "extent", "Extent reached", limit=160, attr="extent_reached") }}
       {% endcall %}

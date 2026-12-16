@@ -175,18 +175,49 @@ def catalog_options(catalog):
     return sorted(entries, key=lambda x: x["label"].casefold())
 
 
-def exam_options(lines, catalog):
-    return {
-        line["review_key"]: line["code"]
-        for line in lines
-        if not line["dropped"]
-        and not unlisted(catalog, line)
+def _colon_exam(lines, catalog, target):
+    return any(
+        line["review_key"] == target
         and any(
-            r.units_rule != "addon" and r.family not in {"imaging", "sedation"}
-            for r in catalog.actions.get(line["action_id"], [])
-            if r.code == line["code"]
+            row.family == "colon" for row in catalog.actions.get(line["action_id"], ())
         )
-    }
+        for line in lines
+    )
+
+
+def _exam_decisions(colon):
+    return (
+        ("past_flexure", "short_of_flexure") if colon else ("reduced", "discontinued")
+    )
+
+
+def exam_options(lines, catalog):
+    choices = {}
+    colon_seen = False
+    for line in lines:
+        if line["dropped"] or unlisted(catalog, line):
+            continue
+        row = next(
+            (
+                r
+                for r in catalog.actions.get(line["action_id"], ())
+                if r.code == line["code"]
+            ),
+            None,
+        )
+        if (
+            not row
+            or row.units_rule == "addon"
+            or row.family in {"imaging", "sedation"}
+        ):
+            continue
+        # Rule 15 asks for a single extent across all colonoscopy actions.
+        if row.family == "colon":
+            if colon_seen:
+                continue
+            colon_seen = True
+        choices[line["review_key"]] = line["code"]
+    return choices
 
 
 def _inclusions(line, lines, actions, state):
@@ -355,7 +386,14 @@ def controls(row, lines, catalog):
                 r.family == "colon" for r in catalog.actions.get(line["action_id"], ())
             )
         ]
+    exams = exam_options(lines, catalog)
+    pending = state.get("pending_exam", {})
+    target = pending.get("exam") or (next(iter(exams)) if len(exams) == 1 else None)
+    colon_extent = _colon_exam(lines, catalog, target)
+    if pending.get("decision") not in _exam_decisions(colon_extent):
+        pending = {k: v for k, v in pending.items() if k == "exam"}
     options = {
+        "colon_extent": colon_extent,
         "screening_keys": screening_keys,
         "needs": max(needs, int(row["flag_level"] == "needs")),
         "unresolved": missing,
@@ -371,8 +409,8 @@ def controls(row, lines, catalog):
         "acknowledge": bool(acknowledgements(flags)),
         "ask_context": "needs:procedure_type" in flags,
         "incomplete": "needs:incomplete_exam" in flags,
-        "pending_exam": state.get("pending_exam", {}),
-        "exams": exam_options(lines, catalog),
+        "pending_exam": pending,
+        "exams": exams,
     }
     # Keep identifiers only. Report text stays in the local prompt file and
     # cannot become input to pricing or coding decisions.
@@ -402,10 +440,8 @@ def _questions(options, lines, screening):
             yield "incomplete_line", ""
         pending = options["pending_exam"]
         if not multiple or pending.get("exam"):
-            yield "incomplete", ""
+            yield "colon_extent" if options["colon_extent"] else "incomplete", ""
             if pending.get("decision"):
-                if options["colon"]:
-                    yield "medicare", ""
                 yield "extent_reached", ""
     if options["colon"]:
         yield "screening", ""
@@ -477,43 +513,38 @@ def record(state, row, lines, operation, fields, catalog, database):
         risk = fields.get("risk", state.get("risk", ""))
         require(not risk or risk in variants(catalog, "colon_screening_medicare"))
         state["risk"] = risk if payer == "medicare" else ""
-    elif operation == "exam_choice":
+    elif operation in {"exam_choice", "incomplete"}:
         require("needs:incomplete_exam" in reasons)
-        pending = state.setdefault("pending_exam", {})
-        if "exam" in fields:
-            require(fields["exam"] in exam_options(lines, catalog))
-            pending["exam"] = fields["exam"]
-        elif "medicare" in fields:
-            require(is_colon(row) and fields["medicare"] in ("yes", "no"))
-            pending["medicare"] = fields["medicare"]
-        else:
-            require(decision in ("reduced", "discontinued"))
-            pending["decision"] = decision
-    elif operation == "incomplete":
-        pending = state.pop("pending_exam", {})
-        decision = decision or pending.get("decision")
-        require(
-            "needs:incomplete_exam" in reasons
-            and decision in ("reduced", "discontinued")
-        )
-        extent = fields.get("extent", "").strip()
-        require(
-            extent and len(extent) <= 160 and not identifiers(extent),
-            "Enter the extent without identifiers or full dates.",
-        )
         exams = exam_options(lines, catalog)
+        pending = state.get("pending_exam", {})
         target = (
             fields.get("exam")
             or pending.get("exam")
             or (next(iter(exams)) if len(exams) == 1 else "")
         )
         require(target in exams, "Choose the exam that was incomplete.")
-        state.update(
-            incomplete=decision,
-            exam=target,
-            extent_reached=extent,
-            medicare=fields.get("medicare", pending.get("medicare")) == "yes",
-        )
+        if operation == "exam_choice" and "exam" in fields:
+            state["pending_exam"] = {"exam": target}
+        else:
+            colon = _colon_exam(lines, catalog, target)
+            answer = decision or fields.get("colon_extent")
+            if (
+                operation == "incomplete"
+                and not answer
+                and pending.get("exam", target) == target
+            ):
+                answer = pending.get("decision")
+            require(answer in _exam_decisions(colon))
+            if operation == "exam_choice":
+                state["pending_exam"] = {"exam": target, "decision": answer}
+            else:
+                extent = fields.get("extent", "").strip()
+                require(
+                    extent and len(extent) <= 160 and not identifiers(extent),
+                    "Enter the extent without identifiers or full dates.",
+                )
+                state.pop("pending_exam", None)
+                state.update(incomplete=answer, exam=target, extent_reached=extent)
     elif operation == "add":
         require(name in catalog.actions)
         state.setdefault("added", []).append(name)

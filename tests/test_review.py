@@ -153,11 +153,12 @@ def test_unlisted_resolution_never_borrows_comparison_value(work, comparison):
     [("reduced", "52", "1.00"), ("discontinued", "53", "0.50")],
 )
 def test_incomplete_exam(work, choice, modifier, amount):
-    key = add(work, "Colonoscopy | halt")
+    key = add(work, "ERCP | failed cannulation", "ercp")
     with pytest.raises(ReviewError):
         work.change(key, "incomplete", decision=choice, extent="")
     work.change(key, "incomplete", decision=choice, extent="sample point")
-    case, (item,) = snapshot(work, key)
+    case, _ = snapshot(work, key)
+    item = line(work, key, "ercp_diagnostic")
     assert modifier in json.loads(item["modifiers"]) and item["wrvu_credited"] == amount
     assert "check:incomplete_modifier" in item["reasons"]
     assert (
@@ -179,7 +180,7 @@ def test_screening_choices_after_therapy(work, payer, mod):
     )
 
 
-def test_screening_without_therapy_uses_catalog_risk_and_medicare_incomplete_rule(work):
+def test_screening_without_therapy_uses_catalog_risk_and_colon_extent(work):
     key = add(work, "Colonoscopy | halt")
     work.change(key, "screening", screening="medicare")
     assert "needs:screening_risk" in snapshot(work, key)[0]["reasons"]
@@ -187,7 +188,7 @@ def test_screening_without_therapy_uses_catalog_risk_and_medicare_incomplete_rul
         work.change(key, "looks_right")
     work.change(key, "screening", screening="medicare", risk="high")
     assert line(work, key)["code"] == "Z0007"
-    work.change(key, "incomplete", decision="reduced", extent="test extent")
+    work.change(key, "incomplete", decision="past_flexure", extent="test extent")
     assert "53" in json.loads(line(work, key)["modifiers"])
     assert "needs:manual_value" in line(work, key)["reasons"]
 
@@ -357,10 +358,9 @@ def test_incomplete_multiple_exams_uses_reviewed_line(work):
     work.change(
         key,
         "incomplete",
-        decision="reduced",
+        decision="past_flexure",
         extent="partial",
         exam=target["review_key"],
-        medicare="yes",
     )
     assert "53" in line(work, key, "colon_diagnostic")["modifiers"]
     assert "53" not in line(work, key, "upper_diagnostic")["modifiers"]
@@ -537,7 +537,7 @@ def test_one_answer_at_a_time_does_not_clear_missing_inputs(work):
     assert pin["ask_count"] and not pin["ask_duct"]
     work.change(key, "details", source=pin["source"], count="1")
     assert "check:count_and_duct" not in line(work, key, "ercp_stent_place")["reasons"]
-    exam = add(work, "Colonoscopy | halt")
+    exam = add(work, "ERCP | failed cannulation", "ercp")
     work.change(exam, "exam_choice", decision="reduced")
     assert card(work, exam)["pending_exam"]["decision"] == "reduced"
     with pytest.raises(ReviewError):
@@ -545,9 +545,12 @@ def test_one_answer_at_a_time_does_not_clear_missing_inputs(work):
     work.change(exam, "incomplete", extent="test point")
     assert "52" in line(work, exam)["modifiers"]
     second = add(work, "Colonoscopy | halt")
-    work.change(second, "exam_choice", decision="reduced")
-    work.change(second, "exam_choice", medicare="yes")
-    assert card(work, second)["pending_exam"]["medicare"] == "yes"
+    with pytest.raises(ReviewError):
+        work.change(second, "exam_choice", decision="reduced")
+    with pytest.raises(ReviewError):
+        work.change(second, "exam_choice", medicare="yes")
+    work.change(second, "exam_choice", decision="past_flexure")
+    assert card(work, second)["pending_exam"]["decision"] == "past_flexure"
     work.change(second, "incomplete", extent="test point")
     assert "53" in line(work, second)["modifiers"]
     clock = add(work, "timer", "egd")
@@ -816,3 +819,47 @@ def test_two_identical_codes_only_link_the_assuming_line(work):
     assert first["inclusions"][0]["other_key"] == "ring@8/0"
     assert first["inclusions"][0]["line_key"] == first["review_key"]
     assert not second["inclusions"]
+
+
+def test_short_incomplete_case_substitutes_every_action_and_records_extent(work):
+    key = add(work, "Colonoscopy | snare | halt")
+    assert card(work, key)["colon_extent"]
+    with pytest.raises(ReviewError):
+        work.change(key, "incomplete", decision="short_of_flexure", extent="")
+    work.change(key, "incomplete", decision="short_of_flexure", extent="sample point")
+    case, (item,) = snapshot(work, key)
+    assert item["action_id"] == "sig_snare" and item["code"] == "Z0008"
+    assert json.loads(item["modifiers"]) == []
+    assert (
+        case["extent_reached"] == "sample point"
+        and "needs:incomplete_exam" not in case["reasons"]
+    )
+    assert item["wrvu_credited"] == "3.50"
+
+
+def test_missing_short_counterpart_leaves_no_line_for_the_action(work):
+    key = add(work, "snare | emr | halt")
+    work.change(key, "incomplete", decision="short_of_flexure", extent="point")
+    case, lines = snapshot(work, key)
+    assert [row["action_id"] for row in lines] == ["sig_snare"]
+    assert "needs:no_code" in case["reasons"]
+    assert {r["source"] for r in card(work, key)["unresolved"]} == {"colon_emr@8"}
+    with pytest.raises(ReviewError):
+        work.change(key, "confirm")
+
+
+def test_colon_extent_applies_to_all_colon_lines_and_leaves_other_exams_alone(work):
+    key = add(work, "snare | emr | halt")
+    assert len(card(work, key)["exams"]) == 1
+    work.change(key, "incomplete", decision="past_flexure", extent="point")
+    lines = snapshot(work, key)[1]
+    assert {r["code"] for r in lines} == {"Z0003", "Z0004"}
+    assert all("53" in json.loads(r["modifiers"]) for r in lines)
+    other = add(work, "Colonoscopy | halt | EGD")
+    work.change(
+        other, "exam_choice", exam=line(work, other, "upper_diagnostic")["review_key"]
+    )
+    assert not card(work, other)["colon_extent"]
+    work.change(other, "incomplete", decision="reduced", extent="point")
+    assert "52" in line(work, other, "upper_diagnostic")["modifiers"]
+    assert "52" not in line(work, other, "colon_diagnostic")["modifiers"]

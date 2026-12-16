@@ -84,13 +84,18 @@ class Candidate:
     line: CodedLine
     fee: Fee | None = None
     separate_from: set[str] = field(default_factory=set)
+    no_modifiers: bool = False
 
     @property
     def unlisted(self) -> bool:
         return self.row.family == "unlisted" or self.row.variant_value == "unlisted"
 
     def modify(self, modifier: str, key: str, message: str, *, other=None):
-        if not self.unlisted and modifier not in self.line.modifiers:
+        if (
+            not self.unlisted
+            and not self.no_modifiers
+            and modifier not in self.line.modifiers
+        ):
             self.line.modifiers.append(modifier)
             self.line.explain(key, message, other=other)
 
@@ -254,6 +259,14 @@ def resolve(
             _special(case, action)
             continue
         rows = catalog.actions.get(name, [])
+        short = bool(decisions and decisions.short_colon(rows))
+        if short:
+            counterpart = "sig_" + name.removeprefix("colon_")
+            rows = (
+                catalog.actions.get(counterpart, [])
+                if name.startswith("colon_")
+                else []
+            )
         row, assumed = _variant(rows, action, defaults)
         if row is None or not row.code or row.units_rule == "none":
             key = "needs:variant" if rows and not row else "needs:no_code"
@@ -294,7 +307,7 @@ def resolve(
         for index, (source, units) in enumerate(_units(case, row, action)):
             line = _line(row, source, units)
             line.review_key = f"{source.reference}/{index}"
-            item = Candidate(row, [source], line)
+            item = Candidate(row, [source], line, no_modifiers=short)
             saved = (
                 assumed == "extent"
                 and row.family == "eus"

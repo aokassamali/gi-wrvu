@@ -33,6 +33,8 @@ def project(tmp_path):
         "ercp,sweep_result,drop,Keep the item?,Discard item,Item reason.\n"
         "ercp,sweep_result,keep,Keep the item?,Retain item,Item reason.\n"
         "any,incomplete_line,,Which row?,,Row reason.\n"
+        "colon,colon_extent,past_flexure,Which edge?,Far side,Edge reason.,Save the point.\n"
+        "colon,colon_extent,short_of_flexure,Which edge?,Near side,Edge reason.,Save the point.\n"
         "colon,medicare,yes,Which plan?,First plan,Plan reason.\n"
         "colon,medicare,no,Which plan?,Second plan,Plan reason.\n"
         "sedation,sedation_minutes,,How long?,,Time reason.\n"
@@ -505,9 +507,16 @@ def test_empty_prompt_value_preserves_dynamic_options_and_input_names(client):
     page = client.post("/add", data=form("Colonoscopy | halt | EGD")).text
     assert "Which row?" in page and "Row reason." in page
     assert 'name="exam" value="colon_diagnostic@0/0">Z0001' in page
-    client.post("/review/1/exam_choice", data={"exam": "colon_diagnostic@0/0"})
-    page = client.post("/review/1/exam_choice", data={"decision": "reduced"}).text
-    assert "Which plan?" in page and "First plan" in page and "Plan reason." in page
+    page = client.post(
+        "/review/1/exam_choice", data={"exam": "colon_diagnostic@0/0"}
+    ).text
+    assert (
+        "Which edge?" in page
+        and "Far side" in page
+        and 'data-prompt="incomplete"' not in page
+    )
+    page = client.post("/review/1/exam_choice", data={"decision": "past_flexure"}).text
+    assert "Which plan?" not in page and "Save the point." in page
     assert (
         "Which point?" in page and "Point reason." in page and 'name="extent"' in page
     )

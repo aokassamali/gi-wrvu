@@ -129,6 +129,11 @@ class Decisions:
         # The engine can supply additional implicit actions, including imaging.
         case.actions[:] = [self._attributes(a) for a in case.actions]
 
+    def short_colon(self, rows):
+        return self.state.get("incomplete") == "short_of_flexure" and any(
+            r.family == "colon" for r in rows
+        )
+
     def candidates(self, case, items):
         for index, code in enumerate(self.state.get("manual", [])):
             source = ActionInstance(
@@ -229,7 +234,17 @@ class Decisions:
                     item.line.code = row.code
                     item.line.action_ids = [row.action_id]
                     item.line.label = row.label
-        if self.state.get("incomplete"):
+        decision = self.state.get("incomplete")
+        if decision == "short_of_flexure":
+            return
+        if decision == "past_flexure":
+            for item in colon:
+                item.modify(
+                    "53",
+                    "check:incomplete_modifier",
+                    flag_message("check:incomplete_modifier"),
+                )
+        elif decision:
             primary = next(
                 (
                     i
