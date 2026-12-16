@@ -31,7 +31,7 @@ separate_service_modifier = "59"
 # Add 51 to eligible secondary lines. Choose "on" or "off".
 modifier_51 = "on"
 
-# Suggest the image line for ERCP by default and flag it for review.
+# Suggest the image line for ERCP. Saved defaults appear as a note on the line.
 ercp_image_interpretation_default = true
 
 # Starting context for coverage. Add or override sheet names in this table.

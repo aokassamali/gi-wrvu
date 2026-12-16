@@ -75,6 +75,7 @@ def test_defaults_and_explicit_imaging(code):
     image = code(action("ring", duct="pancreatic")).lines[1]
     assert image.code == "Z0012" and image.modifiers == ["26"]
     assert "check:assumed_default" in image.flags
+    assert "check:catalog_modifier" not in image.flags
     assert len(code("ring", ercp_image_interpretation_default=False).lines) == 1
     result = code("ring", action(IMAGE, ducts="both"))
     assert [line.code for line in result.lines] == ["Z0007", "Z0012"]

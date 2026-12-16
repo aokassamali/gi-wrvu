@@ -170,6 +170,11 @@ def save_case(
     screening = next(
         (a.attrs["screening"] for a in actions if "screening" in a.attrs), None
     )
+    defaults = {
+        line.review_key.partition("/")[0]
+        for line in [*case.lines, *(d.line for d in case.dropped)]
+        if any(r.key == "saved_default" for r in line.reasons)
+    }
     details = [
         {
             "action_id": a.action_id,
@@ -177,6 +182,7 @@ def save_case(
             "origin": a.origin,
             "context": a.context,
             "source": a.reference,
+            "by_default": a.reference in defaults,
             "issues": flag_keys(
                 [r for r in case.reasons if r.action_id == a.action_id]
             ),

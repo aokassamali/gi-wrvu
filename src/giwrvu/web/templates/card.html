@@ -30,7 +30,8 @@
             <td>
               <span class="label">{{ line.label }}</span>
               <div class="why">
-                {% if line.phrases %}From “{{ line.phrases|join('” and “') }}”.{% elif line.origin == 'edited' %}Entered during review.{% elif 'check:implied_procedure' in line.reasons %}From the selected procedure type.{% else %}Inferred from the case or your settings.{% endif %}
+                {% if line.phrases %}From “{{ line.phrases|join('” and “') }}”.{% elif line.origin == 'edited' %}Entered during review.{% elif not line.by_default %}Inferred from the case or procedure type.{% endif %}
+                {% if line.by_default %}<div class="subtle">Added by your default</div>{% endif %}
                 {% if line.dropped %}
                   <div class="reason">{{ line.why }}{% if line.included_by %} ({{ line.included_by }}){% endif %}</div>
                 {% else %}

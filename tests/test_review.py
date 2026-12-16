@@ -158,6 +158,7 @@ def test_incomplete_exam(work, choice, modifier, amount):
     work.change(key, "incomplete", decision=choice, extent="sample point")
     case, (item,) = snapshot(work, key)
     assert modifier in json.loads(item["modifiers"]) and item["wrvu_credited"] == amount
+    assert "check:incomplete_modifier" in item["reasons"]
     assert (
         case["extent_reached"] == "sample point"
         and "needs:incomplete_exam" not in case["reasons"]
@@ -171,6 +172,7 @@ def test_screening_choices_after_therapy(work, payer, mod):
     key = add(work, "Colonoscopy | token")
     work.change(key, "screening", screening=payer)
     case, (item,) = snapshot(work, key)
+    assert ("check:screening_modifier" in item["reasons"]) == bool(mod)
     assert case["screening"] == payer and json.loads(item["modifiers"]) == (
         [mod] if mod else []
     )
@@ -469,15 +471,10 @@ def test_status_checks_and_remembered_row_only(work):
     assert "check:unreviewed" not in line(work, stamp, "stamp")["reasons"]
     first = add(work, "shape", "eus")
     item = line(work, first, "shape")
-    assert set(json.loads(item["reasons"])) == {
-        "check:unreviewed",
-        "check:assumed_default",
-    }
+    assert json.loads(item["reasons"]) == ["check:unreviewed"]
     work.change(first, "always", line_id=item["line_id"])
     for key in (first, add(work, "shape", "eus")):
-        assert json.loads(line(work, key, "shape")["reasons"]) == [
-            "check:assumed_default"
-        ]
+        assert not json.loads(line(work, key, "shape")["reasons"])
     other = add(work, "shape limited", "eus")
     assert json.loads(line(work, other, "shape")["reasons"]) == ["check:unreviewed"]
     assert (
@@ -507,7 +504,7 @@ def test_upper_egd_option_does_not_need_confirmation(work):
     key = add(work, "EGD | esophagus only", "egd")
     assert line(work, key, "upper_diagnostic")["code"] == "Z0004"
     key = add(work, "shape", "eus")
-    assert "check:assumed_default" in line(work, key, "shape")["reasons"]
+    assert "check:assumed_default" not in line(work, key, "shape")["reasons"]
 
 
 def test_database_census_counts_cases_once_including_dropped_and_confirmed(
@@ -605,3 +602,19 @@ def test_review_rerun_keeps_inferred_context_distinct(work):
     key = add(work, "triangle hazy", None)
     work.change(key, "not_procedure", start=9)
     assert "check:implied_procedure" in str(card(work, key)["lines"])
+
+
+def test_saved_image_uses_quiet_note_even_if_row_has_default_flag(work):
+    name = "ercp_image_interpretation"
+    work.catalog.actions[name] = [
+        replace(row, flag="check:assumed_default", status="confirmed")
+        for row in work.catalog.actions[name]
+    ]
+    key = add(work, "ercp", "ercp")
+    image = next(r for r in card(work, key)["lines"] if r["action_id"] == name)
+    assert image["by_default"]
+    # The sample has no value for this code. Its separate warning still applies.
+    assert json.loads(image["reasons"]) == ["needs:manual_value"]
+    assert json.loads(line(work, key, name)["modifiers"]) == ["26"]
+    work.change(key, "variant", source=image["source"], variant="both")
+    assert "check:assumed_default" not in line(work, key, name)["reasons"]

@@ -20,6 +20,8 @@ class CodingSettings:
     default_eus_extent: str = "complete"
     default_scope: str = "egd"
     ercp_image_interpretation_default: bool = True
+    # A fallback value alone does not tell us the user chose it.
+    saved_defaults: frozenset[str] = frozenset()
 
     def __post_init__(self):
         if self.separate_service_modifier not in ("59", "XS"):
@@ -85,4 +87,7 @@ def load_settings(root: Path = PROJECT_ROOT, *, example: bool = False) -> Settin
     ):
         raise ValueError("sheet_contexts must map sheet names to known procedure types")
     values["sheet_contexts"] = DEFAULT_SHEET_CONTEXTS | sheets
+    values["saved_defaults"] = frozenset(
+        {"default_eus_extent", "ercp_image_interpretation_default"} & values.keys()
+    )
     return Settings(**values)

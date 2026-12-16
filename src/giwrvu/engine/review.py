@@ -194,8 +194,8 @@ class Decisions:
                 mod = "PT" if payer == "medicare" else "33"
                 item.modify(
                     mod,
-                    "check:catalog_modifier",
-                    flag_message("check:catalog_modifier"),
+                    "check:screening_modifier",
+                    flag_message("check:screening_modifier"),
                 )
             if payer == "medicare" and colon and not therapeutic:
                 risk = self.state.get("risk")
@@ -245,8 +245,8 @@ class Decisions:
                     discontinued = True
                 primary.modify(
                     "53" if discontinued else "52",
-                    "exam_extent",
-                    "Applied the selected exam extent.",
+                    "check:incomplete_modifier",
+                    flag_message("check:incomplete_modifier"),
                 )
 
     def modifiers(self, item):

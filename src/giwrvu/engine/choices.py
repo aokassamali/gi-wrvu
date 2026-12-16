@@ -240,6 +240,7 @@ def controls(row, lines, catalog):
         )
         line.update(
             source=source,
+            by_default=action.get("by_default", False),
             remember=reviewable_row(catalog, line) is not None,
             acknowledge=bool(acknowledgements(reasons, has_choices=bool(choices))),
             sweep=bool(

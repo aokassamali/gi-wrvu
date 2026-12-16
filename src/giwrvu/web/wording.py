@@ -100,7 +100,8 @@ for key in ("assumed_same_duct", "assumed_same_site", "assumed_same_lesion"):
         "Answer the questions on the linked lines or use Looks right."
     )
 for key in (
-    "catalog_modifier",
+    "screening_modifier",
+    "incomplete_modifier",
     "modifier_51",
     "separate_service",
     "allowed_with_modifier",

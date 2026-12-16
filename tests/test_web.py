@@ -393,3 +393,13 @@ def test_context_plain_text_and_site_option_label(client):
     assert "Organ taken from your words: First side" in page
     assert "stomach and duodenum" in page
     assert 'class="sp extra"' not in page and 'class="sp not_coded"' not in page
+
+
+def test_saved_default_note_and_separate_status_review(client):
+    html = client.post("/add", data={**form("shape"), "context": "eus"}).text
+    assert "Added by your default" in html and "Right every time" in html
+    assert "Confirm the assumed default." not in html
+    html = client.post(
+        "/review/1/variant", data={"source": "shape@0", "variant": "limited"}
+    ).text
+    assert "Added by your default" not in html

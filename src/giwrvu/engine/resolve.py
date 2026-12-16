@@ -42,7 +42,8 @@ FLAG_MESSAGES = {
     "check:assumed_same_duct": "The same duct was assumed.",
     "check:assumed_same_site": "The same site was assumed.",
     "check:assumed_same_lesion": "The same lesion was assumed.",
-    "check:catalog_modifier": "Check the modifier from the catalog.",
+    "check:screening_modifier": "Check the modifier added for screening.",
+    "check:incomplete_modifier": "Check the modifier added for the incomplete exam.",
     "check:modifier_51": "Check the secondary procedure modifier.",
     "check:allowed_with_modifier": "A modifier requires a justified separate service.",
     "check:separate_service": "Check the added separate service modifier.",
@@ -199,8 +200,7 @@ def _defaults(case, catalog, settings):
             for row in catalog.actions.get(name, ())
         )
     ):
-        # Leaving the variant unset makes the inferred ducts a reviewable assumption.
-        case.actions.append(ActionInstance(IMAGE))
+        case.actions.append(ActionInstance(IMAGE, origin="implied"))
     extras = [
         name
         for name, rows in catalog.actions.items()
@@ -292,7 +292,19 @@ def resolve(
             line = _line(row, source, units)
             line.review_key = f"{source.reference}/{index}"
             item = Candidate(row, [source], line)
-            if assumed and not (
+            saved = (
+                assumed == "extent"
+                and row.family == "eus"
+                and "default_eus_extent" in settings.saved_defaults
+            ) or (
+                name == IMAGE
+                and source.origin == "implied"
+                and assumed == "ducts"
+                and "ercp_image_interpretation_default" in settings.saved_defaults
+            )
+            if saved:
+                line.explain("saved_default", "Added by your default")
+            elif assumed and not (
                 assumed == "scope"
                 and row.family == "egd"
                 and row.variant_value == "egd"
@@ -304,7 +316,7 @@ def resolve(
             if row.modifier:
                 item.modify(
                     row.modifier,
-                    "check:catalog_modifier",
+                    "catalog_modifier",
                     f"The catalog adds {row.modifier} to {row.code}.",
                 )
             if row.units_rule in ("per_stent", "per_duct"):
@@ -324,6 +336,7 @@ def resolve(
                 line.explain("check:model", "Confirm the model's suggested action.")
             if (
                 row.flag
+                and row.flag != "check:assumed_default"
                 and row.flag not in line.flags
                 and row.flag not in action.cleared_flags
             ):
