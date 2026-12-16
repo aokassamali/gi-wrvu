@@ -84,6 +84,17 @@ def print_code(case: CodedCase, context: str | None) -> None:
         print(f"  {span} {source} {action.action_id} {attrs} {flags}".rstrip())
         for marker in action.markers:
             print(f"    [{marker.span[0]}:{marker.span[1]}] {marker.text}")
+        for size in action.size_notes:
+            print(f"    Size [{size.span[0]}:{size.span[1]}] {size.text}")
+    if case.size_notes:
+        print("Case sizes")
+        for size in case.size_notes:
+            print(f"  [{size.span[0]}:{size.span[1]}] {size.text}")
+    if case.history:
+        print("History")
+        for past in case.history:
+            ids = f" ({', '.join(past.action_ids)})" if past.action_ids else ""
+            print(f"  [{past.span[0]}:{past.span[1]}] {past.text}{ids}")
     for title, gaps in (("Unmapped", case.unmapped), ("Not coded", case.not_coded)):
         print(title)
         for gap in gaps:
@@ -124,6 +135,8 @@ def run_code(args, root, catalog):
         mode=mode,
     )
     case.not_coded.extend(matched.not_coded)
+    case.history.extend(matched.history)
+    case.size_notes.extend(matched.size_notes)
     case.reasons.extend(matched.reasons)
     # Keep evidence from absorbed actions visible even when no separate line remains.
     reported = set(case.flags)
@@ -137,6 +150,8 @@ def run_code(args, root, catalog):
         data.update(
             context=matched.context, release=release, level=case.level, flags=case.flags
         )
+        for past in data["history"]:
+            past["class"] = "history"
         for output, action in zip(data["actions"], case.actions, strict=True):
             output["flags"] = action.flags
             del output["extra_flags"], output["cleared_flags"]

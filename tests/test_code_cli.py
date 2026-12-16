@@ -111,3 +111,38 @@ def test_code_keeps_both_procedures_and_inline_leftovers(project, capsys):
     assert data["level"] == "needs" and "needs:unmapped" in data["flags"]
     assert {a["context"] for a in data["actions"] if a["span"]} == {"eus", "ercp"}
     assert {"Z0007", "Z0002"} <= {line["code"] for line in data["lines"]}
+
+
+def test_code_separates_history_and_shows_action_and_case_sizes(project, capsys):
+    text = "sp emr | snare 6-7-8 mm | 18 mm"
+    args = ["code", text, "--context", "colon"]
+    assert main([*args, "--json"], root=project) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["history"] == [
+        {
+            "class": "history",
+            "text": "sp emr",
+            "span": [0, 6],
+            "action_ids": ["colon_emr"],
+        }
+    ]
+    assert "check:history_mention" in data["flags"]
+    assert not data["unmapped"] and not data["not_coded"]
+    assert all(a["action_id"] != "colon_emr" for a in data["actions"])
+    assert all("colon_emr" not in line["action_ids"] for line in data["lines"])
+    snare = next(a for a in data["actions"] if a["action_id"] == "colon_snare")
+    assert snare["size_notes"] == [{"text": "6-7-8 mm", "span": [15, 23]}]
+    assert data["size_notes"] == [{"text": "18 mm", "span": [26, 31]}]
+    assert main(args, root=project) == 0
+    out = capsys.readouterr().out
+    assert "History" in out and "sp emr" in out and "colon_emr" in out
+    assert "6-7-8 mm" in out and "18 mm" in out
+
+
+def test_incomplete_exam_is_a_case_flag_in_json(project, capsys):
+    args = ["code", "failed cannulation", "--context", "ercp", "--json"]
+    assert main(args, root=project) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["level"] == "needs" and "needs:incomplete_exam" in data["flags"]
+    assert not {"_incomplete", "ring"} & {a["action_id"] for a in data["actions"]}
+    assert all(a["span"] is None for a in data["actions"])

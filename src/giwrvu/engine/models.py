@@ -140,6 +140,8 @@ class CodedCase:
     reasons: list[Reason] = field(default_factory=list)
     valuation: CaseValue | None = None
     not_coded: list[Unmapped] = field(default_factory=list)
+    history: list[HistorySpan] = field(default_factory=list)
+    size_notes: list[SizeNote] = field(default_factory=list)
 
     @property
     def flags(self) -> list[str]:
