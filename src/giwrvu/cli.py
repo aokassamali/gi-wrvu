@@ -11,6 +11,7 @@ from datetime import date
 from pathlib import Path
 from zipfile import BadZipFile
 
+from giwrvu.bench import add_bench, run_bench
 from giwrvu.catalog import CONTEXTS, CatalogError, load_catalog
 from giwrvu.engine.check import Line, MissingData, check
 from giwrvu.engine.coding import code_match
@@ -221,6 +222,7 @@ def catalog_check(catalog, database, release):
 def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
     parser = argparse.ArgumentParser(prog="giwrvu", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    add_bench(commands)
     demo = commands.add_parser("demo-seed", help="Seed a separate local review demo.")
     demo.add_argument("--db", type=Path, required=True, metavar="PATH")
     flags = commands.add_parser("flags", help="Count flags in a saved case log.")
@@ -276,6 +278,8 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
         "--release", type=str.upper, help="Defaults to local settings or RVU27A."
     )
     args = parser.parse_args(argv)
+    if args.command == "bench":
+        return run_bench(args, root)
     if args.command == "flags":
         try:
             print(database_flags(args.db).markdown(), end="")

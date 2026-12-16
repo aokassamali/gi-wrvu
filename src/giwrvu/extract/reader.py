@@ -1,0 +1,55 @@
+"""Reader outputs before any coding rules, defaults or pricing."""
+
+from dataclasses import dataclass, replace
+from typing import Protocol
+
+from giwrvu.catalog import SPECIAL, Catalog
+from giwrvu.extract.matcher import Matcher
+
+
+@dataclass(frozen=True)
+class Reading:
+    actions: frozenset[str]
+    history: frozenset[str] = frozenset()
+    not_done: frozenset[str] = frozenset()
+    planned: frozenset[str] = frozenset()
+    abstained: bool = False
+    flagged: frozenset[str] = frozenset()
+    repeated_unflagged: frozenset[str] = frozenset()
+
+    def flag_aware(self):
+        """Move flagged occurrences, preserving any other occurrence of the same id."""
+        return replace(
+            self,
+            actions=(self.actions - self.flagged) | self.repeated_unflagged,
+            not_done=self.not_done | self.flagged,
+        )
+
+
+class Reader(Protocol):
+    def read(self, text: str, context: str | None = None) -> Reading: ...
+
+
+class MatcherReader:
+    def __init__(self, catalog: Catalog):
+        self.matcher = Matcher(catalog)
+
+    def read(self, text: str, context: str | None = None) -> Reading:
+        result = self.matcher.match(text, context)
+        done, flagged = set(), set()
+        for action in result.actions:
+            if action.action_id in SPECIAL:
+                continue
+            if "check:negated_or_attempted" in action.flags:
+                flagged.add(action.action_id)
+            else:
+                done.add(action.action_id)
+        return Reading(
+            actions=frozenset(done | flagged),
+            history=frozenset(a for span in result.history for a in span.action_ids),
+            abstained=bool(
+                {"needs:unmapped", "needs:procedure_type"}.intersection(result.flags)
+            ),
+            flagged=frozenset(flagged),
+            repeated_unflagged=frozenset(done & flagged),
+        )
