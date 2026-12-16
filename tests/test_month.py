@@ -402,3 +402,107 @@ def test_visits_supply_complete_prior_year_for_call_credit(log):
     assert month_report(
         db, "2099-01", replace(contract, credit_uplift=False), catalog
     ).month.calls == D("0.17")
+
+
+def test_hospital_month_and_contract_ytd_gaps_at_the_rate(log):
+    from giwrvu.reports.hospital import save_month
+
+    db, add, catalog, settings = log
+    add("2098-11-30", "Colonoscopy | snare")
+    add("2098-12-09")
+    add("2099-01-12", "Colonoscopy | token | snare")
+    add("2099-01-13", status="draft")
+    contract = save_contract(
+        db,
+        settings,
+        {
+            "start_month": "12",
+            "rate_per_wrvu": "10",
+            "incentive": "0.04",
+            "base_salary": "1000",
+            "hospital_weekly": "4",
+        },
+    )
+    db.execute("INSERT INTO call_weeks VALUES ('2098-12-12')")
+    save_month(db, "2098-11", "50", "50")
+    save_month(db, "2098-12", "0", "3.25")
+    save_month(db, "2099-01", "1", "99")
+    save_month(db, "2099-01", "2", "5.125", "0", "paper totals")
+    assert db.execute("SELECT count(*) FROM hospital_months").fetchone()[0] == 3
+    report = month_report(db, "2099-01", contract, catalog)
+    result = report.hospital
+    assert result.entry.source == "paper totals" and result.entry.entered_at
+    assert result.month.case_gap == -1 and result.month.visit_gap == 0
+    assert result.month.full.gap == D("0.875")
+    assert result.month.full.pay_gap == D("8.75")
+    assert result.month.modifier_adjusted.gap == D("-0.125")
+    assert result.month.modifier_adjusted.pay_gap == D("-1.25")
+    assert result.ytd.case_gap == 0 and result.ytd.visit_gap is None
+    assert result.ytd.hospital_wrvu == D("8.375")
+    assert result.ytd.full.gap == D("1.625") and result.ytd.full.pay_gap == D("16.25")
+    assert result.ytd.modifier_adjusted.pay_gap == D("6.25")
+    assert report.ytd.total == 10 and result.missing_months == []
+
+
+def test_hospital_partial_year_compares_only_reported_months_and_omits_unknowns(log):
+    from giwrvu.reports.hospital import save_month
+
+    db, add, catalog, settings = log
+    add("2099-01-10")
+    add("2099-02-11", "Colonoscopy | snare")
+    contract = read_contract(db, settings)
+    save_month(db, "2099-02", "0", "0.00")
+    result = month_report(db, "2099-02", contract, catalog).hospital
+    assert result.missing_months == ["2099-01"]
+    assert result.ytd.full.gap == 4 and result.ytd.case_gap == 1
+    assert result.month.full.pay_gap is None
+    assert result.month.visit_gap is None
+    db.execute("INSERT INTO call_weeks VALUES ('2099-02-02')")
+    result = month_report(db, "2099-03", contract, catalog).hospital
+    assert result.month is None
+    assert result.ytd.full.gap is None and result.ytd.modifier_adjusted.gap is None
+
+
+def test_hospital_possible_explanations_reuse_the_log_without_adding_to_credit(log):
+    from giwrvu.reports.hospital import save_month
+
+    db, add, catalog, settings = log
+    add("2099-01-01", "Colonoscopy | token | snare")
+    add("2099-01-02")
+    add("2099-01-03", "EGD")
+    add("2099-01-04", "Colonoscopy | snare", status="review_later")
+    add("2099-01-05", "Colonoscopy | token", status="draft")
+    db.execute("""UPDATE case_lines SET code='Z0010', action_id='custom', comparator_code='Z0003',
+                 wrvu_full=NULL,wrvu_credited=NULL,wrvu_adjusted=NULL WHERE code='Z0001' AND NOT dropped""")
+    contract = read_contract(db, settings)
+    book = load_visits(SAMPLE / "catalog/visits.csv")
+    entry = VisitInput(
+        "2099-01-07", "office", "new", "time", "other", minutes=10, ongoing=True
+    )
+    save_visit(db, entry, evaluate(db, book, contract, entry), 1, "day")
+    save_month(db, "2099-01", "2", "5", "2")
+    report = month_report(db, "2099-01", contract, catalog)
+    reasons = report.hospital.possible
+    assert reasons.unlisted == D("3") and reasons.unvalued == 1
+    assert reasons.pending == 2 and reasons.provisional == 6
+    assert reasons.uplift == D("0.32") and reasons.modes == 1
+    assert report.hospital.month.visit_gap == -1
+    assert report.month.total == D("8.32")
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        ("2099-13", "1", "1"),
+        ("2099-02", "-1", "4"),
+        ("2099-02", "1", "NaN"),
+        ("2099-02", "1", "1.1", "1.1"),
+        ("2099-02", "3", "1", "", "paper 12345678"),
+    ],
+)
+def test_invalid_hospital_figures_do_not_save(log, values):
+    from giwrvu.reports.hospital import save_month
+
+    with pytest.raises(ValueError):
+        save_month(log[0], *values)
+    assert not log[0].execute("SELECT 1 FROM hospital_months").fetchone()

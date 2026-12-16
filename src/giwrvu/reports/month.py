@@ -12,6 +12,7 @@ from giwrvu.engine.pay import Pay, Period, pay, rounded, shift
 from giwrvu.engine.value import ZERO
 from giwrvu.pricing import line_credits
 from giwrvu.refdata.fee_schedule import lookup
+from giwrvu.reports.hospital import Hospital, compare, statements
 from giwrvu.visits import current_price
 
 
@@ -111,6 +112,7 @@ class Month:
     call_source: str
     per_week: Decimal | None
     prior_complete: bool
+    hospital: Hospital | None = None
     drafts: list[Case] = field(default_factory=list)
     later: list[Case] = field(default_factory=list)
     complex_cases: list[Case] = field(default_factory=list)
@@ -247,6 +249,8 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
     groups = defaultdict(lambda: defaultdict(Work))
     timed = defaultdict(lambda: [ZERO, 0])
     ytd = Work()
+    statements_by_month = statements(db, period)
+    reported_ytd = Work()
     current = []
     lines = defaultdict(list)
     for line in db.execute(
@@ -279,6 +283,8 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
             months[stamp].add(full, adjusted)
             if stamp >= start and day <= period.through.isoformat():
                 ytd.add(full, adjusted)
+                if day[:7] in statements_by_month:
+                    reported_ytd.add(full, adjusted)
             if stamp >= prior:
                 groups[family][stamp].add(full, adjusted)
         if stamp == first:
@@ -313,6 +319,8 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
         months[stamp].add_visit(price)
         if stamp >= start and day <= period.through.isoformat():
             ytd.add_visit(price)
+            if day[:7] in statements_by_month:
+                reported_ytd.add_visit(price)
         family = row["setting"]
         if stamp >= prior:
             groups[family][stamp].add(price.credited, price.credited)
@@ -373,5 +381,15 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
         report.trend.append(
             (m, _totals(months[m], counts[m.isoformat()[:7]], rate, mode).total)
         )
+    reported_weeks = sum(
+        d[:7] in statements_by_month and d <= period.through.isoformat() for d in weeks
+    )
+    report.hospital = compare(
+        report,
+        statements_by_month,
+        _totals(reported_ytd, reported_weeks, per_week, mode),
+        contract.rate_per_wrvu if report.pay else None,
+        months[first].full - months[first].modifier_adjusted,
+    )
     _breakdown(report, groups, timed, mode)
     return report

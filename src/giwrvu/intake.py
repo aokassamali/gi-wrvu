@@ -58,7 +58,11 @@ def initialize(database: Path, site_name: str = "Local site") -> None:
             db.executescript(
                 MIGRATION.with_name("009_month.sql").read_text(encoding="utf-8")
             )
-        for name in ("006_review_preferences.sql", "007_comparison_answers.sql"):
+        for name in (
+            "006_review_preferences.sql",
+            "007_comparison_answers.sql",
+            "011_hospital_months.sql",
+        ):
             db.executescript(MIGRATION.with_name(name).read_text(encoding="utf-8"))
         if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='visits'").fetchone():
             db.executescript(
