@@ -11,7 +11,7 @@ from giwrvu.contract import DATE_BASES, change_week, read_contract, releases
 from giwrvu.engine.pay import Period, rounded, shift
 from giwrvu.intake import connect
 from giwrvu.reports.hospital import save_month
-from giwrvu.reports.hospital_lines import dated_cases
+from giwrvu.reports.hospital_lines import credit_dates
 from giwrvu.reports.month import month_report
 
 
@@ -36,14 +36,18 @@ def register_month(app, database, settings, catalog, render):
             contract = read_contract(db, settings)
             if not month:
                 latest = db.execute(
-                    f"""SELECT max(m) FROM (
-                       SELECT max(substr(credit_date,1,7)) AS m FROM {dated_cases(contract.credit_date_basis)} WHERE length(credit_date)>=7
+                    """SELECT max(m) FROM (
+                       SELECT max(substr(service_date,1,7)) AS m FROM cases WHERE length(service_date)>=7
                        UNION ALL SELECT max(substr(service_date,1,7)) FROM visits WHERE length(service_date)>=7
                        UNION ALL SELECT max(substr(week_start,1,7)) FROM call_weeks
                        UNION ALL SELECT max(month) FROM hospital_months
                        )"""
                 ).fetchone()[0]
-                month = latest or today.isoformat()[:7]
+                dates = credit_dates(db, contract.credit_date_basis)
+                latest_credit = max(
+                    (days[0][:7] for days in dates.values() if days), default=""
+                )
+                month = max(latest or "", latest_credit) or today.isoformat()[:7]
             try:
                 Period.for_month(month, contract.start_month, today=today)
             except (ValueError, OverflowError):

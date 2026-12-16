@@ -34,9 +34,6 @@
     {% endif %}
   </div>
   <p class="subtle asof">{{ credit_basis }} · {{ r.release }} · Contract year from {{ p.start.strftime('%b %d, %Y') }} through {{ p.through.strftime('%b %d, %Y') }} · {{ p.elapsed }} of {{ p.days }} days</p>
-  {% if r.fallback_cases or r.fallback_ytd %}
-    <p class="resolve check">No unique hospital date for {{ r.fallback_cases }} confirmed cases this month and {{ r.fallback_ytd }} year to date. Their credit uses the service date.</p>
-  {% endif %}
   {% if not loaded %}<p class="resolve">Fee schedule unavailable. Credit may be incomplete.</p>{% endif %}
   {% if r.year_only %}<p class="resolve check">{{ r.year_only }} cases have only a year recorded. They cannot be assigned to a month.</p>{% endif %}
 
@@ -51,7 +48,8 @@
           <tr><th>Visits <small>{{ r.month.visit_count }} this month · {{ r.ytd.visit_count }} YTD</small></th><td>{{ number(r.month.visits) }}</td><td>{{ number(r.ytd.visits) }}</td></tr>
           <tr class="uplift"><th>Visit uplift <small>{{ "Included above" if credit_uplift else "Excluded from credit" }}</small></th><td>{{ number(r.month.uplift) }}</td><td>{{ number(r.ytd.uplift) }}</td></tr>
           <tr><th>Call weeks <small>{{ r.call_source }}</small></th><td>{{ number(r.month.calls) }}</td><td>{{ number(r.ytd.calls) }}</td></tr>
-          <tr class="sum"><th>Total</th><td>{{ number(r.month.total) }}</td><td>{{ number(r.ytd.total) }}</td></tr>
+          <tr class="sum"><th>Total <small>{{ credit_basis }}</small></th><td>{{ number(r.month.total) }}</td><td>{{ number(r.ytd.total) }}</td></tr>
+          <tr><th>Total by date of service</th><td>{{ number(r.service_total) }}</td><td>{{ number(r.service_ytd) }}</td></tr>
         </tbody>
       </table>
     </div>
@@ -76,6 +74,28 @@
   </section>
   {% if r.ytd.calls is none or r.month.calls is none %}
     <p class="resolve check">Enter a weekly average or benchmark in {% if printing %}Settings{% else %}<a href="/settings#contract">Settings</a>{% endif %} to complete the totals.</p>
+  {% endif %}
+  {% if credit_basis != "Date of service" %}
+    <section class="ledger">
+      <h2>Credit dates <span>{{ credit_basis }}</span></h2>
+      {% if r.fallback_lines %}
+        <details>
+          <summary>{{ r.fallback_lines|length }} lines credited by service date because the hospital date is missing</summary>
+          {% for line in r.fallback_lines %}
+            <div class="ledger-row">{{ ref(line) }} · Line {{ line.line_id }} · {{ line.code }} <strong>{{ line.service_date }} · by service date</strong></div>
+          {% endfor %}
+        </details>
+      {% else %}
+        <p class="subtle">0 lines credited by service date because the hospital date is missing</p>
+      {% endif %}
+      {% if r.date_conflicts %}
+        <h3>Date conflicts</h3>
+        {% for line in r.date_conflicts %}
+          <div class="ledger-row">{{ ref(line) }} · Line {{ line.line_id }} · {{ line.code }} · {{ line.dates|join(', ') }} <strong>Earliest used · {{ line.dates[0] }}</strong></div>
+        {% endfor %}
+      {% endif %}
+      <p class="subtle">A split case counts once in each month with credit and once in the year to date. Visits use their service dates.</p>
+    </section>
   {% endif %}
   {% include "hospital_month.html" %}
   {% if not printing %}

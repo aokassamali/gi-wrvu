@@ -259,7 +259,9 @@ def test_selected_credit_date_moves_matched_case_once_and_keeps_unmatched_visibl
     jan = month_report(log, "2099-01", contract, catalog)
     feb = month_report(log, "2099-02", contract, catalog)
     assert jan.month.case_count == 1 and str(jan.month.cases) == "0.50"
-    assert jan.fallback_cases == 1 and feb.fallback_cases == 0 and len(jan.drafts) == 1
+    assert (
+        len(jan.fallback_lines) == 1 and not feb.fallback_lines and len(jan.drafts) == 1
+    )
     assert feb.month.case_count == 1 and feb.ytd.cases == feb.month.cases == 2
     assert feb.by_type[0].current.cases == 1 and feb.top[0].code == "Z0002"
     assert (
@@ -270,26 +272,123 @@ def test_selected_credit_date_moves_matched_case_once_and_keeps_unmatched_visibl
     assert month_report(log, "2099-01", original, catalog).month.case_count == 2
 
 
-def test_conflicting_credit_dates_never_duplicate_or_split_a_case(log):
+def split_case(db):
+    # Force repricing so an erroneous per-month recalculation would give 2 + 4, not 1 + 4.
+    key = add_case(db, "2099-01-02", "Z0002", "2")
+    second = add_case(db, "2099-01-02", "Z0004", "4")
+    db.execute(
+        "UPDATE case_lines SET case_id=?,wrvu_adjusted=NULL WHERE case_id IN (?,?)",
+        (key, key, second),
+    )
+    db.execute("DELETE FROM cases WHERE case_id=?", (second,))
+    return key
+
+
+@pytest.mark.parametrize("start_month", [1, 2])
+def test_split_case_preserves_adjustments_and_contract_year_boundaries(
+    log, start_month
+):
+    from giwrvu.catalog import load_catalog
+    from giwrvu.contract import Contract
+    from giwrvu.reports.hospital import save_month
+    from giwrvu.reports.month import month_report
+
+    catalog = load_catalog(SAMPLE / "catalog")
+    split_case(log)
+    contract = Contract(
+        fee_schedule_release="SAMPLE",
+        credit_date_basis="claim_posted",
+        credit_mode="modifier_adjusted",
+        start_month=start_month,
+    )
+    data = CSV.replace(
+        "2099-01-04,Z0004,XS,2,8.00", "2099-01-02,Z0004,,1,4.00"
+    ).replace("2099-02-02", "2099-01-18")
+    import_lines(log, data, COLUMNS, "day")
+    save_month(log, "2099-01", "1", "1")
+    save_month(log, "2099-02", "1", "4")
+    jan = month_report(log, "2099-01", contract, catalog)
+    feb = month_report(log, "2099-02", contract, catalog)
+    assert jan.service_total == 5 and feb.service_total == 0
+    assert jan.month.total == 1 and feb.month.total == 4
+    assert jan.month.full + feb.month.full == 6
+    assert jan.month.modifier_adjusted + feb.month.modifier_adjusted == 5
+    assert jan.top[0].code == "Z0002" and feb.top[0].code == "Z0004"
+    assert feb.ytd.total == (4 if start_month == 2 else 5)
+    assert feb.ytd.case_count == 1
+    assert feb.hospital.ytd.modifier_adjusted.gap == 0
+    assert feb.hospital.ytd.log_cases == 1
+    assert not jan.date_conflicts and not feb.date_conflicts
+
+
+def test_missing_mapped_date_is_per_line_and_falls_back_to_service(log):
     from giwrvu.catalog import load_catalog
     from giwrvu.contract import Contract
     from giwrvu.reports.month import month_report
 
     catalog = load_catalog(SAMPLE / "catalog")
-    key = add_case(log, "2099-01-02", "Z0002", "2")
-    second = add_case(log, "2099-01-02", "Z0003", "3")
-    log.execute("UPDATE case_lines SET case_id=? WHERE case_id=?", (key, second))
-    log.execute("DELETE FROM cases WHERE case_id=?", (second,))
+    split_case(log)
     contract = Contract(fee_schedule_release="SAMPLE", credit_date_basis="claim_posted")
-    same_day = CSV.replace("2099-01-03,Z0003", "2099-01-02,Z0003")
-    import_lines(log, same_day, COLUMNS, "day")
+    data = CSV.replace("2099-01-04,Z0004", "2099-01-02,Z0004").replace("2099-02-04", "")
+    import_lines(log, data, COLUMNS, "day")
     jan = month_report(log, "2099-01", contract, catalog)
-    assert jan.fallback_cases == 1 and jan.month.total == 5
-    assert month_report(log, "2099-02", contract, catalog).month.case_count == 0
-    import_lines(log, same_day.replace("2099-02-03", "2099-02-02"), COLUMNS, "day")
-    assert month_report(log, "2099-01", contract, catalog).month.case_count == 0
     feb = month_report(log, "2099-02", contract, catalog)
-    assert feb.month.total == 5 and feb.month.case_count == 1
+    assert jan.month.total == 4 and feb.month.total == 2
+    assert [line.code for line in jan.fallback_lines] == ["Z0004"]
+    assert not feb.fallback_lines and feb.ytd.total == 6
+
+
+def test_conflicting_dates_credit_once_at_earliest_and_list_all_dates(log):
+    from giwrvu.catalog import load_catalog
+    from giwrvu.contract import Contract
+    from giwrvu.reports.month import month_report
+
+    catalog = load_catalog(SAMPLE / "catalog")
+    case_id = add_case(log, "2099-01-02", "Z0002", "2")
+    contract = Contract(fee_schedule_release="SAMPLE", credit_date_basis="claim_posted")
+    data = (
+        CSV
+        + CSV.splitlines()[1].replace("2099-02-02", "2099-02-01")
+        + "\n"
+        + CSV.splitlines()[1].replace("2099-02-02", "2099-03-02")
+    )
+    import_lines(log, data, COLUMNS, "day")
+    feb = month_report(log, "2099-02", contract, catalog)
+    assert feb.month.total == feb.ytd.total == 2
+    (conflict,) = feb.date_conflicts
+    assert conflict.case_id == case_id and conflict.code == "Z0002"
+    assert conflict.dates == ("2099-02-01", "2099-02-02", "2099-03-02")
+    assert month_report(log, "2099-03", contract, catalog).month.total == 0
+
+
+def test_same_day_repeated_code_dates_match_modifiers_without_reusing_hospital_rows(
+    log,
+):
+    from giwrvu.catalog import load_catalog
+    from giwrvu.contract import Contract
+    from giwrvu.reports.month import month_report
+
+    catalog = load_catalog(SAMPLE / "catalog")
+    for units in (1, 2, 3):
+        add_case(
+            log,
+            "2099-01-04",
+            "Z0004",
+            str(4 * units),
+            units=units,
+            modifiers=("XS",) if units == 2 else (),
+        )
+    data = CSV + CSV.splitlines()[3].replace(",XS,2,8.00", ",,1,4.00").replace(
+        "2099-02-04", "2099-03-02"
+    )
+    import_lines(log, data, COLUMNS, "day")
+    contract = Contract(fee_schedule_release="SAMPLE", credit_date_basis="claim_posted")
+    jan, feb, mar = [
+        month_report(log, "2099-0" + str(m), contract, catalog) for m in (1, 2, 3)
+    ]
+    assert [r.month.total for r in (jan, feb, mar)] == [12, 8, 4]
+    assert len(jan.fallback_lines) == 1 and not feb.date_conflicts
+    assert mar.ytd.total == 24
 
 
 def test_settings_show_only_dates_present_and_month_uses_selected_dates(tmp_path):
@@ -414,3 +513,29 @@ def test_web_checks_original_headers_again_and_never_echoes_dropped_cells(browse
     )
     with connect(db_file) as db:
         assert not db.execute("SELECT 1 FROM hospital_imports").fetchone()
+
+
+def test_month_marks_fallback_lines_conflicts_and_service_date_total(browser):
+    client, db_file = browser
+    with connect(db_file) as db:
+        add_case(db, "2099-01-02", "Z0002", "2")
+        add_case(db, "2099-01-02", "Z0009", "0.50")
+    data = CSV + CSV.splitlines()[1].replace("2099-02-02", "2099-03-02")
+    assert upload(client, data).is_success
+    assert client.post(
+        "/settings/contract", data={"credit_date_basis": "claim_posted"}
+    ).is_success
+    jan = client.get("/month?month=2099-01")
+    assert (
+        "1 lines credited by service date because the hospital date is missing"
+        in jan.text
+    )
+    assert "Z0009" in jan.text and "by service date" in jan.text
+    feb = client.get("/month?month=2099-02")
+    assert (
+        "Date conflicts" in feb.text
+        and "2099-03-02" in feb.text
+        and "2099-02-02" in feb.text
+    )
+    for page in (jan, feb):
+        assert "Total by date of service" in page.text

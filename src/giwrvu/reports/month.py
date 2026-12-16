@@ -14,7 +14,7 @@ from giwrvu.engine.value import ZERO
 from giwrvu.pricing import line_credits
 from giwrvu.refdata.fee_schedule import lookup
 from giwrvu.reports.hospital import Hospital, compare, statements
-from giwrvu.reports.hospital_lines import dated_cases
+from giwrvu.reports.hospital_lines import DateNote, credit_dates
 from giwrvu.visits import current_price
 
 
@@ -124,8 +124,10 @@ class Month:
     by_type: list[Breakdown] = field(default_factory=list)
     top: list[Code] = field(default_factory=list)
     trend: list[tuple[date, Decimal | None]] = field(default_factory=list)
-    fallback_cases: int = 0
-    fallback_ytd: int = 0
+    service_total: Decimal | None = None
+    service_ytd: Decimal | None = None
+    fallback_lines: list[DateNote] = field(default_factory=list)
+    date_conflicts: list[DateNote] = field(default_factory=list)
     year_only: int = 0
     year_only_visits: int = 0
     unvalued_visits: list[tuple[str, str]] = field(default_factory=list)
@@ -237,6 +239,40 @@ def _record_lines(report, codes, db, lines, catalog, selected, available):
             report.unvalued.append(line)
 
 
+def _dated_cases(db, bounds, basis):
+    # Keep all siblings together until after pricing, even those outside the
+    # report window. A hospital date can bring an older service into the window.
+    dates = credit_dates(db, basis)
+    first, end = bounds
+    rows = db.execute(
+        """SELECT c.case_id,c.service_date,c.family,c.status,c.duration_minutes,
+                  c.complex,c.complex_reason,l.line_id,l.code,l.units,l.action_id,
+                  l.release,l.modifiers,l.reasons,l.comparator_code,l.wrvu_full,l.wrvu_adjusted
+           FROM cases c LEFT JOIN case_lines l ON l.case_id=c.case_id AND NOT l.dropped
+           WHERE length(c.service_date)>=7
+             AND ((c.service_date>=? AND c.service_date<?) OR (? AND c.status='confirmed'))
+           ORDER BY c.service_date,c.case_id,l.line_id""",
+        (*bounds, bool(dates)),
+    )
+    for _, case_rows in groupby(rows, key=lambda row: row["case_id"]):
+        grouped = list(case_rows)
+        case = grouped[0]
+        service = case["service_date"]
+        active = grouped if case["line_id"] is not None else []
+        candidates = [dates.get(row["line_id"], ()) for row in active]
+        days = [values[0] if values else service for values in candidates]
+        if first <= service < end or any(first <= d < end for d in days):
+            yield case, active, days, candidates
+
+
+def _add_part(work, prices, indices):
+    # One case count per period, regardless of how many of its lines landed here.
+    work.add(
+        sum((prices[i].full or ZERO for i in indices), ZERO),
+        sum((prices[i].adjusted or ZERO for i in indices), ZERO),
+    )
+
+
 def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> Month:
     period = Period.for_month(month, contract.start_month, today=today)
     mode = contract.credit_mode
@@ -256,47 +292,65 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
     statements_by_month = statements(db, period)
     reported_ytd = Work()
     current = []
-    fallback_cases = fallback_ytd = 0
-    rows = db.execute(
-        f"""SELECT c.case_id,c.service_date,c.credit_date,c.fallback,c.family,c.status,
-                   c.duration_minutes,c.complex,c.complex_reason,
-                   l.code,l.units,l.action_id,l.release,l.modifiers,l.reasons,
-                   l.comparator_code,l.wrvu_full,l.wrvu_adjusted
-            FROM {dated_cases(contract.credit_date_basis)} c
-            LEFT JOIN case_lines l ON l.case_id=c.case_id AND NOT l.dropped
-            WHERE c.credit_date>=? AND c.credit_date<? AND length(c.credit_date)>=7
-            ORDER BY c.credit_date,c.case_id,l.line_id""",
-        bounds,
-    )
-    for _, case_rows in groupby(rows, key=lambda r: r["case_id"]):
-        grouped = list(case_rows)
-        row = grouped[0]
-        day = row["credit_date"]
-        stamp = date.fromisoformat(day[:7] + "-01")
+    service_months = defaultdict(Work)
+    service_year = Work()
+    fallback_lines, conflicts = [], []
+    through = period.through.isoformat()
+    basis = contract.credit_date_basis
+    for row, active, days, candidates in _dated_cases(db, bounds, basis):
+        service = row["service_date"]
+        service_month = date.fromisoformat(service[:7] + "-01")
         confirmed = row["status"] == "confirmed"
-        if not confirmed and stamp != first:
+        if not confirmed and service_month != first:
             continue
-        active = grouped if row["code"] is not None else []
         prices = line_credits(db, active, release, available)
-        selected = [price.credit(mode) for price in prices]
-        full = sum((p.full for p in prices if p.full is not None), ZERO)
-        adjusted = sum((p.adjusted for p in prices if p.adjusted is not None), ZERO)
         family = row["family"] or "other"
+        parts = defaultdict(list)
+        for i, day in enumerate(days):
+            stamp = date.fromisoformat(day[:7] + "-01")
+            parts[stamp].append(i)
+            if (
+                confirmed
+                and stamp == first
+                and basis != "service_date"
+                and len(candidates[i]) != 1
+            ):
+                note = DateNote(
+                    row["case_id"],
+                    active[i]["line_id"],
+                    active[i]["code"],
+                    service,
+                    candidates[i],
+                )
+                (conflicts if candidates[i] else fallback_lines).append(note)
+        if not active:
+            parts[service_month] = []
         if confirmed:
-            months[stamp].add(full, adjusted)
-            if stamp >= start and day <= period.through.isoformat():
-                fallback_ytd += row["fallback"]
-                ytd.add(full, adjusted)
-                if day[:7] in statements_by_month:
-                    reported_ytd.add(full, adjusted)
-            if stamp >= prior:
-                groups[family][stamp].add(full, adjusted)
-        if stamp == first:
-            fallback_cases += row["fallback"]
+            _add_part(service_months[service_month], prices, range(len(prices)))
+            if service_month >= start and service <= through:
+                _add_part(service_year, prices, range(len(prices)))
+            for stamp, indices in parts.items():
+                _add_part(months[stamp], prices, indices)
+                if prior <= stamp <= first:
+                    _add_part(groups[family][stamp], prices, indices)
+            elapsed = [
+                i
+                for i, day in enumerate(days)
+                if start.isoformat()[:7] <= day <= through
+            ]
+            empty_case = not active and service_month >= start and service <= through
+            if elapsed or empty_case:
+                _add_part(ytd, prices, elapsed)
+                covered = [i for i in elapsed if days[i][:7] in statements_by_month]
+                if covered or (empty_case and service[:7] in statements_by_month):
+                    _add_part(reported_ytd, prices, covered)
+        if first in parts:
+            indices = parts[first]
+            selected = [prices[i].credit(mode) for i in indices]
             known = [v for v in selected if v is not None]
             case = Case(
                 row["case_id"],
-                row["service_date"],
+                service,
                 family,
                 row["status"],
                 row["duration_minutes"],
@@ -304,7 +358,9 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
                 sum(known, ZERO) if known else None,
                 len(selected) - len(known) if selected else 1,
             )
-            current.append((case, row["complex"], active, selected))
+            current.append(
+                (case, row["complex"], [active[i] for i in indices], selected)
+            )
             if confirmed and case.duration:
                 timed[family][0] += case.credit or ZERO
                 timed[family][1] += case.duration
@@ -322,8 +378,10 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
         stamp = date.fromisoformat(day[:7] + "-01")
         price = current_price(db, row, contract)
         months[stamp].add_visit(price)
+        service_months[stamp].add_visit(price)
         if stamp >= start and day <= period.through.isoformat():
             ytd.add_visit(price)
+            service_year.add_visit(price)
             if day[:7] in statements_by_month:
                 reported_ytd.add_visit(price)
         family = row["setting"]
@@ -353,6 +411,7 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
     )
     year = _totals(ytd, elapsed_weeks, per_week, mode)
     figures = pay(contract, monthly.total, year.total, period)
+    service_rate = _call(contract, service_months, start)[1]
     report = Month(
         period,
         release,
@@ -363,8 +422,12 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
         source,
         per_week,
         complete,
-        fallback_cases=fallback_cases,
-        fallback_ytd=fallback_ytd,
+        service_total=_totals(
+            service_months[first], len(selected_weeks), service_rate, mode
+        ).total,
+        service_ytd=_totals(service_year, elapsed_weeks, service_rate, mode).total,
+        fallback_lines=fallback_lines,
+        date_conflicts=conflicts,
     )
     report.year_only = db.execute(
         "SELECT count(*) FROM cases WHERE service_date=?", (month[:4],)

@@ -23,7 +23,7 @@
             <option value="{{ key }}"{% if key == contract.credit_date_basis %} selected{% endif %}{% if key not in bases %} disabled{% endif %}>{{ label }}</option>
           {% endfor %}
         </select>
-        <small class="subtle">Other dates require hospital lines. Cases without one matching date use the service date. Visits keep their service date.</small>
+        <small class="subtle">Other dates require hospital lines. Each case line uses its earliest matching date. A missing date falls back to service date. Visits keep their service date.</small>
       </label>
       <label>Fee schedule release
         <select name="fee_schedule_release">

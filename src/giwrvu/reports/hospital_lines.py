@@ -143,34 +143,67 @@ def discrepancies(db, period, contract):
     )
 
 
-def dated_cases(basis):
-    """SQL relation shared by the month picker and totals. Never mutate service dates."""
+@dataclass(frozen=True)
+class DateNote:
+    case_id: int
+    line_id: int
+    code: str
+    service_date: str
+    dates: tuple[str, ...]
+
+
+def _details(row):
+    return row["units"], tuple(sorted(json.loads(row["modifiers"])))
+
+
+def _assign_dates(logged, billed, basis):
+    """Prefer exact detail matches, then pair remaining occurrences in file order.
+
+    Extra rows for a single occurrence are date candidates, never extra credit.
+    """
+    by_detail = defaultdict(deque)
+    for line in logged:
+        by_detail[_details(line)].append(line)
+    dates = defaultdict(set)
+    extra = []
+    for row in billed:
+        matches = by_detail[_details(row)]
+        if matches:
+            dates[matches.popleft()["line_id"]].add(row[basis])
+        else:
+            extra.append(row)
+    waiting = deque(line for line in logged if line["line_id"] not in dates)
+    for row in extra:
+        if waiting:
+            line = waiting.popleft()
+        else:
+            line = next((r for r in logged if _details(r) == _details(row)), logged[0])
+        dates[line["line_id"]].add(row[basis])
+    return {
+        key: tuple(sorted(d for d in values if d and len(d) >= 7))
+        for key, values in dates.items()
+    }
+
+
+def credit_dates(db, basis):
     if basis == "service_date":
-        return "(SELECT *,service_date AS credit_date,0 AS fallback FROM cases)"
+        return {}
     if basis not in DATE_BASES:
         raise ValueError("Unknown credit date basis.")
-    # A different-code candidate is never a source for a credit date.
-    # Avoid assigning a single hospital row to several same-day cases.
-    return f"""(
-        WITH local AS (
-            SELECT DISTINCT c.case_id, c.service_date, l.code
-            FROM cases c JOIN case_lines l USING(case_id)
-            WHERE c.status='confirmed' AND NOT l.dropped
-        ), needed AS (
-            SELECT service_date,code,count(*) AS n FROM local GROUP BY service_date,code
-        ), billed AS (
-            SELECT service_date,billed_code AS code,min({basis}) AS earliest,
-                   max({basis}) AS latest,count(*) AS n
-            FROM current_hospital_lines WHERE length({basis})>=7
-            GROUP BY service_date,billed_code
-        ), agreed AS (
-            SELECT local.case_id,min(billed.earliest) AS credit_date
-            FROM local JOIN needed USING(service_date,code)
-            JOIN billed USING(service_date,code)
-            GROUP BY local.case_id
-            HAVING min(billed.earliest)=max(billed.latest) AND min(billed.n-needed.n)>=0
-        )
-        SELECT c.*,coalesce(a.credit_date,c.service_date) AS credit_date,
-               (c.status='confirmed' AND a.credit_date IS NULL) AS fallback
-        FROM cases c LEFT JOIN agreed a USING(case_id)
-    )"""
+    billed = defaultdict(list)
+    for item in db.execute(
+        f"""SELECT service_date,billed_code,modifiers,units,{basis}
+            FROM current_hospital_lines ORDER BY line_id"""
+    ):
+        billed[item["service_date"], item["billed_code"]].append(item)
+    lines = db.execute(
+        """SELECT c.service_date,l.line_id,l.code,l.modifiers,l.units
+           FROM cases c JOIN case_lines l USING(case_id)
+           WHERE c.status='confirmed' AND NOT l.dropped
+           ORDER BY c.service_date,l.code,l.line_id"""
+    )
+    result = {}
+    for key, rows in groupby(lines, key=lambda row: (row["service_date"], row["code"])):
+        if key in billed:
+            result.update(_assign_dates(list(rows), billed[key], basis))
+    return result
