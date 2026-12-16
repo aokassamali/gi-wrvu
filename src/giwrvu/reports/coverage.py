@@ -11,7 +11,7 @@ from typing import TextIO
 from giwrvu.catalog import Catalog
 from giwrvu.engine.coding import code_match
 from giwrvu.extract.matcher import Matcher
-from giwrvu.preferences import saved_reviews
+from giwrvu.preferences import saved_comparisons, saved_reviews
 from giwrvu.refdata.fee_schedule import DEFAULT_RELEASE
 from giwrvu.reports.flags import FlagCensus
 from giwrvu.reports.flags import cell as _cell
@@ -120,6 +120,7 @@ def measure(
     matcher = Matcher(catalog)
     report = Coverage()
     reviewed = saved_reviews(database)
+    comparisons = saved_comparisons(database)
     coding = settings or CodingSettings()
     for row in reader:
         if None in row or None in row.values():
@@ -132,6 +133,7 @@ def measure(
             coding,
             database=database,
             reviewed=reviewed,
+            comparisons=comparisons,
             release=settings.fee_schedule_release if settings else DEFAULT_RELEASE,
             mode=settings.credit_mode if settings else "full",
         )

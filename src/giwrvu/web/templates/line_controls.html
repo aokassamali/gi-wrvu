@@ -22,12 +22,14 @@
 {% if not line.dropped %}
   {% if line.choose_variant %}{{ variant(card, line.source, line.attribute, line.variant_options, line.current) }}{% endif %}
   {% if line.comparison %}
+    {% if not line.needs_comparison %}
+      <details class="explanation"><summary>Change comparison{% if not line.comparator_code %} · Left without a value{% endif %}</summary>
+    {% endif %}
     {% call post(card, "comparison", line=line) %}
       {{ entry("code", "Comparison code", value=line.comparator_code or "", limit=5) }}
+      <button class="small" name="decision" value="leave" formnovalidate>Leave without a value</button>
+      <label><input type="checkbox" name="remember" value="yes"> Use this every time</label>
     {% endcall %}
-    {% call post(card, "comparison", line=line) %}
-      <input type="hidden" name="code" value="">
-      <button class="small">Leave without a value</button>
-    {% endcall %}
+    {% if not line.needs_comparison %}</details>{% endif %}
   {% endif %}
 {% endif %}

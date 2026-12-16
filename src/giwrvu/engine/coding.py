@@ -19,7 +19,7 @@ from giwrvu.engine.models import (
 )
 from giwrvu.engine.resolve import flag_message, resolve
 from giwrvu.engine.value import value
-from giwrvu.preferences import saved_reviews
+from giwrvu.preferences import saved_comparisons, saved_reviews
 from giwrvu.refdata.fee_schedule import DEFAULT_RELEASE, lookup, release_loaded
 from giwrvu.refdata.ncci import quarter_for_release
 from giwrvu.settings import CodingSettings
@@ -252,6 +252,7 @@ def code_case(
     mode: str = "full",
     decisions=None,
     reviewed=None,
+    comparisons=None,
 ) -> CodedCase:
     """Keep the evidence for every provisional line. No case is saved."""
     if settings is None:
@@ -312,6 +313,28 @@ def code_case(
                 "Work values are unavailable for this release.",
             )
         )
+    if comparisons is None:
+        comparisons = saved_comparisons(database)
+    for item in items:
+        if not item.unlisted:
+            continue
+        line = item.line
+        site = item.sources[0].attrs.get("site", "")
+        answer = decisions.comparison(line, site) if decisions else None
+        if answer is None:
+            answer = comparisons.get((item.row.action_id, site))
+        if answer is not None:
+            # A comparison supports review. It never supplies a work value.
+            line.comparator = answer
+            line.reasons[:] = [
+                r
+                for r in line.reasons
+                if r.key not in {"needs:unlisted", "needs:manual_value"}
+            ]
+            line.explain(
+                "comparison_answered",
+                "Comparison selected." if answer else "Left without a value.",
+            )
     return case
 
 
@@ -331,10 +354,24 @@ def code_match(
     # A dropped source keeps its review flags on the dropped line. An explicit
     # removal must not resurrect those flags as new, unresolvable case issues.
     dropped = {drop.line.review_key.split("/")[0] for drop in case.dropped}
+    answered = [
+        line
+        for line in case.lines
+        if any(r.key == "comparison_answered" for r in line.reasons)
+    ]
     for action in matched.actions:
         if options.get("decisions") and action.reference in dropped:
             continue
         for key in action.flags:
+            if key == "needs:unlisted" and any(
+                action.action_id in line.action_ids
+                and (
+                    action.span in line.spans
+                    or action.reference == line.review_key.partition("/")[0]
+                )
+                for line in answered
+            ):
+                continue
             if key not in reported:
                 case.reasons.append(Reason(key, flag_message(key), action.action_id))
                 reported.add(key)

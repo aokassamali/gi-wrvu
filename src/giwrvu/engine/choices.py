@@ -247,6 +247,7 @@ def controls(row, lines, catalog):
                 {"check:debris_found", "needs:nothing_removed"}.intersection(reasons)
             ),
             comparison=unlisted(catalog, line),
+            needs_comparison="needs:unlisted" in reasons,
             variant_options=choices,
             attribute=row_options[0].variant_attr if row_options else "",
             current=action["attrs"].get("site")
@@ -467,7 +468,9 @@ def record(state, row, lines, operation, fields, catalog, database):
             require(not any(r["review_key"].startswith(source + "/") for r in lines))
             state.setdefault("omit", []).append(source)
     elif line and operation == "comparison":
-        require(unlisted(catalog, line) and "code" in fields)
+        require(unlisted(catalog, line) and ("code" in fields or decision == "leave"))
+        if decision == "leave":
+            code = ""
         if code:
             require(
                 CODE.fullmatch(code) and release_loaded(database, row["release"]),
@@ -478,10 +481,14 @@ def record(state, row, lines, operation, fields, catalog, database):
                 fee and fee.has_value and fee.work_rvu is not None,
                 "Choose a comparison code with a work value.",
             )
+        site = actions[source]["attrs"].get("site", "")
         state.setdefault("comparisons", {})[key] = {
             "code": line["code"],
+            "site": site,
             "comparator": code,
         }
+        if fields.get("remember") in ("yes", "on", "1", True):
+            return line["action_id"], site, line["label"], code
     elif line and operation in {"remove", "units", "modifier_add", "modifier_remove"}:
         edit = state.setdefault("edits", {}).setdefault(key, {})
         if operation == "remove":

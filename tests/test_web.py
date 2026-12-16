@@ -403,3 +403,38 @@ def test_saved_default_note_and_separate_status_review(client):
         "/review/1/variant", data={"source": "shape@0", "variant": "limited"}
     ).text
     assert "Added by your default" not in html
+
+
+@pytest.mark.parametrize("decision", ["save", "leave"])
+def test_comparison_remember_and_undo_from_settings(client, project, decision):
+    data = form("option | north pole")
+    page = client.post("/add", data=data).text
+    assert "Use this every time" in page and 'name="remember"' in page
+    assert 'name="decision" value="leave"' in page
+    with connect(project[1]) as db:
+        key = db.execute(
+            "SELECT line_id FROM case_lines WHERE action_id='option'"
+        ).fetchone()[0]
+    response = client.post(
+        "/review/1/comparison",
+        data={"line_id": key, "code": "Z0002", "remember": "yes", "decision": decision},
+    )
+    assert response.status_code == 200
+    settings = client.get("/settings").text
+    assert "First side" in settings
+    assert ("Z0002" if decision == "save" else "Leave without a value") in settings
+    assert 'hx-post="/settings/comparisons/1/undo"' in settings
+    assert "Choose a comparison code" not in client.post("/add", data=data).text
+    assert (
+        "/settings/comparisons/1/undo"
+        not in client.post("/settings/comparisons/1/undo").text
+    )
+    assert "Choose a comparison code" in client.post("/add", data=data).text
+    with connect(project[1]) as db:
+        flags = [
+            r[0]
+            for r in db.execute(
+                "SELECT reasons FROM case_lines WHERE action_id='option' ORDER BY case_id"
+            )
+        ]
+    assert ["needs:unlisted" in flag for flag in flags] == [False, False, True]

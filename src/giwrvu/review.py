@@ -11,7 +11,12 @@ from giwrvu.engine.coding import code_match
 from giwrvu.engine.review import Decisions
 from giwrvu.extract.matcher import Matcher
 from giwrvu.intake import _read_cases, connect, save_case
-from giwrvu.preferences import remember, reviewed_rows
+from giwrvu.preferences import (
+    comparison_answers,
+    remember,
+    remember_comparison,
+    reviewed_rows,
+)
 from giwrvu.privacy import identifiers
 from giwrvu.settings import Settings
 
@@ -179,7 +184,11 @@ class Review:
                 )
             remember(db, selected)
         else:
-            record(state, row, lines, operation, fields, self.catalog, self.database)
+            answer = record(
+                state, row, lines, operation, fields, self.catalog, self.database
+            )
+            if answer:
+                remember_comparison(db, *answer)
         decisions = Decisions(state, self.catalog)
         raw = row["raw_text"]
         _, match = next(
@@ -206,6 +215,7 @@ class Review:
             mode=row["credit_mode"],
             decisions=decisions,
             reviewed=reviewed_rows(db),
+            comparisons=comparison_answers(db),
         )
         save_case(
             db,

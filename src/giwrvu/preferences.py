@@ -40,3 +40,41 @@ def remember(db, row):
                   VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING""",
         (*row_key(row), row.label, datetime.now(UTC).astimezone().date().isoformat()),
     )
+
+
+def comparison_answers(db):
+    if not db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='comparison_answers'"
+    ).fetchone():
+        return {}
+    return {
+        (action, site): comparator
+        for action, site, comparator in db.execute(
+            "SELECT action_id,site,comparator FROM comparison_answers"
+        )
+    }
+
+
+def saved_comparisons(database):
+    if not database or not database.is_file():
+        return {}
+    with closing(
+        sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)
+    ) as db:
+        return comparison_answers(db)
+
+
+def remember_comparison(db, action_id, site, label, comparator):
+    db.execute(
+        """INSERT INTO comparison_answers(action_id, site, label, comparator, reviewed_on)
+           VALUES(?,?,?,?,?)
+           ON CONFLICT(action_id,site) DO UPDATE SET
+           label=excluded.label, comparator=excluded.comparator, reviewed_on=excluded.reviewed_on""",
+        (
+            action_id,
+            site,
+            label,
+            comparator,
+            datetime.now(UTC).astimezone().date().isoformat(),
+        ),
+    )

@@ -235,7 +235,22 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
             entries = db.execute(
                 "SELECT * FROM reviewed_rows ORDER BY reviewed_on DESC, label"
             ).fetchall()
-        return render(request, "settings.html", "Settings", entries=entries)
+            comparisons = db.execute(
+                "SELECT * FROM comparison_answers ORDER BY reviewed_on DESC, label, site"
+            ).fetchall()
+        return render(
+            request,
+            "settings.html",
+            "Settings",
+            entries=entries,
+            comparisons=comparisons,
+        )
+
+    @app.post("/settings/comparisons/{answer_id}/undo")
+    def undo_comparison(answer_id: int):
+        with connect(database) as db:
+            db.execute("DELETE FROM comparison_answers WHERE answer_id=?", (answer_id,))
+        return RedirectResponse("/settings", 303)
 
     @app.post("/settings/reviews/{review_id}/undo")
     def undo(review_id: int):

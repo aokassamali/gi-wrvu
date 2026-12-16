@@ -618,3 +618,73 @@ def test_saved_image_uses_quiet_note_even_if_row_has_default_flag(work):
     assert json.loads(line(work, key, name)["modifiers"]) == ["26"]
     work.change(key, "variant", source=image["source"], variant="both")
     assert "check:assumed_default" not in line(work, key, name)["reasons"]
+
+
+@pytest.mark.parametrize("answer", ["Z0003", ""])
+def test_remembered_comparison_is_scoped_and_can_be_overridden(work, answer):
+    first = add(work, "option | north pole")
+    item = line(work, first, "option")
+    with pytest.raises(ReviewError):
+        work.change(
+            first, "comparison", line_id=item["line_id"], code="Z0010", remember="yes"
+        )
+    work.change(
+        first, "comparison", line_id=item["line_id"], code=answer, remember="yes"
+    )
+    with connect(work.database) as db:
+        (saved,) = db.execute("SELECT * FROM comparison_answers").fetchall()
+        assert (saved["action_id"], saved["site"], saved["comparator"]) == (
+            "option",
+            "left",
+            answer,
+        )
+        assert saved["reviewed_on"] == datetime.now(UTC).astimezone().date().isoformat()
+    second = add(work, "option | north pole")
+    picked = line(work, second, "option")
+    assert picked["comparator_code"] == (answer or None)
+    assert picked["wrvu_credited"] is None
+    assert (
+        "needs:unlisted" not in picked["reasons"]
+        and "needs:manual_value" not in picked["reasons"]
+    )
+    assert "check:assumed_site" in picked["reasons"]
+    work.change(second, "comparison", line_id=picked["line_id"], code="Z0004")
+    assert line(work, second, "option")["comparator_code"] == "Z0004"
+    work.change(second, "confirm")
+    assert line(work, add(work, "option | north pole"), "option")[
+        "comparator_code"
+    ] == (answer or None)
+    for text, context, action in (
+        ("option south", "colon", "option"),
+        ("custom", "egd", "custom"),
+    ):
+        assert (
+            "needs:unlisted" in line(work, add(work, text, context), action)["reasons"]
+        )
+
+
+def test_remembered_no_site_choice_resolves_alias_and_row_flags(work):
+    key = add(work, "custom", "egd")
+    work.change(
+        key,
+        "comparison",
+        line_id=line(work, key, "custom")["line_id"],
+        code="Z0007",
+        decision="leave",
+        remember="yes",
+    )
+    for case_id in [
+        key,
+        add(work, "custom", "egd"),
+        add(work, "custom | custom", "egd"),
+    ]:
+        case, lines = snapshot(work, case_id)
+        assert "needs:unlisted" not in case["reasons"] + case["spans"]
+        assert not line(work, case_id, "custom")["comparator_code"]
+        assert not any("needs:unlisted" in row["reasons"] for row in lines)
+        # The separate implied exam has no price in the synthetic table.
+        assert (
+            "needs:manual_value" in line(work, case_id, "upper_diagnostic")["reasons"]
+        )
+        with pytest.raises(ReviewError):
+            work.change(case_id, "confirm")

@@ -29,4 +29,30 @@
   {% else %}
     <p class="panel">No saved choices yet.</p>
   {% endif %}
+  <h2 class="group">Comparison codes</h2>
+  <p>Use this every time remembers a choice for a procedure and organ. Undo brings the question back for future cases.</p>
+  {% if comparisons %}
+  <table class="reference">
+    <thead><tr><th>Procedure</th><th>Answer</th><th>Saved on</th><th></th></tr></thead>
+    <tbody>
+    {% for entry in comparisons %}
+      <tr>
+        <td>{{ entry.label }}
+          {% if entry.site %}<div class="subtle">{{ question("site", {entry.site:entry.site|replace('_',' ')|capitalize}).options[entry.site] }}</div>{% endif %}
+        </td>
+        <td>{{ entry.comparator or "Leave without a value" }}</td>
+        <td>{{ entry.reviewed_on }}</td>
+        <td>
+          <form method="post" action="/settings/comparisons/{{ entry.answer_id }}/undo"
+                hx-post="/settings/comparisons/{{ entry.answer_id }}/undo" hx-select="main" hx-target="main" hx-swap="outerHTML">
+            <button class="small">Undo</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p class="panel">No saved comparison choices yet.</p>
+  {% endif %}
 {% endblock %}
