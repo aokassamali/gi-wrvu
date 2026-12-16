@@ -26,15 +26,17 @@ Run these commands from the repository root, then open
 [Review](http://127.0.0.1:8000/review). The demo uses a separate local database.
 
 ```sh
-uv run giwrvu demo-seed --db private/demo-m5b.sqlite3
-uv run giwrvu serve --db private/demo-m5b.sqlite3
+uv run giwrvu demo-seed --db private/demo-m5-1.sqlite3
+uv run giwrvu flags --db private/demo-m5-1.sqlite3
+uv run giwrvu serve --db private/demo-m5-1.sqlite3
 ```
 
 The ten synthetic cases use locally available Medicare files. With only the
 sample tables, the real code numbers have no matching work values. Review lets
 you resolve flags, edit lines, park cases, confirm drafts and reopen them.
-Only confirmed cases contribute to the confirmed total. See the
-[intake checks](docs/notes/M5a.md) and [review controls and walkthrough](docs/notes/M5b.md).
+Only confirmed cases contribute to the confirmed total. Open Help for the
+review guide and Settings to undo a saved “Right every time” choice. See the
+[intake checks](docs/notes/M5a.md) and [current review walkthrough and flag counts](docs/notes/M5_1.md).
 
 ## Load and look up a fee schedule
 
