@@ -132,6 +132,7 @@ def register_credentials(app, database, root, render):
             payments = ledger.payments(db, today, credential_id)
             goals = ledger.requirements(db, today, credential_id)
             categories = ledger.categories(db)
+            proposed = ledger.next_periods(db, credential, previous)
         offer = next(
             (
                 p
@@ -150,6 +151,7 @@ def register_credentials(app, database, root, render):
             categories=categories,
             offer=offer,
             previous=previous,
+            proposed=proposed,
             **options,
         )
 
@@ -278,6 +280,19 @@ def register_credentials(app, database, root, render):
         return await run_in_threadpool(
             save, request, "requirement", dict(await request.form()), credential_id
         )
+
+    @router.post("/{credential_id:int}/requirements/copy")
+    async def copy(request: Request, credential_id: int):
+        fields = await request.form()
+        if fields.get("confirm") != "yes":
+            return PlainTextResponse("Confirm the proposed dates before copying.", 400)
+        with connect(database) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = ledger.get_credential(db, credential_id)
+            if fields.get("expires_on") != row["expires_on"]:
+                return PlainTextResponse("Expiry changed. Reload this credential.", 409)
+            ledger.copy_requirements(db, row, fields.get("previous"))
+        return _redirect(f"/{credential_id}")
 
     @router.post("/{credential_id:int}/payments")
     @router.post("/education")

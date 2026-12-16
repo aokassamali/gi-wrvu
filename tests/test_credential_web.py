@@ -201,3 +201,57 @@ def test_calendar_download_is_local_and_revises_an_existing_event(client):
     assert b"SUMMARY:Blue circle expires\r\n" in page.content
     assert b"SEQUENCE:0\r\n" in page.content
     assert b"SEQUENCE:1\r\n" in client.get("/credentials/calendar.ics").content
+
+
+@pytest.mark.parametrize("method", ["edit", "payment"])
+def test_next_requirements_are_offered_only_on_advance_and_copied_once(
+    client, project, method
+):
+    client.post("/credentials", data=item())
+    for data in (
+        goal(category="Circles"),
+        goal(hours="8"),
+        goal(period_start="2098-01-01", period_end="2098-01-30"),
+    ):
+        assert client.post("/credentials/1/requirements", data=data).is_success
+    if method == "payment":
+        offered = client.post("/credentials/1/payments", data=paid())
+        assert "Copy requirements" not in offered.text
+        advanced = client.post(
+            "/credentials/payments/1/expiry",
+            data={"previous": "2099-01-25", "confirm": "yes"},
+        )
+    else:
+        advanced = client.post(
+            "/credentials/1/edit", data=item(expires_on="2099-05-25")
+        )
+    assert "Copy requirements" in advanced.text and "2099-05-01" in advanced.text
+    with connect(project[1]) as db:
+        assert (
+            db.execute("SELECT count(*) FROM education_requirements").fetchone()[0] == 3
+        )
+    request = {"previous": "2099-01-25", "expires_on": "2099-05-25"}
+    url = "/credentials/1/requirements/copy"
+    assert client.post(url, data=request).status_code == 400
+    for _ in range(2):
+        assert client.post(url, data={**request, "confirm": "yes"}).is_success
+    with connect(project[1]) as db:
+        new = db.execute(
+            "SELECT period_start,period_end,category,hours FROM education_requirements WHERE requirement_id>3 ORDER BY category"
+        ).fetchall()
+        assert list(map(tuple, new)) == [
+            ("2099-05-01", "2099-05-30", "", "8"),
+            ("2099-05-01", "2099-05-30", "Circles", "5"),
+        ]
+    earlier = client.post("/credentials/1/edit", data=item())
+    assert "Copy requirements" not in earlier.text
+    assert client.post(url, data={**request, "confirm": "yes"}).status_code == 409
+
+
+def test_next_period_clamps_nonexistent_days(client):
+    client.post("/credentials", data=item(cycle_months="1"))
+    client.post("/credentials/1/requirements", data=goal(period_end="2099-01-31"))
+    response = client.post(
+        "/credentials/1/edit", data=item(cycle_months="1", expires_on="2099-02-25")
+    )
+    assert "2099-02-28" in response.text

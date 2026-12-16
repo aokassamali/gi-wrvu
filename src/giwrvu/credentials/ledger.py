@@ -1,6 +1,7 @@
 """Local credential records. All deadlines and requirements come from the log."""
 
 import re
+from calendar import monthrange
 from datetime import date
 from decimal import Decimal
 from urllib.parse import urlsplit
@@ -322,3 +323,49 @@ def requirements(db, today, credential_id=None):
             dict(row, hours=hours, done=done, behind=done * days < hours * elapsed)
         )
     return result
+
+
+def _shift_date(value, months):
+    original = date.fromisoformat(value)
+    year, index = divmod(original.month - 1 + months, 12)
+    year += original.year
+    month = index + 1
+    last = monthrange(year, month)[1]
+    return date(year, month, min(last, original.day)).isoformat()
+
+
+def next_periods(db, credential, previous):
+    """Preview the requirements covering the old expiry, one entered cycle later."""
+    if not previous or previous >= credential["expires_on"]:
+        return []
+    key = credential["credential_id"]
+    months = credential["cycle_months"]
+    rows = db.execute(
+        """SELECT category,hours,period_start,period_end FROM education_requirements
+           WHERE credential_id=? AND ? BETWEEN period_start AND period_end
+           ORDER BY requirement_id""",
+        (key, day(previous)),
+    )
+    return [
+        dict(
+            row,
+            period_start=_shift_date(row["period_start"], months),
+            period_end=_shift_date(row["period_end"], months),
+        )
+        for row in rows
+    ]
+
+
+def copy_requirements(db, credential, previous):
+    for row in next_periods(db, credential, previous):
+        db.execute(
+            """INSERT INTO education_requirements(credential_id,hours,category,period_start,period_end)
+               VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING""",
+            (
+                credential["credential_id"],
+                row["hours"],
+                row["category"],
+                row["period_start"],
+                row["period_end"],
+            ),
+        )
