@@ -744,3 +744,20 @@ colon,forceps polypectomy,colon_biopsy,,,
 colon,cold snare removal,colon_snare,,,
 colon,hot snare removal,colon_snare,,,
 colon,snare removal,colon_snare,,,
+egd,cystgastro,eus_cyst_drainage,,check:variant,"Was the drainage created, or was an existing stent removed?"
+egd,cystgastrostomy,eus_cyst_drainage,,check:variant,"Was the drainage created, or was an existing stent removed?"
+egd,remove cystgastro,transmural_stent_removal,,,
+egd,cystgastro stent removal,transmural_stent_removal,,,
+egd,njt,upper_tube_placement,,,
+egd,nj tube placement,upper_tube_placement,,,
+egd,stenting,upper_stent,,,
+egd,stents,upper_stent,,,
+egd,fcsems,upper_stent,,,
+egd,fully covered stent,upper_stent,,,
+egd,barrx,upper_ablation,,,
+egd,barrx 360,upper_ablation,,,
+egd,closure,unlisted_other,site=stomach,needs:unlisted,Closure of a fistula or tube site as the main procedure; code and site not confirmed.
+egd,gc closure,unlisted_other,site=stomach,needs:unlisted,Closure of a fistula or tube site as the main procedure; code and site not confirmed.
+egd,gastrocutaneous fistula closure,unlisted_other,site=stomach,needs:unlisted,Closure of a fistula or tube site as the main procedure; code and site not confirmed.
+egd,cutaneous/endoscopic closure,unlisted_other,site=stomach,needs:unlisted,Closure of a fistula or tube site as the main procedure; code and site not confirmed.
+egd,cutaneous/endosopic closure,unlisted_other,site=stomach,needs:unlisted,Closure of a fistula or tube site as the main procedure; code and site not confirmed.

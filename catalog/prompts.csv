@@ -1,59 +1,59 @@
-group,attr,value,question,option_label,why
-upper,scope,egd,How far did the scope go?,Into the stomach or duodenum (EGD),An exam that stays in the esophagus has its own set of codes.
-upper,scope,esophagoscopy,How far did the scope go?,Esophagus only,An exam that stays in the esophagus has its own set of codes.
-lower_eus,scope,sigmoidoscopy,How far did the lower exam go?,Rectum and sigmoid colon only,The code depends on how much of the colon was examined.
-lower_eus,scope,colonoscopy,How far did the lower exam go?,Beyond the splenic flexure (colonoscopy),The code depends on how much of the colon was examined.
-lower_eus,scope,stoma,How far did the lower exam go?,Through a stoma,The code depends on how much of the colon was examined.
-eus,extent,complete,How much did the EUS cover?,"Esophagus, stomach and duodenum",A full upper EUS and a limited one are different codes.
-eus,extent,limited,How much did the EUS cover?,Limited to one area,A full upper EUS and a limited one are different codes.
-eus,extent,esophagus,How much did the EUS cover?,"Esophagus only, scope not passed into the stomach",A full upper EUS and a limited one are different codes.
-ercp,ducts,biliary,Which ducts were imaged?,Bile duct only,The image interpretation code depends on the ducts imaged.
-ercp,ducts,pancreatic,Which ducts were imaged?,Pancreatic duct only,The image interpretation code depends on the ducts imaged.
-ercp,ducts,both,Which ducts were imaged?,Both ducts,The image interpretation code depends on the ducts imaged.
-ercp,duct,biliary,Which duct?,Bile duct,"Work in each duct is reported separately, and some codes are included only within the same duct."
-ercp,duct,pancreatic,Which duct?,Pancreatic duct,"Work in each duct is reported separately, and some codes are included only within the same duct."
-ercp,count,,How many?,,"This code is reported once per item, so the number changes the units."
-ercp,technique,snare,How should the ampullectomy be reported?,As a snare removal,"No code is dedicated to ampullectomy, and practices differ."
-ercp,technique,emr,How should the ampullectomy be reported?,As a lift-and-snare resection (EMR),"No code is dedicated to ampullectomy, and practices differ."
-ercp,technique,unlisted,How should the ampullectomy be reported?,As an unlisted procedure,"No code is dedicated to ampullectomy, and practices differ."
-unlisted,site,esophagus,Which organ was it in?,Esophagus,Unlisted codes are grouped by organ.
-unlisted,site,stomach,Which organ was it in?,Stomach,Unlisted codes are grouped by organ.
-unlisted,site,small_intestine,Which organ was it in?,Small intestine,Unlisted codes are grouped by organ.
-unlisted,site,colon,Which organ was it in?,Colon,Unlisted codes are grouped by organ.
-unlisted,site,rectum,Which organ was it in?,Rectum,Unlisted codes are grouped by organ.
-unlisted,site,liver,Which organ was it in?,Liver,Unlisted codes are grouped by organ.
-unlisted,site,biliary,Which organ was it in?,Bile ducts or gallbladder,Unlisted codes are grouped by organ.
-unlisted,site,pancreas,Which organ was it in?,Pancreas,Unlisted codes are grouped by organ.
-unlisted,site,gi_diagnostic,Which organ was it in?,"A diagnostic GI test, no single organ",Unlisted codes are grouped by organ.
-upper,type,new,New tube or conversion?,New tube placed,Placing a new tube and converting an existing one are different codes.
-upper,type,conversion,New tube or conversion?,Existing gastric tube converted to reach the jejunum,Placing a new tube and converting an existing one are different codes.
-colon,risk,high,Medicare screening: what is the patient's risk?,High risk,Medicare uses one code for high-risk screening and another for average risk.
-colon,risk,average,Medicare screening: what is the patient's risk?,Average risk,Medicare uses one code for high-risk screening and another for average risk.
-sedation,payer,medicare,Who is the payer?,Medicare,Medicare uses its own code for the first 15 minutes of sedation.
-sedation,payer,other,Who is the payer?,Another payer,Medicare uses its own code for the first 15 minutes of sedation.
-colon,screening,none,Was this a screening exam?,Not a screening exam,"A screening exam that turns into a treatment gets a modifier, and Medicare uses a different one from other payers."
-colon,screening,medicare,Was this a screening exam?,"Screening, Medicare","A screening exam that turns into a treatment gets a modifier, and Medicare uses a different one from other payers."
-colon,screening,other,Was this a screening exam?,"Screening, another payer","A screening exam that turns into a treatment gets a modifier, and Medicare uses a different one from other payers."
-any,incomplete,reduced,The exam was not completed. How should it be reported?,Reduced (modifier 52),"An incomplete exam is reported with a modifier, and the record should say how far it got."
-any,incomplete,discontinued,The exam was not completed. How should it be reported?,Discontinued (modifier 53),"An incomplete exam is reported with a modifier, and the record should say how far it got."
-sedation,provider,self,Who gave the sedation?,I did,Sedation is reported only when the endoscopist provides it.
-sedation,provider,team,Who gave the sedation?,Anesthesia or another clinician,Sedation is reported only when the endoscopist provides it.
-any,procedure_type,ercp,What kind of procedure was this?,ERCP,The same words can lead to different codes in different procedures.
-any,procedure_type,eus,What kind of procedure was this?,EUS,The same words can lead to different codes in different procedures.
-any,procedure_type,egd,What kind of procedure was this?,Upper endoscopy (EGD),The same words can lead to different codes in different procedures.
-any,procedure_type,colon,What kind of procedure was this?,Colonoscopy,The same words can lead to different codes in different procedures.
-any,procedure_type,sig,What kind of procedure was this?,Flexible sigmoidoscopy,The same words can lead to different codes in different procedures.
-ercp,sweep_result,keep,Did the sweep bring anything out?,"Yes: stone, sludge or debris came out",Stone removal is reported only when something is removed.
-ercp,sweep_result,drop,Did the sweep bring anything out?,"No, nothing came out",Stone removal is reported only when something is removed.
-any,incomplete_line,,Which procedure was cut short?,,The modifier goes on the line that was not completed.
-colon,medicare,yes,Is the patient on Medicare?,Yes,Medicare reports an incomplete colonoscopy as discontinued.
-colon,medicare,no,Is the patient on Medicare?,No,Medicare reports an incomplete colonoscopy as discontinued.
-sedation,sedation_minutes,,How many minutes of sedation did you give?,,Sedation is reported in 15-minute blocks.
-any,extent_reached,,How far did the exam get?,,The record should show the furthest point reached.
-unlisted,comparator,,Which existing code is closest in work?,,An unlisted code has no value. A comparison code supports the claim and lets the month view show an estimate.
-any,same_lesion,same,Was this the same lesion as the other procedure?,Same lesion,"Two techniques on one lesion are reported once. On different lesions both are reported, with a modifier."
-any,same_lesion,different,Was this the same lesion as the other procedure?,A different lesion,"Two techniques on one lesion are reported once. On different lesions both are reported, with a modifier."
-any,same_site,same,Was this at the same site as the other procedure?,Same site,"Work at one site is reported once. At different sites both are reported, with a modifier."
-any,same_site,different,Was this at the same site as the other procedure?,A different site,"Work at one site is reported once. At different sites both are reported, with a modifier."
-ercp,same_duct,same,Was this in the same duct as the other procedure?,Same duct,Some ERCP codes are included in another only when both are in the same duct.
-ercp,same_duct,different,Was this in the same duct as the other procedure?,A different duct,Some ERCP codes are included in another only when both are in the same duct.
+group,attr,value,question,option_label,why,document
+upper,scope,egd,How far did the scope go?,Into the stomach or duodenum (EGD),An exam that stays in the esophagus has its own set of codes.,State how far the scope was advanced.
+upper,scope,esophagoscopy,How far did the scope go?,Esophagus only,An exam that stays in the esophagus has its own set of codes.,State how far the scope was advanced.
+lower_eus,scope,sigmoidoscopy,How far did the lower exam go?,Rectum and sigmoid colon only,The code depends on how much of the colon was examined.,State how far the scope was advanced.
+lower_eus,scope,colonoscopy,How far did the lower exam go?,Beyond the splenic flexure (colonoscopy),The code depends on how much of the colon was examined.,State how far the scope was advanced.
+lower_eus,scope,stoma,How far did the lower exam go?,Through a stoma,The code depends on how much of the colon was examined.,State how far the scope was advanced.
+eus,extent,complete,How much did the EUS cover?,"Esophagus, stomach and duodenum",A full upper EUS and a limited one are different codes.,List the structures that were examined.
+eus,extent,limited,How much did the EUS cover?,Limited to one area,A full upper EUS and a limited one are different codes.,List the structures that were examined.
+eus,extent,esophagus,How much did the EUS cover?,"Esophagus only, scope not passed into the stomach",A full upper EUS and a limited one are different codes.,List the structures that were examined.
+ercp,ducts,biliary,Which ducts were imaged?,Bile duct only,The image interpretation code depends on the ducts imaged.,State which ducts were filled with contrast and that you interpreted the images yourself.
+ercp,ducts,pancreatic,Which ducts were imaged?,Pancreatic duct only,The image interpretation code depends on the ducts imaged.,State which ducts were filled with contrast and that you interpreted the images yourself.
+ercp,ducts,both,Which ducts were imaged?,Both ducts,The image interpretation code depends on the ducts imaged.,State which ducts were filled with contrast and that you interpreted the images yourself.
+ercp,duct,biliary,"About ""{phrase}"": which duct?",Bile duct,"Work in each duct is reported separately, and some codes are included only within the same duct.","Name the duct for each step: bile duct, pancreatic duct, or a named branch."
+ercp,duct,pancreatic,"About ""{phrase}"": which duct?",Pancreatic duct,"Work in each duct is reported separately, and some codes are included only within the same duct.","Name the duct for each step: bile duct, pancreatic duct, or a named branch."
+ercp,count,,"About ""{phrase}"": how many?",,"This code is reported once per item, so the number changes the units.","State the number placed or removed, and where each one went."
+ercp,technique,snare,How should the ampullectomy be reported?,As a snare removal,"No code is dedicated to ampullectomy, and practices differ.","Describe how the lesion was removed: lift, snare, piecemeal or in one piece."
+ercp,technique,emr,How should the ampullectomy be reported?,As a lift-and-snare resection (EMR),"No code is dedicated to ampullectomy, and practices differ.","Describe how the lesion was removed: lift, snare, piecemeal or in one piece."
+ercp,technique,unlisted,How should the ampullectomy be reported?,As an unlisted procedure,"No code is dedicated to ampullectomy, and practices differ.","Describe how the lesion was removed: lift, snare, piecemeal or in one piece."
+unlisted,site,esophagus,Which organ was it in?,Esophagus,Unlisted codes are grouped by organ.,"Name the organ and describe the work in enough detail to compare it with a known procedure: steps, devices and time."
+unlisted,site,stomach,Which organ was it in?,Stomach,Unlisted codes are grouped by organ.,"Name the organ and describe the work in enough detail to compare it with a known procedure: steps, devices and time."
+unlisted,site,small_intestine,Which organ was it in?,Small intestine,Unlisted codes are grouped by organ.,"Name the organ and describe the work in enough detail to compare it with a known procedure: steps, devices and time."
+unlisted,site,colon,Which organ was it in?,Colon,Unlisted codes are grouped by organ.,"Name the organ and describe the work in enough detail to compare it with a known procedure: steps, devices and time."
+unlisted,site,rectum,Which organ was it in?,Rectum,Unlisted codes are grouped by organ.,"Name the organ and describe the work in enough detail to compare it with a known procedure: steps, devices and time."
+unlisted,site,liver,Which organ was it in?,Liver,Unlisted codes are grouped by organ.,"Name the organ and describe the work in enough detail to compare it with a known procedure: steps, devices and time."
+unlisted,site,biliary,Which organ was it in?,Bile ducts or gallbladder,Unlisted codes are grouped by organ.,"Name the organ and describe the work in enough detail to compare it with a known procedure: steps, devices and time."
+unlisted,site,pancreas,Which organ was it in?,Pancreas,Unlisted codes are grouped by organ.,"Name the organ and describe the work in enough detail to compare it with a known procedure: steps, devices and time."
+unlisted,site,gi_diagnostic,Which organ was it in?,"A diagnostic GI test, no single organ",Unlisted codes are grouped by organ.,"Name the organ and describe the work in enough detail to compare it with a known procedure: steps, devices and time."
+upper,type,new,New tube or conversion?,New tube placed,Placing a new tube and converting an existing one are different codes.,State whether a tube was already in place.
+upper,type,conversion,New tube or conversion?,Existing gastric tube converted to reach the jejunum,Placing a new tube and converting an existing one are different codes.,State whether a tube was already in place.
+colon,risk,high,Medicare screening: what is the patient's risk?,High risk,Medicare uses one code for high-risk screening and another for average risk.,"State the reason the patient is high risk, or that there is none."
+colon,risk,average,Medicare screening: what is the patient's risk?,Average risk,Medicare uses one code for high-risk screening and another for average risk.,"State the reason the patient is high risk, or that there is none."
+sedation,payer,medicare,Who is the payer?,Medicare,Medicare uses its own code for the first 15 minutes of sedation.,
+sedation,payer,other,Who is the payer?,Another payer,Medicare uses its own code for the first 15 minutes of sedation.,
+colon,screening,none,Was this a screening exam?,Not a screening exam,"A screening exam that turns into a treatment gets a modifier, and Medicare uses a different one from other payers.","State the reason for the exam: screening, surveillance, or a symptom or finding."
+colon,screening,medicare,Was this a screening exam?,"Screening, Medicare","A screening exam that turns into a treatment gets a modifier, and Medicare uses a different one from other payers.","State the reason for the exam: screening, surveillance, or a symptom or finding."
+colon,screening,other,Was this a screening exam?,"Screening, another payer","A screening exam that turns into a treatment gets a modifier, and Medicare uses a different one from other payers.","State the reason for the exam: screening, surveillance, or a symptom or finding."
+any,incomplete,reduced,"About ""{phrase}"": the exam was not completed. How should it be reported?",Reduced (modifier 52),"An incomplete exam is reported with a modifier, and the record should say how far it got.",State the furthest point reached and why the exam stopped.
+any,incomplete,discontinued,"About ""{phrase}"": the exam was not completed. How should it be reported?",Discontinued (modifier 53),"An incomplete exam is reported with a modifier, and the record should say how far it got.",State the furthest point reached and why the exam stopped.
+sedation,provider,self,Who gave the sedation?,I did,Sedation is reported only when the endoscopist provides it.,Record who gave and who monitored the sedation.
+sedation,provider,team,Who gave the sedation?,Anesthesia or another clinician,Sedation is reported only when the endoscopist provides it.,Record who gave and who monitored the sedation.
+any,procedure_type,ercp,What kind of procedure was this?,ERCP,The same words can lead to different codes in different procedures.,
+any,procedure_type,eus,What kind of procedure was this?,EUS,The same words can lead to different codes in different procedures.,
+any,procedure_type,egd,What kind of procedure was this?,Upper endoscopy (EGD),The same words can lead to different codes in different procedures.,
+any,procedure_type,colon,What kind of procedure was this?,Colonoscopy,The same words can lead to different codes in different procedures.,
+any,procedure_type,sig,What kind of procedure was this?,Flexible sigmoidoscopy,The same words can lead to different codes in different procedures.,
+ercp,sweep_result,keep,"About ""{phrase}"": did the sweep bring anything out?","Yes: stone, sludge or debris came out",Stone removal is reported only when something is removed.,"State what the sweep brought out: stone, sludge or debris, or that nothing was found."
+ercp,sweep_result,drop,"About ""{phrase}"": did the sweep bring anything out?","No, nothing came out",Stone removal is reported only when something is removed.,"State what the sweep brought out: stone, sludge or debris, or that nothing was found."
+any,incomplete_line,,Which procedure was cut short?,,The modifier goes on the line that was not completed.,State which part of the procedure could not be completed and why.
+colon,medicare,yes,Is the patient on Medicare?,Yes,Medicare reports an incomplete colonoscopy as discontinued.,
+colon,medicare,no,Is the patient on Medicare?,No,Medicare reports an incomplete colonoscopy as discontinued.,
+sedation,sedation_minutes,,How many minutes of sedation did you give?,,Sedation is reported in 15-minute blocks.,Record the start and stop times of sedation.
+any,extent_reached,,How far did the exam get?,,The record should show the furthest point reached.,State the furthest point reached and why the exam stopped.
+unlisted,comparator,,"About ""{phrase}"": which existing code is closest in work?",,An unlisted code has no value. A comparison code supports the claim and lets the month view show an estimate.,"Describe the steps, devices and time, so the work can be compared with the code you chose."
+any,same_lesion,same,"You wrote ""{phrase}"" and ""{other_phrase}"". Were they on the same lesion?",Same lesion,"Two techniques on one lesion are reported once. On different lesions both are reported, with a modifier.",Name the location of each lesion and the technique used on each one.
+any,same_lesion,different,"You wrote ""{phrase}"" and ""{other_phrase}"". Were they on the same lesion?",Different lesions,"Two techniques on one lesion are reported once. On different lesions both are reported, with a modifier.",Name the location of each lesion and the technique used on each one.
+any,same_site,same,"You wrote ""{phrase}"" and ""{other_phrase}"". Were they at the same site?",Same site,"Work at one site is reported once. At different sites both are reported, with a modifier.",Name each site and what was done there.
+any,same_site,different,"You wrote ""{phrase}"" and ""{other_phrase}"". Were they at the same site?",Different sites,"Work at one site is reported once. At different sites both are reported, with a modifier.",Name each site and what was done there.
+ercp,same_duct,same,"You wrote ""{phrase}"" and ""{other_phrase}"". Were they in the same duct?",Same duct,Some ERCP codes are included in another only when both are in the same duct.,Name the duct for each step.
+ercp,same_duct,different,"You wrote ""{phrase}"" and ""{other_phrase}"". Were they in the same duct?",Different ducts,Some ERCP codes are included in another only when both are in the same duct.,Name the duct for each step.
