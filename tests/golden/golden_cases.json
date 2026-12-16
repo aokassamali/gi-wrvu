@@ -1,0 +1,383 @@
+{
+  "about": "Golden cases. Texts are rewrites of the physician's ten worked examples, not her own wording. Compare code and units exactly; compare modifiers only where must_have lists one. 'separate_service' means the configured separate-service modifier (59 or XS). Where two different codes need the separate-service modifier, it belongs on the column-two code of the Medicare pair.",
+  "settings": {
+    "separate_service_modifier": "59",
+    "modifier_51": "off",
+    "default_eus_extent": "complete",
+    "ercp_image_interpretation_default": true
+  },
+  "cases": [
+    {
+      "id": "g01",
+      "context": "egd",
+      "status": "confirmed",
+      "text": "EGD with forceps biopsies of the stomach and duodenum",
+      "actions": [
+        {
+          "action_id": "upper_diagnostic"
+        },
+        {
+          "action_id": "upper_biopsy",
+          "attrs": {
+            "lesion": "stomach"
+          }
+        },
+        {
+          "action_id": "upper_biopsy",
+          "attrs": {
+            "lesion": "duodenum"
+          }
+        }
+      ],
+      "expected_lines": [
+        {
+          "code": "43239",
+          "units": 1
+        }
+      ]
+    },
+    {
+      "id": "g02",
+      "context": "egd",
+      "status": "confirmed",
+      "text": "EGD with esophageal dilation using a through-the-scope balloon",
+      "actions": [
+        {
+          "action_id": "upper_diagnostic"
+        },
+        {
+          "action_id": "upper_dilation_balloon"
+        }
+      ],
+      "expected_lines": [
+        {
+          "code": "43249",
+          "units": 1
+        }
+      ]
+    },
+    {
+      "id": "g03",
+      "context": "egd",
+      "status": "confirmed",
+      "text": "EGD, gastric ulcer treated with epinephrine injection, bipolar cautery and a clip",
+      "actions": [
+        {
+          "action_id": "upper_diagnostic"
+        },
+        {
+          "action_id": "upper_bleeding_control",
+          "attrs": {
+            "lesion": "gastric ulcer"
+          }
+        }
+      ],
+      "expected_lines": [
+        {
+          "code": "43255",
+          "units": 1
+        }
+      ]
+    },
+    {
+      "id": "g04",
+      "context": "eus",
+      "status": "confirmed",
+      "text": "EUS with needle biopsy (FNB) of a pancreatic mass",
+      "actions": [
+        {
+          "action_id": "eus_exam"
+        },
+        {
+          "action_id": "eus_fna"
+        }
+      ],
+      "expected_lines": [
+        {
+          "code": "43242",
+          "units": 1
+        }
+      ],
+      "expected_flags": [
+        "check:assumed_default"
+      ]
+    },
+    {
+      "id": "g05",
+      "context": "eus",
+      "status": "confirmed",
+      "text": "EUS showing bile duct stones, no sampling",
+      "actions": [
+        {
+          "action_id": "eus_exam"
+        }
+      ],
+      "expected_lines": [
+        {
+          "code": "43259",
+          "units": 1
+        }
+      ],
+      "expected_flags": [
+        "check:assumed_default"
+      ]
+    },
+    {
+      "id": "g06",
+      "context": "colon",
+      "status": "confirmed",
+      "text": "Colonoscopy with forceps removal of a transverse colon polyp and cold snare removal of a cecal polyp",
+      "actions": [
+        {
+          "action_id": "colon_diagnostic"
+        },
+        {
+          "action_id": "colon_biopsy",
+          "attrs": {
+            "lesion": "transverse colon polyp"
+          }
+        },
+        {
+          "action_id": "colon_snare",
+          "attrs": {
+            "lesion": "cecal polyp"
+          }
+        }
+      ],
+      "expected_lines": [
+        {
+          "code": "45385",
+          "units": 1
+        },
+        {
+          "code": "45380",
+          "units": 1,
+          "must_have": [
+            "separate_service"
+          ]
+        }
+      ],
+      "note": "45385 is column one and 45380 is column two, so the separate-service modifier sits on 45380."
+    },
+    {
+      "id": "g07",
+      "context": "colon",
+      "status": "confirmed",
+      "text": "Colonoscopy with hot snare removal of a sigmoid polyp, and EMR of a rectal polyp with hot avulsion, hybrid APC and clip closure",
+      "actions": [
+        {
+          "action_id": "colon_diagnostic"
+        },
+        {
+          "action_id": "colon_snare",
+          "attrs": {
+            "lesion": "sigmoid polyp"
+          }
+        },
+        {
+          "action_id": "colon_emr",
+          "attrs": {
+            "lesion": "rectal polyp"
+          }
+        },
+        {
+          "action_id": "colon_hot_biopsy",
+          "attrs": {
+            "lesion": "rectal polyp"
+          }
+        },
+        {
+          "action_id": "colon_ablation",
+          "attrs": {
+            "lesion": "rectal polyp"
+          }
+        },
+        {
+          "action_id": "_included"
+        }
+      ],
+      "expected_lines": [
+        {
+          "code": "45390",
+          "units": 1,
+          "must_have": [
+            "separate_service"
+          ]
+        },
+        {
+          "code": "45385",
+          "units": 1
+        }
+      ],
+      "note": "In the 2027 Q1 Medicare pair file 45385 is column one and 45390 is column two, so the separate-service modifier sits on 45390. The physician confirmed the two codes; the placement follows the Medicare file."
+    },
+    {
+      "id": "g08",
+      "context": "ercp",
+      "status": "disputed",
+      "text": "ERCP with biliary sphincterotomy, balloon sweep with sludge removed, prophylactic pancreatic duct stent, cholangioscopy with biliary brushings, and a biliary metal stent",
+      "actions": [
+        {
+          "action_id": "ercp_diagnostic"
+        },
+        {
+          "action_id": "ercp_sphincterotomy",
+          "attrs": {
+            "duct": "biliary"
+          }
+        },
+        {
+          "action_id": "ercp_stone_removal",
+          "attrs": {
+            "duct": "biliary"
+          }
+        },
+        {
+          "action_id": "ercp_stent_place",
+          "attrs": {
+            "duct": "pancreatic",
+            "count": 1
+          }
+        },
+        {
+          "action_id": "ercp_cholangioscopy"
+        },
+        {
+          "action_id": "ercp_brushing"
+        },
+        {
+          "action_id": "ercp_stent_place",
+          "attrs": {
+            "duct": "biliary",
+            "count": 1
+          }
+        },
+        {
+          "action_id": "ercp_image_interpretation",
+          "attrs": {
+            "ducts": "both"
+          }
+        }
+      ],
+      "expected_lines": [
+        {
+          "code": "43274",
+          "units": 1
+        },
+        {
+          "code": "43274",
+          "units": 1,
+          "must_have": [
+            "separate_service"
+          ]
+        },
+        {
+          "code": "43264",
+          "units": 1
+        },
+        {
+          "code": "43273",
+          "units": 1
+        },
+        {
+          "code": "74330",
+          "units": 1,
+          "must_have": [
+            "26"
+          ]
+        }
+      ],
+      "expected_absorbed": [
+        "ercp_sphincterotomy",
+        "ercp_brushing",
+        "ercp_diagnostic"
+      ],
+      "physician_alternative": "Also report 43262. Held for the coding team: the code-set note says 43262 is not reported with a stent placed in the same duct."
+    },
+    {
+      "id": "g09",
+      "context": "ercp",
+      "status": "disputed",
+      "text": "ERCP with needle-knife sphincterotomy, balloon sweep with debris removed, and plastic stents in the right and left hepatic ducts",
+      "actions": [
+        {
+          "action_id": "ercp_diagnostic"
+        },
+        {
+          "action_id": "ercp_sphincterotomy",
+          "attrs": {
+            "duct": "biliary"
+          }
+        },
+        {
+          "action_id": "ercp_stone_removal",
+          "attrs": {
+            "duct": "biliary"
+          }
+        },
+        {
+          "action_id": "ercp_stent_place",
+          "attrs": {
+            "duct": "biliary",
+            "count": 2
+          }
+        },
+        {
+          "action_id": "ercp_image_interpretation",
+          "attrs": {
+            "ducts": "biliary"
+          }
+        }
+      ],
+      "expected_lines": [
+        {
+          "code": "43274",
+          "units": 1
+        },
+        {
+          "code": "43274",
+          "units": 1,
+          "must_have": [
+            "separate_service"
+          ]
+        },
+        {
+          "code": "43264",
+          "units": 1
+        },
+        {
+          "code": "74328",
+          "units": 1,
+          "must_have": [
+            "26"
+          ]
+        }
+      ],
+      "expected_absorbed": [
+        "ercp_sphincterotomy",
+        "ercp_diagnostic"
+      ],
+      "physician_alternative": "Use 74330 for the image interpretation on every ERCP. Held for the coding team: the code definitions split by duct imaged."
+    },
+    {
+      "id": "g10",
+      "context": "egd",
+      "status": "confirmed",
+      "text": "EGD with PEG tube placement",
+      "actions": [
+        {
+          "action_id": "upper_diagnostic"
+        },
+        {
+          "action_id": "upper_peg"
+        }
+      ],
+      "expected_lines": [
+        {
+          "code": "43246",
+          "units": 1
+        }
+      ]
+    }
+  ]
+}

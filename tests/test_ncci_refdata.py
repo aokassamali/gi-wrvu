@@ -7,8 +7,7 @@ import pytest
 
 from giwrvu.cli import main
 from giwrvu.engine.check import Line, check
-from giwrvu.refdata.fee_schedule import DATABASE_PATH
-from giwrvu.refdata.ncci import load_ptp_edits, load_unit_limits, ncci_sources
+from giwrvu.refdata.ncci import load_unit_limits, ncci_sources
 
 pytestmark = pytest.mark.refdata
 QUARTER = "2027Q1"
@@ -30,20 +29,6 @@ def test_practitioner_mue_import(tmp_path):
     assert not check([Line(code, units=limit)], day, database=db)
     findings = check([Line(code, units=limit + 1)], day, database=db)
     assert [item.reason for item in findings] == ["unit_limit_exceeded"]
-
-
-@pytest.fixture(scope="module")
-def real_ncci(tmp_path_factory):
-    parts, limits = ncci_sources(REFDATA, QUARTER)
-    missing = [str(n) for n, p in enumerate(parts, 1) if not p.is_file()]
-    if missing:
-        pytest.skip(f"Missing 2027Q1 practitioner PTP parts {', '.join(missing)}.")
-    if not limits.is_file():
-        pytest.skip("Missing the 2027Q1 practitioner MUE table.")
-    root = tmp_path_factory.mktemp("ncci")
-    load_ptp_edits(parts, root / DATABASE_PATH, QUARTER)
-    load_unit_limits(limits, root / DATABASE_PATH, QUARTER)
-    return root
 
 
 @pytest.mark.parametrize(
