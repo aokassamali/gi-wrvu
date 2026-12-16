@@ -9,6 +9,7 @@ import pytest
 from giwrvu.catalog import load_catalog
 from giwrvu.engine.coding import code_case
 from giwrvu.engine.models import ActionInstance, CodedLine, Unmapped
+from giwrvu.extract.matcher import Matcher
 from giwrvu.refdata.fee_schedule import load_fee_schedule
 from giwrvu.refdata.ncci import load_ptp_edits, load_unit_limits
 from giwrvu.settings import CodingSettings
@@ -219,3 +220,21 @@ def test_sedation_requires_confirmation_and_time(code):
         ("Z0013", 1),
         ("Z0014", 2),
     ]
+
+
+def test_explicit_exclusions_keep_action_and_reason(catalog, code):
+    matcher = Matcher(catalog)
+    for context, text, reason in [
+        ("ercp", "rinse with nothing removed", "nothing_removed"),
+        (
+            "egd",
+            "fix for bleeding caused by the procedure itself",
+            "procedure_bleeding",
+        ),
+    ]:
+        matched = matcher.match(text, context)
+        result = code(*matched.actions, ercp_image_interpretation_default=False)
+        assert not result.lines
+        assert result.actions and reason in {r.key for r in result.reasons}
+    assert "check:debris_found" in code("rinse").flags
+    assert len(code("upper_bleeding_control", "upper_bleeding_control").lines) == 1

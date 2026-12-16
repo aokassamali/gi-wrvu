@@ -84,3 +84,16 @@ def test_attribute_capture_is_local(matcher):
     assert matcher.match("timer 35 minutes").actions[0].attrs["minutes"] == 35
     assert not matcher.match("two stents x 2", "ercp").unmapped
     assert matcher.match("unknown only").unmapped[0].span == (0, 12)
+
+
+def test_longest_alias_can_start_later_in_a_phrase(matcher):
+    result = matcher.match("blue pin removal", "ercp")
+    assert [(a.action_id, a.span) for a in result.actions] == [
+        ("ercp_stent_removal", (5, 16))
+    ]
+    assert result.unmapped[0].text == "blue"
+
+
+def test_explicit_extent_applies_to_later_action_in_same_exam(matcher):
+    result = matcher.match("limited EUS with shape")
+    assert result.actions[-1].attrs["extent"] == "limited"

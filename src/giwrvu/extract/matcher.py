@@ -39,6 +39,14 @@ COUNT = re.compile(
 )
 DUCT = re.compile(r"\b(biliary|bile duct|cbd|hepatic|pd|pancreatic)\b", re.IGNORECASE)
 MINUTES = re.compile(r"\b(\d+)\s*(?:mins?|minutes?)\b", re.IGNORECASE)
+EXTENT = re.compile(r"\b(limited|complete)\b", re.IGNORECASE)
+NOTHING_REMOVED = re.compile(
+    r"\b(?:nothing (?:was )?removed|nothing came out|no (?:stones?|sludge|debris) (?:removed|found))\b",
+    re.IGNORECASE,
+)
+PROCEDURE_BLEEDING = re.compile(
+    r"\bbleeding caused by (?:the )?procedure(?: itself)?\b", re.IGNORECASE
+)
 SITE = re.compile(
     r"\b(?:(?:transverse|descending|ascending|sigmoid) colon|sigmoid|rectal|rectum|cecal|cecum|colon|gastric|stomach|duodenum|esophagus|small intestine|liver|pancreas)\b",
     re.IGNORECASE,
@@ -100,11 +108,23 @@ def _attributes(
     if m := MINUTES.search(text, start, end):
         attrs["minutes"] = int(m[1])
         covered.append(m.span())
+    if m := EXTENT.search(text, start, end):
+        attrs["extent"] = m[0].lower()
+        covered.append(m.span())
+    if hit.alias.flag == "check:debris_found" and (
+        m := NOTHING_REMOVED.search(text, start, end)
+    ):
+        attrs["debris_found"] = False
+        covered.append(m.span())
+    if hit.alias.action_id.endswith("_bleeding_control") and (
+        m := PROCEDURE_BLEEDING.search(text, start, end)
+    ):
+        attrs["procedure_caused"] = True
+        covered.append(m.span())
     for m in COUNT.finditer(text, start, end):
         attrs["count"] = COUNTS[m[3].lower()] if m[3] else int(m[1] or m[2])
         covered.append(m.span())
     for key, pattern in (
-        ("extent", r"\b(limited|complete)\b"),
         ("scope", r"\b(esophagoscopy)\b"),
         ("count", r"\b(?:right and left|left and right) hepatic ducts\b"),
     ):
@@ -131,7 +151,13 @@ def _gaps(text, phrase, covered):
 class Matcher:
     def __init__(self, catalog: Catalog):
         self.patterns = defaultdict(list)
-        self.vocabulary = set()
+        self.by_extent = {
+            name
+            for name, rows in catalog.actions.items()
+            if rows[0].variant_attr == "extent"
+        }
+        # In particular, "removed" in a negative qualifier is not a typo for "removal".
+        self.vocabulary = {"removed"}
         for alias in catalog.aliases:
             words = WORD.findall(alias.pattern.casefold())
             self.vocabulary.update(words)
@@ -144,8 +170,8 @@ class Matcher:
     def _hits(self, text, phrase, context):
         tokens = list(WORD.finditer(text, phrase.start(), phrase.end()))
         words = [t[0].casefold() for t in tokens]
-        i = 0
-        while i < len(words):
+        matches = []
+        for i in range(len(words)):
             # A known dictionary word in another phrase is not a typo.
             candidates = []
             for pattern, alias in self.patterns.get(context, ()):
@@ -161,26 +187,43 @@ class Matcher:
                         candidates.append((len(pattern), True, alias))
                         break
             if not candidates:
-                i += 1
                 continue
             length, exact, alias = max(candidates, key=lambda c: c[:2])
             if not exact and any(
                 n == length and row.action_id != alias.action_id
                 for n, _, row in candidates
             ):
-                i += 1  # ambiguous typo
-                continue
-            yield _Hit(
-                alias, tokens[i].start(), tokens[i + length - 1].end(), not exact
-            )
-            i += length
+                continue  # ambiguous typo
+            matches.append((i, length, alias, exact))
+
+        # Resolve overlaps across the whole phrase before emitting source spans.
+        # A longer alias may start one word into a shorter one.
+        matches.sort(
+            key=lambda m: (m[2].context == "any", -m[1], not m[3], -len(m[2].pattern))
+        )
+        used = set()
+        selected = []
+        for i, length, alias, exact in matches:
+            indices = range(i, i + length)
+            if used.isdisjoint(indices):
+                used.update(indices)
+                selected.append(
+                    _Hit(
+                        alias,
+                        tokens[i].start(),
+                        tokens[i + length - 1].end(),
+                        not exact,
+                    )
+                )
+        return sorted(selected, key=lambda h: h.start)
 
     def match(self, text: str, context: str | None = None) -> MatchResult:
         if context is None and (key := KEYWORD.search(text)):
             context = FAMILIES[key[0].lower()]
+        extents = {m[0].lower() for m in EXTENT.finditer(text)}
         actions, unmapped = [], []
         for phrase in PHRASE.finditer(text):
-            hits = list(self._hits(text, phrase, context))
+            hits = self._hits(text, phrase, context)
             covered = [(h.start, h.end) for h in hits]
             for i, hit in enumerate(hits):
                 left, right = phrase.start(), phrase.end()
@@ -200,6 +243,8 @@ class Matcher:
                         right = hit.end + sep.start()
                 alias = hit.alias
                 attrs = _attributes(text, left, right, hit, covered)
+                if alias.action_id in self.by_extent and len(extents) == 1:
+                    attrs.setdefault("extent", next(iter(extents)))
                 actions.append(
                     ActionInstance(
                         alias.action_id,

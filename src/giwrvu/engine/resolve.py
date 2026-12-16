@@ -195,6 +195,30 @@ def resolve(
                 if flag and flag != key:
                     case.reasons.append(Reason(flag, flag_message(flag), name))
             continue
+        if (
+            row.flag == "check:debris_found"
+            and action.attrs.get("debris_found") is False
+        ):
+            case.reasons.append(
+                Reason(
+                    "nothing_removed",
+                    f"Omitted {row.code} because nothing was removed.",
+                    name,
+                )
+            )
+            continue
+        if (
+            name.endswith("_bleeding_control")
+            and action.attrs.get("procedure_caused") is True
+        ):
+            case.reasons.append(
+                Reason(
+                    "procedure_bleeding",
+                    f"Omitted {row.code} because the procedure caused the bleeding.",
+                    name,
+                )
+            )
+            continue
         for source, units in _units(case, row, action):
             line = CodedLine(
                 row.code, units=units, action_ids=[name], comparator=row.comparator
