@@ -384,3 +384,87 @@ def test_ambiguous_context_still_records_general_history_without_guessing(matche
 def test_date_mask_does_not_break_a_history_alias(matcher):
     result = matcher.match("hx stent [date] placement", "ercp")
     assert result.history[0].action_ids == ["ercp_stent_place"]
+
+
+@pytest.mark.parametrize(
+    "size", ["18 mm", "10fr x 7cm", "20mm x 8cm", "10 Fr x 7 cm", "2.5 cm", "6-7-8 mm"]
+)
+def test_size_without_action_stays_on_case(matcher, size):
+    result = matcher.match(size, "ercp")
+    assert not result.unmapped and not result.not_coded
+    (base,) = result.actions
+    assert (
+        base.origin == "implied" and not base.size_notes and "count" not in base.attrs
+    )
+    (note,) = result.size_notes
+    assert note.text == size and note.span == (0, len(size))
+
+
+def test_size_without_context_or_action_is_still_a_note(matcher):
+    result = matcher.match("18 mm")
+    assert result.flags == ["needs:procedure_type"]
+    assert result.size_notes[0].text == "18 mm"
+    assert not result.unmapped and not result.not_coded
+
+
+def test_sizes_stay_in_phrase_and_on_nearest_explicit_action(matcher):
+    text = "dilate 6-7-8 mm       pin 10fr x 7cm | 18 mm"
+    result = matcher.match(text, "ercp")
+    first, second = explicit(result)
+    assert not result.unmapped and not result.not_coded
+    assert all("count" not in a.attrs for a in result.actions)
+    for notes, size in (
+        (first.size_notes, "6-7-8 mm"),
+        (second.size_notes, "10fr x 7cm"),
+        (result.size_notes, "18 mm"),
+    ):
+        (note,) = notes
+        assert text[slice(*note.span)] == note.text == size
+
+
+def test_size_does_not_overwrite_an_explicit_count(matcher):
+    result = matcher.match("pin x2 10 Fr x 7 cm, dilate x 6-7-8 mm", "ercp")
+    pin, stretch = explicit(result)
+    assert pin.attrs["count"] == 2
+    assert "count" not in stretch.attrs
+    assert stretch.size_notes[0].text == "6-7-8 mm"
+    assert not result.unmapped and not result.not_coded
+
+
+def test_alias_with_size_wins_before_measurements(matcher):
+    result = matcher.match("30 mm balloon", "egd")
+    (action,) = explicit(result)
+    assert action.action_id == "upper_dilation_balloon_large"
+    assert "count" not in action.attrs
+    assert not action.size_notes and not result.size_notes
+    assert not result.unmapped and not result.not_coded
+    mixed = matcher.match("15 mm x 30 mm balloon", "egd")
+    (balloon,) = explicit(mixed)
+    assert [note.text for note in balloon.size_notes] == ["15 mm"]
+    assert not mixed.unmapped and "count" not in balloon.attrs
+
+
+def test_history_size_never_becomes_a_current_size_or_count(matcher):
+    result = matcher.match("sp dilation 5.5 cm, pin 10 Fr. dilate 6-7-8 mm", "ercp")
+    (action,) = explicit(result)
+    assert action.action_id == "ercp_dilation"
+    assert "count" not in action.attrs and not result.size_notes
+    assert [note.text for note in action.size_notes] == ["6-7-8 mm"]
+    assert result.history[0].text == "sp dilation 5.5 cm, pin 10 Fr"
+
+
+def test_failed_cannulation_raises_incomplete_exam_without_an_action(matcher):
+    result = matcher.match("failed cannulation", "ercp")
+    assert not explicit(result)
+    assert "needs:incomplete_exam" in result.flags
+    assert not result.unmapped and not result.not_coded
+    earlier = matcher.match("prior failed cannulation", "ercp")
+    assert earlier.flags == ["check:implied_procedure"]
+
+
+@pytest.mark.parametrize("context", ["ercp", "egd", "eus", "colon", "sig"])
+def test_incomplete_uses_flag_from_alias_in_any_context(matcher, context):
+    result = matcher.match("standstill", context)
+    assert not explicit(result)
+    assert set(result.flags) == {"check:implied_procedure", "needs:choice"}
+    assert not result.unmapped and not result.not_coded

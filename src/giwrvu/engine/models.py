@@ -12,6 +12,12 @@ type Level = Literal["needs", "check", "clear"]
 
 
 @dataclass(frozen=True)
+class SizeNote:
+    text: str
+    span: Span
+
+
+@dataclass(frozen=True)
 class ActionInstance:
     action_id: str
     attrs: Attributes = field(default_factory=dict)
@@ -23,6 +29,7 @@ class ActionInstance:
     extra_flags: tuple[str, ...] = ()
     cleared_flags: tuple[str, ...] = ()
     markers: tuple["Unmapped", ...] = ()
+    size_notes: list[SizeNote] = field(default_factory=list)
 
     @property
     def flags(self) -> list[str]:
@@ -56,6 +63,7 @@ class MatchResult:
     not_coded: list[Unmapped] = field(default_factory=list)
     reasons: list["Reason"] = field(default_factory=list)
     history: list[HistorySpan] = field(default_factory=list)
+    size_notes: list[SizeNote] = field(default_factory=list)
 
     @property
     def flags(self) -> list[str]:

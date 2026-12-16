@@ -10,6 +10,7 @@ from giwrvu.engine.models import (
     HistorySpan,
     MatchResult,
     Reason,
+    SizeNote,
     Unmapped,
 )
 from giwrvu.extract.phrases import (
@@ -36,9 +37,12 @@ NUMBERS = [
     "ten",
 ]
 COUNT = re.compile(
-    r"\b(?:x\s*)?(\d+|" + "|".join(NUMBERS) + r")\b(?!\s*(?:mm|mins?|minutes?)\b)",
+    r"\b(?:x\s*)?(\d+|" + "|".join(NUMBERS) + r")\b(?!\s*(?:mins?|minutes?)\b)",
     re.IGNORECASE,
 )
+NUMBER = r"\d+(?:\.\d+)?"
+DIMENSION = rf"{NUMBER}(?:\s*[-–]\s*{NUMBER})*\s*(?:mm|cm|fr)"
+SIZE = re.compile(rf"\b{DIMENSION}(?:\s*[x×]\s*{DIMENSION})*\b", re.IGNORECASE)
 DUCT = re.compile(r"\b(biliary|bile duct|cbd|hepatic|pd|pancreatic)\b", re.IGNORECASE)
 MINUTES = re.compile(r"\b(\d+)\s*(?:mins?|minutes?)\b", re.IGNORECASE)
 EXTENT = re.compile(r"\b(limited|complete)\b", re.IGNORECASE)
@@ -109,6 +113,18 @@ def _nearest(actions, start, end):
     return min(actions, key=distance, default=None)
 
 
+def _sizes(text: str, phrase: Phrase, result: MatchResult):
+    actions = [a for a in phrase.actions if a.span and a.action_id not in SPECIAL]
+    # Search only the gaps between hits. A size in an alias belongs to the alias.
+    left = phrase.start
+    for start, end in [*sorted(phrase.covered), (phrase.end, phrase.end)]:
+        for match in SIZE.finditer(text, left, start):
+            phrase.covered.append(match.span())
+            target = _nearest(actions, *match.span()) or result
+            target.size_notes.append(SizeNote(match[0], match.span()))
+        left = max(left, end)
+
+
 def _counts(text, phrases):
     # A standalone count can be in an adjacent phrase. Do not count numbers
     # already used by an alias, a time or a measurement.
@@ -117,7 +133,7 @@ def _counts(text, phrases):
     ]
     for phrase in phrases:
         for match in COUNT.finditer(text, phrase.start, phrase.end):
-            if any(start <= match.start() < end for start, end in phrase.covered):
+            if any(start <= match.start(1) < end for start, end in phrase.covered):
                 continue
             phrase.covered.append(match.span())
             if target := _nearest(actions, *match.span()):
@@ -274,7 +290,7 @@ class Matcher:
             )
             yield HistorySpan(original[left:right], (left, right), list(ids))
 
-    def _read(self, text, phrase, extent):
+    def _read(self, text, phrase, extent, result):
         hits = self.index.hits(phrase, phrase.context)
         phrase.covered.extend((h.start, h.end) for h in hits)
         for i, hit in enumerate(hits):
@@ -283,6 +299,11 @@ class Matcher:
             if i + 1 < len(hits) and hits[i + 1].alias.action_id not in SPECIAL:
                 right = hits[i + 1].start
             alias = hit.alias
+            if alias.action_id == "_incomplete":
+                result.reasons.append(
+                    Reason(alias.flag, "Review the incomplete exam before confirming.")
+                )
+                continue
             attrs = _attributes(text, phrase, hit, left, right)
             rows = self.catalog.actions.get(alias.action_id)
             if rows and rows[0].variant_attr == "extent" and extent:
@@ -369,10 +390,12 @@ class Matcher:
                 }
                 extent = next(iter(extents)) if len(extents) == 1 else None
                 for phrase in group:
-                    self._read(text, phrase, extent)
+                    self._read(text, phrase, extent, result)
                 self._imply_base(group, name, extent)
             _qualify(text, phrases)
             result.actions.extend(a for p in phrases for a in p.actions)
+        for phrase in phrases:
+            _sizes(text, phrase, result)
         _counts(text, phrases)
         coded = any(a.action_id in self.coded_ids for a in result.actions)
         for phrase in phrases:
