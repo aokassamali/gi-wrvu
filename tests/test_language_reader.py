@@ -173,3 +173,21 @@ def test_reuse_requires_the_same_prefix_and_left_padding():
     length, originals, indices = prefix_plan(rows)
     assert originals == [0, 2, 3] and indices == [0, 0, 1, 2]
     assert length == 194
+
+
+def test_existing_validation_batches_survive_smaller_memory_budget():
+    from giwrvu.ml.stage_a import apply_limits
+
+    state = {
+        "answers": {"with_type": {"val-1": "{}"}},
+        "batch_limit": 64,
+        "token_budget": 14000,
+        "cache_budget": 72000,
+        "retries": [],
+    }
+    apply_limits(state, "qwen35_08b", 4200)
+    assert state["batch_limit"] < 64
+    assert state["token_budget"] < 14000
+    assert state["cache_budget"] < 72000
+    assert state["answers"]["with_type"] == {"val-1": "{}"}
+    assert state["retries"]

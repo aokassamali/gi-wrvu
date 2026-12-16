@@ -1,0 +1,69 @@
+"""Exercise the real Transformers cache on tiny random CPU weights, offline."""
+
+import pytest
+
+from giwrvu.ml import inference
+
+
+@pytest.mark.parametrize("family", ["llama", "qwen", "gemma"])
+def test_cached_greedy_decode_matches_direct_decode(monkeypatch, family):
+    torch = pytest.importorskip("torch")
+    hf = pytest.importorskip("transformers")
+
+    common = {
+        "vocab_size": 64,
+        "num_hidden_layers": 2,
+        "num_attention_heads": 2,
+        "num_key_value_heads": 1,
+        "hidden_size": 32,
+        "intermediate_size": 48,
+        "head_dim": 16,
+        "pad_token_id": 0,
+    }
+    if family == "llama":
+        cfg = hf.LlamaConfig(**common)
+    elif family == "gemma":
+        cfg = hf.Gemma4TextConfig(
+            **common,
+            global_head_dim=16,
+            layer_types=["sliding_attention", "full_attention"],
+            num_kv_shared_layers=0,
+            hidden_size_per_layer_input=0,
+            sliding_window=32,
+            vocab_size_per_layer_input=64,
+        )
+    else:
+        cfg = hf.Qwen3_5TextConfig(
+            **common,
+            layer_types=["linear_attention", "full_attention"],
+            linear_key_head_dim=16,
+            linear_value_head_dim=16,
+            linear_num_key_heads=1,
+            linear_num_value_heads=1,
+        )
+
+    class Tokens:
+        pad_token_id = 0
+
+        def pad(self, values, **kwargs):
+            rows = values["input_ids"]
+            width = max(map(len, rows))
+            ids = torch.tensor([[0] * (width - len(row)) + row for row in rows])
+            return hf.BatchEncoding(
+                {"input_ids": ids, "attention_mask": ids.ne(0).long()}
+            )
+
+        def batch_decode(self, ids, **kwargs):
+            assert not kwargs["skip_special_tokens"]
+            return ids
+
+    with torch.random.fork_rng(devices=[]):
+        torch.random.default_generator.manual_seed(7)
+        model = hf.AutoModelForCausalLM.from_config(cfg).eval()
+        model.generation_config = hf.GenerationConfig(
+            do_sample=False, max_new_tokens=4, pad_token_id=0, eos_token_id=[63]
+        )
+        batch = [[2] * 128 + [3, 4], [2] * 128 + [7, 9], [2] * 128 + [1]]
+        cached = inference.generate(model, Tokens(), batch)
+        monkeypatch.setattr(inference, "prefix_plan", lambda batch: (0, [], []))
+        assert cached == inference.generate(model, Tokens(), batch)

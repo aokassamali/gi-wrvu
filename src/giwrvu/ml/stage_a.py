@@ -3,6 +3,7 @@
 import gc
 import hashlib
 import json
+import subprocess
 from importlib.metadata import version
 from pathlib import Path
 from random import Random
@@ -100,6 +101,8 @@ def _predict(model, tokenizer, rows, prompts, mode, state, checkpoint):
             del pairs[:batch]
             state["batches"][mode].append(batch)
             checkpoint()
+            if torch.cuda.memory_reserved() > 3500 * 2**20:
+                torch.cuda.empty_cache()
             if len(answers) == batch or len(answers) % 100 < batch or not pairs:
                 print(
                     f"{state['reader']} {mode} {len(answers)}/{len(rows)} · "
@@ -109,6 +112,47 @@ def _predict(model, tokenizer, rows, prompts, mode, state, checkpoint):
             continue
         gc.collect()
         torch.cuda.empty_cache()
+
+
+def available_mib():
+    """WSL can report much more virtual space to CUDA than the device has free."""
+    try:
+        result = subprocess.run(
+            [
+                "nvidia-smi",
+                "--id=0",
+                "--query-gpu=memory.free",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        )
+        return int(result.stdout.strip())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        import torch
+
+        return torch.cuda.mem_get_info()[0] // 2**20
+
+
+def apply_limits(state, name, free):
+    if free >= 5500:
+        return
+    # Physical headroom for the prompt tensors and the per-note attention state.
+    batch, tokens, cached = {
+        "qwen35_08b": (40, 8500, 42000),
+        "minicpm5_1b": (48, 8200, 42000),
+        "qwen35_2b": (32, 4800, 35000),
+        "minicpm5_2b": (28, 4400, 23000),
+        "qwen35_4b": (12, 2600, 9500),
+        "gemma4_e2b": (4, 2000, 4000),
+    }[name]
+    if state["cache_budget"] > cached:
+        state["retries"].append(f"Reduced batch limits with {free} MiB free")
+        state["batch_limit"] = min(state["batch_limit"], batch)
+        state["token_budget"] = tokens
+        state["cache_budget"] = cached
 
 
 def run_one(root, name, rows, prompts, bases):
@@ -174,6 +218,7 @@ def run_one(root, name, rows, prompts, bases):
             print(f"{name} · already complete", flush=True)
             return
     torch.cuda.empty_cache()
+    apply_limits(state, name, available_mib())
     torch.cuda.reset_peak_memory_stats()
     previous = state["seconds"]
     start = perf_counter()
