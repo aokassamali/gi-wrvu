@@ -1,0 +1,86 @@
+kind,context,value
+style,any,bar:{ind} | {proc} | {acts_bar}
+style,any,bar_noproc:{ind} | {acts_bar}
+style,any,"comma:{proc}, {acts_comma}"
+style,any,sentence:{proc} with {acts_and} for {ind}
+style,any,sentence_lead:{ind}. {proc} performed with {acts_and}.
+style,any,report:{ind}. {acts_sentences}
+proc,ercp,ERCP
+proc,ercp,ercp
+proc,eus,EUS
+proc,eus,"EGD, EUS"
+proc,eus,upper EUS
+proc,egd,EGD
+proc,egd,egd
+proc,egd,upper endoscopy
+proc,colon,Colonoscopy
+proc,colon,colonoscopy
+proc,colon,colon
+proc,sig,Flex sig
+proc,sig,flexible sigmoidoscopy
+ind,ercp,choledocholithiasis
+ind,ercp,distal biliary stricture
+ind,ercp,chronic pancreatitis with a PD stricture
+ind,ercp,cholangiocarcinoma
+ind,ercp,bile leak after cholecystectomy
+ind,ercp,pancreatic head mass with jaundice
+ind,ercp,recurrent cholangitis
+ind,ercp,post-transplant anastomotic stricture
+ind,eus,pancreatic head mass
+ind,eus,pancreatic cyst
+ind,eus,dilated common bile duct
+ind,eus,subepithelial gastric lesion
+ind,eus,mediastinal lymphadenopathy
+ind,eus,abnormal liver enzymes
+ind,eus,walled-off necrosis
+ind,eus,chronic abdominal pain
+ind,egd,dysphagia
+ind,egd,esophageal stricture
+ind,egd,Barrett esophagus with a nodule
+ind,egd,upper GI bleed
+ind,egd,gastric outlet obstruction
+ind,egd,esophageal cancer
+ind,egd,anastomotic leak after sleeve
+ind,egd,gastroparesis
+ind,egd,iron deficiency anemia
+ind,egd,achalasia
+ind,colon,screening
+ind,colon,surveillance after prior polyps
+ind,colon,large ascending colon polyp
+ind,colon,iron deficiency anemia
+ind,colon,rectal bleeding
+ind,colon,chronic diarrhea
+ind,colon,obstructing sigmoid tumor
+ind,colon,positive stool test
+ind,sig,rectal bleeding
+ind,sig,follow-up of proctitis
+history_marker,any,s/p
+history_marker,any,sp
+history_marker,any,hx of
+history_marker,any,status post
+history_marker,any,prior
+history_marker,any,previous
+negation,any,no {x}
+negation,any,unable to complete {x}
+negation,any,"attempted {x}, unsuccessful"
+negation,any,{x} not performed
+negation,any,{x} deferred
+size,any,6 mm
+size,any,10 mm
+size,any,15 mm
+size,any,2 cm
+size,any,10 Fr x 7 cm
+size,any,8 mm x 6 cm
+size,any,18 mm
+size,any,25 mm
+filler,any,well tolerated
+filler,any,no immediate complications
+filler,any,findings discussed with the team
+filler,any,repeat in 3 months
+filler,any,pathology pending
+planned,any,plan for {x} in 3 months
+planned,any,will need {x} at the next session
+planned,any,consider {x} if this recurs
+planned,any,referred for {x}
+planned,any,repeat {x} in 8 weeks
+planned,any,{x} planned once inflammation settles

@@ -1,6 +1,9 @@
 # Real data, settings, receipts and downloaded Medicare files never enter the repository
 private/
 
+# Generated synthetic notes and benchmark reports
+bench/out/
+
 # Databases and exports
 *.sqlite
 *.sqlite3

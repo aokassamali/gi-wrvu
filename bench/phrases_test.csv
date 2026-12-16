@@ -1,0 +1,147 @@
+action_id,context,phrase,tier
+ercp_sphincterotomy,ercp,cut the biliary sphincter,no_keyword
+ercp_sphincterotomy,ercp,papillotomy performed,no_keyword
+ercp_sphincterotomy,ercp,incised the papilla over the wire,no_keyword
+ercp_sphincterotomy,ercp,extended the prior sphincterotomy,reworded
+ercp_sphincterotomy,ercp,small pancreatic sphincterotomy made,reworded
+ercp_stone_removal,ercp,extracted two stones with a balloon,no_keyword
+ercp_stone_removal,ercp,basket retrieval of a bile duct stone,no_keyword
+ercp_stone_removal,ercp,cleared the duct of pigment material,no_keyword
+ercp_stone_removal,ercp,balloon sweeps returned several small stones,reworded
+ercp_stone_removal,ercp,swept the duct and removed sludge,reworded
+ercp_lithotripsy,ercp,crushed the stone with a mechanical basket,no_keyword
+ercp_lithotripsy,ercp,fragmented a large stone with an electrohydraulic probe,no_keyword
+ercp_lithotripsy,ercp,laser fragmentation of an impacted stone,no_keyword
+ercp_cholangioscopy,ercp,advanced a thin single-operator scope into the bile duct for a direct look,no_keyword
+ercp_cholangioscopy,ercp,direct visualization of the duct with a digital cholangioscope,no_keyword
+ercp_cholangioscopy,ercp,pancreatoscopy performed,no_keyword
+ercp_stent_place,ercp,deployed a 10 Fr by 7 cm plastic prosthesis into the bile duct,no_keyword
+ercp_stent_place,ercp,left a single pigtail across the stricture,no_keyword
+ercp_stent_place,ercp,inserted a covered metal SEMS across the distal narrowing,no_keyword
+ercp_stent_place,ercp,new plastic biliary stent inserted,reworded
+ercp_stent_place,ercp,placed a fully covered metal stent in the bile duct,reworded
+ercp_stent_removal,ercp,pulled the old biliary prosthesis with a snare,no_keyword
+ercp_stent_removal,ercp,retrieved a migrated prosthesis from the bile duct,no_keyword
+ercp_stent_removal,ercp,indwelling biliary stent removed and not replaced,reworded
+ercp_stent_exchange,ercp,swapped the occluded biliary prosthesis for a new one,no_keyword
+ercp_stent_exchange,ercp,"old one out, fresh one in, same duct",no_keyword
+ercp_stent_exchange,ercp,biliary stent changed for a new plastic stent,reworded
+ercp_stent_exchange,ercp,stent exchanged over a wire,reworded
+ercp_dilation,ercp,ballooned the distal bile duct narrowing to 6 mm,no_keyword
+ercp_dilation,ercp,opened the hilar narrowing with a 4 mm biliary balloon,no_keyword
+ercp_dilation,ercp,papillary balloon dilation to 12 mm,reworded
+ercp_dilation,ercp,stricture dilated with a biliary balloon,reworded
+ercp_biopsy,ercp,sampled the bile duct narrowing with intraductal forceps,no_keyword
+ercp_biopsy,ercp,forceps biopsies taken from the stricture,reworded
+ercp_brushing,ercp,cytology brush passed across the narrowing,no_keyword
+ercp_ablation,ercp,intraductal radiofrequency treatment of the hilar tumor,no_keyword
+ercp_diagnostic,ercp,"cholangiogram only, no intervention",no_keyword
+ercp_diagnostic,ercp,"cannulated and opacified the ducts, nothing else done",no_keyword
+ampullectomy,ercp,papillectomy with a snare,no_keyword
+ampullectomy,ercp,snare resection of the papillary adenoma,no_keyword
+eus_exam,eus,"endosonography of the pancreas, nothing sampled",no_keyword
+eus_exam,eus,echoendoscope survey of the bile duct and pancreas,no_keyword
+eus_exam,eus,"linear exam only, no needle",no_keyword
+eus_fna,eus,sampled the pancreatic head lesion with a 22 gauge needle,no_keyword
+eus_fna,eus,three passes with a core needle into the mass,no_keyword
+eus_fna,eus,transgastric needle sampling of a lymph node,no_keyword
+eus_fna,eus,fine needle biopsy of the liver under ultrasound guidance,reworded
+eus_fna,eus,FNB of a subepithelial lesion,reworded
+eus_injection,eus,nerve block around the celiac ganglia for pain,no_keyword
+eus_injection,eus,celiac neurolysis with alcohol,no_keyword
+eus_injection,eus,gold markers placed into the pancreatic tumor,no_keyword
+eus_cyst_drainage,eus,lumen-apposing stent placed into the fluid collection through the stomach wall,no_keyword
+eus_cyst_drainage,eus,transgastric drainage of the collection with a hot delivery system,no_keyword
+eus_cyst_drainage,eus,pseudocyst drained through the stomach with a stent,reworded
+necrosectomy,eus,debrided dead tissue through the existing transgastric stent,no_keyword
+necrosectomy,eus,direct endoscopic debridement of walled-off necrosis,no_keyword
+necrosectomy,eus,second debridement session of the necrotic cavity,no_keyword
+eus_gastrojejunostomy,eus,created a stomach to small bowel bypass with a lumen-apposing stent,no_keyword
+eus_gastrojejunostomy,eus,endosonographic gastroenterostomy for outlet obstruction,no_keyword
+eus_gallbladder_drainage,eus,transmural stent into the gallbladder under endosonography,no_keyword
+eus_gallbladder_drainage,eus,drained the gallbladder into the duodenum with a lumen-apposing stent,no_keyword
+eus_hepaticogastrostomy,eus,drained the left intrahepatic duct into the stomach under endosonography,no_keyword
+eus_choledochoduodenostomy,eus,bile duct to duodenum stent placed under endosonography,no_keyword
+transmural_stent_removal,egd,took out the lumen-apposing stent from the stomach wall,no_keyword
+transmural_stent_removal,egd,retrieved the transgastric drainage stent with a snare,no_keyword
+upper_biopsy,egd,cold forceps samples from the antrum and body,no_keyword
+upper_biopsy,egd,took tissue from the duodenum to check for celiac,no_keyword
+upper_biopsy,egd,random esophageal samples at two levels,no_keyword
+upper_dilation_balloon,egd,stretched the esophageal ring with a through-the-scope balloon to 18 mm,no_keyword
+upper_dilation_balloon,egd,CRE balloon across the peptic narrowing to 15 mm,no_keyword
+upper_dilation_wire,egd,Savary bougie passed over a guidewire to 16 mm,no_keyword
+upper_dilation_wire,egd,wire-guided bougienage of the esophagus,no_keyword
+upper_dilation_gastroduodenal,egd,ballooned the pyloric channel to 15 mm,no_keyword
+upper_dilation_gastroduodenal,egd,opened the gastrojejunal anastomosis with a balloon,no_keyword
+upper_bleeding_control,egd,treated the bleeding ulcer with epinephrine and a bipolar probe,no_keyword
+upper_bleeding_control,egd,stopped a Dieulafoy lesion with two clips,no_keyword
+upper_bleeding_control,egd,hemostatic powder sprayed on the oozing tumor,no_keyword
+upper_variceal_banding,egd,six bands placed on esophageal varices,no_keyword
+upper_variceal_banding,egd,EVL x4,no_keyword
+upper_variceal_injection,egd,glue injected into gastric varices,no_keyword
+upper_variceal_injection,egd,sclerosant injected into the varices,no_keyword
+upper_snare,egd,gastric polyp taken off with a hot wire loop,no_keyword
+upper_snare,egd,duodenal polyp removed with a cold loop,no_keyword
+upper_snare,egd,snare polypectomy of a gastric polyp,reworded
+upper_emr,egd,lifted and resected a duodenal adenoma,no_keyword
+upper_emr,egd,cap-assisted resection of a Barrett nodule,no_keyword
+upper_emr,egd,band-assisted resection of an esophageal nodule,no_keyword
+upper_ablation,egd,radiofrequency treatment of Barrett with the focal catheter,no_keyword
+upper_ablation,egd,argon plasma applied to the antral vascular lesions,no_keyword
+upper_ablation,egd,cryoballoon treatment of residual Barrett,no_keyword
+upper_stent,egd,fully covered esophageal prosthesis deployed across the tumor,no_keyword
+upper_stent,egd,metal duodenal prosthesis placed for outlet obstruction,no_keyword
+upper_stent,egd,esophageal stent placed across the stricture,reworded
+upper_foreign_body,egd,pulled a food bolus from the esophagus,no_keyword
+upper_foreign_body,egd,retrieved a swallowed battery from the stomach,no_keyword
+upper_foreign_body,egd,took out the esophageal prosthesis,no_keyword
+upper_peg,egd,placed a gastrostomy tube by the pull method,no_keyword
+upper_peg,egd,new percutaneous gastric feeding tube inserted,no_keyword
+upper_tube_placement,egd,nasojejunal feeding tube positioned past the ligament of Treitz,no_keyword
+upper_tube_placement,egd,nasoenteric tube placed endoscopically,no_keyword
+poem,egd,per-oral esophageal myotomy for achalasia,no_keyword
+poem,egd,submucosal tunnel and myotomy of the lower esophagus,no_keyword
+gpoem,egd,pyloric myotomy through a submucosal tunnel,no_keyword
+gpoem,egd,per-oral pyloromyotomy for gastroparesis,no_keyword
+esd_upper,egd,en bloc submucosal dissection of an early gastric cancer,no_keyword
+endovac,egd,changed the vacuum sponge in the esophageal leak cavity,no_keyword
+endovac,egd,endoluminal vacuum sponge placed in the defect,no_keyword
+endoscopic_suturing,egd,closed the gastric defect with an endoscopic stitching device,no_keyword
+zenker_septotomy,egd,divided the cricopharyngeal bar with a needle knife,no_keyword
+zenker_septotomy,egd,flexible diverticulotomy of the pharyngeal pouch,no_keyword
+endoflip,egd,impedance planimetry of the esophagogastric junction,no_keyword
+endoflip,egd,distensibility measurement of the pylorus with the balloon probe,no_keyword
+tif,egd,transoral fundoplication with the fastener device,no_keyword
+peg_replacement,egd,swapped the old gastrostomy tube for a new one,no_keyword
+upper_diagnostic,egd,"gastroscopy, normal to the second portion of the duodenum",no_keyword
+upper_diagnostic,egd,upper scope with no intervention,no_keyword
+upper_submucosal_injection,egd,marked the lesion margin with ink,no_keyword
+upper_submucosal_injection,egd,botulinum toxin injected into the pylorus,no_keyword
+colon_snare,colon,removed a 6 mm sessile polyp with a cold wire loop,no_keyword
+colon_snare,colon,pedunculated sigmoid polyp taken off with a hot loop,no_keyword
+colon_snare,colon,three small polyps removed by cold snare,reworded
+colon_snare,colon,hot snare polypectomy in the descending colon,reworded
+colon_biopsy,colon,random colon samples for microscopic colitis,no_keyword
+colon_biopsy,colon,tiny polyp removed with cold forceps,no_keyword
+colon_biopsy,colon,terminal ileum sampled,no_keyword
+colon_emr,colon,lifted with saline and resected a 25 mm flat lesion piecemeal,no_keyword
+colon_emr,colon,underwater resection of a cecal lesion,no_keyword
+colon_emr,colon,mucosal resection of a large ascending colon polyp,reworded
+colon_hot_biopsy,colon,diminutive polyp removed with hot forceps,no_keyword
+colon_ablation,colon,argon plasma applied to radiation proctitis,no_keyword
+colon_ablation,colon,argon plasma treatment of a cecal vascular lesion,no_keyword
+colon_bleeding_control,colon,clipped a bleeding diverticulum,no_keyword
+colon_bleeding_control,colon,treated a post-polypectomy bleed with cautery,no_keyword
+colon_submucosal_injection,colon,inked the bowel wall distal to the tumor,no_keyword
+colon_submucosal_injection,colon,ink mark placed for surgical localization,no_keyword
+colon_dilation,colon,ballooned the ileocolonic anastomotic narrowing to 15 mm,no_keyword
+colon_stent,colon,self-expanding metal prosthesis deployed across the sigmoid tumor,no_keyword
+colon_decompression,colon,decompressed the dilated colon and left a tube in place,no_keyword
+colon_banding,colon,banded internal hemorrhoids at the end of the exam,no_keyword
+esd_lower,colon,en bloc submucosal dissection of a rectal lesion,no_keyword
+colon_diagnostic,colon,"screening exam to the cecum, normal",no_keyword
+colon_diagnostic,colon,"complete exam to the terminal ileum, nothing done",no_keyword
+colon_foreign_body,colon,retrieved a retained capsule from the colon,no_keyword
+full_thickness_resection,colon,over-the-scope full wall resection of a scarred polyp,no_keyword
+sig_diagnostic,sig,"limited lower scope to 40 cm, normal",no_keyword
+sig_biopsy,sig,limited lower scope with rectal samples,no_keyword
