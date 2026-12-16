@@ -150,3 +150,60 @@ mark { padding: 1px 3px; background: #ffdf9f; border-radius: 3px; }
   .panel { padding: 14px; }
   .foot input[type=text] { min-width: 100%; }
 }
+
+/* Review choices stay next to the text or code they apply to. */
+[hidden], nav .count:empty { display: none !important; }
+.card { scroll-margin: 12px; }
+.summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-left: auto; }
+.cols > div { min-width: 0; }
+table.lines { table-layout: fixed; }
+.lines td { overflow-wrap: anywhere; }
+.lines button { max-width: 100%; }
+.hint kbd { background: #fff; border: 1px solid var(--line); padding: 1px 4px; border-radius: 4px; }
+.card:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.choice, .actions, .edit-line, .note {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0;
+}
+.choice, .choice label, .choice input, .choice select { max-width: 100%; min-width: 0; }
+.choice label { font-size: 13px; font-weight: 500; }
+.choice input, .choice select, #catalog-search input[type=search] {
+  font: inherit; border: 1px solid #b8c2ce; border-radius: 5px; padding: 4px 6px;
+  background: white; color: var(--ink);
+}
+.choice input[type=number] { width: 5em; }
+.choice input[name=code], .choice input[name=modifier] { text-transform: uppercase; }
+.choice select { text-overflow: ellipsis; }
+.choice button.small { min-height: 27px; color: var(--accent); }
+.choice button.primary { color: white; }
+.choice button.danger { color: var(--needs); }
+.cols .choice { margin-top: 7px; }
+.resolve { overflow-wrap: anywhere; justify-content: flex-start; }
+.resolve strong { width: 100%; font-size: 13px; font-weight: 500; }
+.resolve .choice { margin: 0; }
+.screening { padding-top: 9px; border-top: 1px solid var(--line); }
+.notes { flex: 1 1 220px; min-width: 0; }
+.note .warning { flex-basis: 100%; padding: 8px; margin: 0; font-size: 13px; }
+.note [role=status] { color: var(--clear); font-size: 12px; }
+.foot .note input[type=text] { min-width: 0; width: 100%; }
+.editor, .park { background: #f7fafd; padding: 12px 14px; border-top: 1px solid var(--line); }
+.actions, .edit-line { gap: 10px 16px; font-size: 14px; }
+.edit-line { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+dialog { width: min(480px, 94vw); padding: 20px; border-radius: 10px; border: 1px solid var(--line); color: var(--ink); }
+dialog::backdrop { background: #142d4866; }
+dialog .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+dialog h2 { margin: 0; font-size: 18px; }
+#catalog-search input[type=search] { width: 100%; padding: 9px; margin: 6px 0 10px; font-weight: 400; }
+.inc { font-weight: 400; }
+.matches { overflow-y: auto; max-height: 48vh; }
+.matches button { display: block; text-align: left; width: 100%; margin-top: 4px; padding: 9px; }
+.matches small { display: block; color: var(--muted); }
+@media (max-width: 760px) {
+  .notes { flex-basis: 100%; }
+  .choice label { overflow-wrap: anywhere; }
+  .summary { margin-left: 0; }
+  .lines th:first-child { width: 21%; }
+  .lines .num { width: 15%; }
+  .lines th.num { font-size: 10px; }
+  .session { max-width: 100%; }
+  .session select { min-width: 0; }
+}

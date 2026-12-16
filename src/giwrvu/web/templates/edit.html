@@ -1,0 +1,39 @@
+<div class="editor" id="edit-{{ card.id }}" hidden>
+  <div class="actions">
+    <strong>Edit codes</strong>
+    {{ pick(card, "add") }}
+    {% call post(card, "manual") %}
+      <label>Enter code <input type="text" name="code" required pattern="[A-Za-z0-9]{5}" maxlength="5" size="6" autocomplete="off"></label>
+      <button class="small">Add code</button>
+    {% endcall %}
+  </div>
+  {% for line in card.lines if not line.dropped %}
+    <div class="edit-line">
+      <strong class="mono">{{ line.display }}</strong>
+      {% call post(card, "units", line=line) %}
+        <label>Units <input type="number" name="units" min="1" required value="{{ line.units }}"></label>
+        <button class="small">Apply units</button>
+      {% endcall %}
+      {% if line.variant_options %}{{ variant(card, line.source, line.variant_options, line.current) }}{% endif %}
+      {% if not line.comparison %}
+        {% call post(card, "modifier_add", line=line) %}
+          <label>Modifier <input type="text" name="modifier" pattern="[A-Za-z0-9]{2}" size="3" maxlength="2" autocomplete="off" required></label>
+          <button class="small">Add modifier</button>
+        {% endcall %}
+        {% for mod in line.modifiers %}
+          {% call post(card, "modifier_remove", line=line) %}
+            <input type="hidden" name="modifier" value="{{ mod }}">
+            <button class="small">Remove {{ mod }}</button>
+          {% endcall %}
+        {% endfor %}
+      {% endif %}
+      {% call post(card, "remove", line=line) %}<button class="small danger">Remove line</button>{% endcall %}
+    </div>
+  {% endfor %}
+</div>
+<div class="park" id="later-{{ card.id }}" hidden>
+  {% call post(card, "later") %}
+    <label>Reason <input type="text" name="reason" value="{{ card.later_reason or '' }}" required maxlength="240" autocomplete="off" placeholder="Leave out identifiers"></label>
+    <button class="small primary">Save for later</button>
+  {% endcall %}
+</div>

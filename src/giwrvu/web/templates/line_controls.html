@@ -1,0 +1,37 @@
+{% if line.acknowledge %}
+  {% call post(card, "looks_right", line=line) %}<button class="small">Looks right</button>{% endcall %}
+{% endif %}
+{% if not line.dropped %}
+  {% if line.sweep %}
+    {% call post(card, "sweep", line=line) %}
+      <button class="small" name="decision" value="drop">Drop line</button>
+      <button class="small" name="decision" value="keep">Keep line</button>
+    {% endcall %}
+  {% endif %}
+  {% if line.ask_count or line.ask_duct %}
+    {% call post(card, "details", source=line.source) %}
+      {% if line.ask_count %}<label>Count <input type="number" min="1" name="count" required></label>{% endif %}
+      {% if line.ask_duct %}
+        <label>Duct
+          <select name="duct" required>
+            <option value="">Choose…</option>
+            <option value="biliary">Biliary</option>
+            <option value="pancreatic">Pancreatic</option>
+          </select>
+        </label>
+      {% endif %}
+      <button class="small">Apply details</button>
+    {% endcall %}
+  {% endif %}
+  {% if line.choose_variant %}{{ variant(card, line.source, line.variant_options, line.current) }}{% endif %}
+  {% if line.comparison %}
+    {% call post(card, "comparison", line=line) %}
+      <label>Comparison code <input type="text" name="code" size="6" maxlength="5" pattern="[A-Za-z0-9]{5}" value="{{ line.comparator_code or '' }}" required></label>
+      <button class="small">Use comparison</button>
+    {% endcall %}
+    {% call post(card, "comparison", line=line) %}
+      <input type="hidden" name="code" value="">
+      <button class="small">Leave without a value</button>
+    {% endcall %}
+  {% endif %}
+{% endif %}

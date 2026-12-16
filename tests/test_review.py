@@ -165,6 +165,10 @@ def test_screening_choices_after_therapy(work, payer, mod):
 
 def test_screening_without_therapy_uses_catalog_risk_and_medicare_incomplete_rule(work):
     key = add(work, "Colonoscopy | halt")
+    work.change(key, "screening", screening="medicare")
+    assert "needs:screening_risk" in snapshot(work, key)[0]["reasons"]
+    with pytest.raises(ReviewError):
+        work.change(key, "looks_right")
     work.change(key, "screening", screening="medicare", risk="high")
     assert line(work, key)["code"] == "Z0007"
     work.change(key, "incomplete", decision="reduced", extent="test extent")

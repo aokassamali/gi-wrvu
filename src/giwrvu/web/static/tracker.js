@@ -101,3 +101,103 @@ document.addEventListener("drop", event => {
 document.addEventListener("htmx:afterSwap", () => {
   document.querySelector(".warning, [role=alert]")?.focus();
 });
+
+function showPanel(card, name, toggle = false) {
+  const button = card.querySelector('[data-toggle="' + name + '"]');
+  if (!button) return;
+  const details = card.querySelector(".compact");
+  if (details) details.open = true;
+  for (const control of card.querySelectorAll("[data-toggle]")) {
+    const panel = document.getElementById(control.getAttribute("aria-controls"));
+    panel.hidden = control !== button || (toggle && !panel.hidden);
+    control.setAttribute("aria-expanded", String(!panel.hidden));
+    if (!panel.hidden) {
+      panel.scrollIntoView({block: "nearest"});
+      panel.querySelector("input[name=reason], button")?.focus();
+    }
+  }
+}
+
+document.addEventListener("keydown", event => {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.repeat ||
+      event.target.closest("input, textarea, select, [contenteditable], dialog")) return;
+  const key = event.key.toLowerCase();
+  const card = event.target.closest(".card");
+  if (key === "j" || key === "k") {
+    const cards = Array.from(document.querySelectorAll("#queue .card"));
+    if (!cards.length) return;
+    event.preventDefault();
+    const next = card ? cards.indexOf(card) + (key === "j" ? 1 : -1)
+                      : (key === "j" ? 0 : cards.length - 1);
+    const target = cards[Math.max(0, Math.min(cards.length - 1, next))];
+    target.focus({preventScroll: true});
+    target.scrollIntoView({block: "nearest"});
+  } else if (card && (key === "e" || key === "l")) {
+    event.preventDefault();
+    showPanel(card, key === "e" ? "edit" : "later");
+  } else if (card && key === "enter" && !event.target.closest("button, a, summary")) {
+    event.preventDefault();
+    card.querySelector("[data-confirm]:enabled")?.click();
+  }
+});
+
+const picker = document.getElementById("catalog-search");
+let opener;
+function filterCatalog() {
+  const search = picker.querySelector("[type=search]").value.toLowerCase().trim();
+  const all = picker.querySelector("[type=checkbox]").checked;
+  const context = opener.dataset.context;
+  let count = 0;
+  for (const option of picker.querySelectorAll("[data-action]")) {
+    const types = option.dataset.types.split(" ");
+    const available = all || !context || types.includes(context) || types.includes("any");
+    option.hidden = !available || !option.textContent.toLowerCase().includes(search);
+    if (!option.hidden) count++;
+  }
+  picker.querySelector("[role=status]").textContent = count ? count + " results" : "No results. Try another phrase or include all types.";
+  picker.querySelector(".matches").scrollTop = 0;
+}
+picker?.addEventListener("input", filterCatalog);
+document.addEventListener("click", event => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  if (button.dataset.toggle) {
+    showPanel(button.closest(".card"), button.dataset.toggle, true);
+  } else if (button.matches("[data-picker]")) {
+    opener = button;
+    picker.querySelector("[type=search]").value = "";
+    picker.querySelector("[type=checkbox]").checked = !opener.dataset.context;
+    filterCatalog();
+    picker.showModal();
+    picker.querySelector("[type=search]").focus();
+  } else if (button.matches("[data-close]")) {
+    picker.close();
+  } else if (button.matches("[data-action]")) {
+    opener.form.elements.namedItem("action").value = button.dataset.action;
+    picker.close();
+    opener.form.requestSubmit();
+  }
+});
+document.addEventListener("change", event => {
+  if (event.target.name === "screening") {
+    const risk = event.target.form.querySelector(".risk");
+    if (risk) risk.hidden = event.target.value !== "medicare";
+  }
+});
+
+// The server can move a case to a different group after any choice.
+let editing;
+document.addEventListener("htmx:beforeRequest", event => {
+  if (event.detail.target.id === "queue") {
+    editing = event.target.closest(".editor")?.closest(".card").id;
+  }
+});
+document.addEventListener("htmx:afterSettle", event => {
+  const queue = document.getElementById("queue");
+  if (!queue || !queue.dataset.focus || event.target.closest(".notes")) return;
+  const card = document.getElementById(queue.dataset.focus);
+  delete queue.dataset.focus;
+  if (!card || queue.querySelector("[role=alert]")) return;
+  if (editing === card.id) showPanel(card, "edit");
+  else card.focus();
+});

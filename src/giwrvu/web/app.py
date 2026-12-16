@@ -1,4 +1,4 @@
-"""Server-rendered case entry and read-only review on the local loopback interface."""
+"""Server-rendered case entry and review on the local loopback interface."""
 
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -9,12 +9,15 @@ from fastapi import FastAPI, Form, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from giwrvu.catalog import load_catalog
 from giwrvu.demo import DEMO_SITE, demo_settings
+from giwrvu.engine.choices import catalog_options
 from giwrvu.intake import connect, initialize, intake
 from giwrvu.refdata.fee_schedule import DATABASE_PATH
+from giwrvu.review import Review, ReviewError
 from giwrvu.settings import PROJECT_ROOT, load_settings
 from giwrvu.web.review import LEVELS, PROCEDURES, review_page
 
@@ -41,6 +44,8 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
         )
     settings = demo_settings(root, database)[1] if demo else load_settings(root)
     catalog = load_catalog(root / "catalog")
+    reviewer = Review(database, catalog, settings)
+    options = catalog_options(catalog)
     app = FastAPI(
         openapi_url=None,
         docs_url=None,
@@ -181,11 +186,74 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
             return Response(headers={"HX-Redirect": target})
         return RedirectResponse(target, 303)
 
+    def queue(request, case_id, *, error="", focus=None):
+        partial = request.headers.get("HX-Request") == "true"
+        with connect(database) as db:
+            snapshot = review_page(db, case_id, catalog)
+        return render(
+            request,
+            "queue.html" if partial else "review.html",
+            "Review",
+            status=409 if error and not partial else 200,
+            error=error,
+            focus=focus,
+            partial=partial,
+            options=options,
+            **snapshot,
+        )
+
     @app.get("/review")
     def review(request: Request, case_id: int | None = None):
-        with connect(database) as db:
-            snapshot = review_page(db, case_id)
-        return render(request, "review.html", "Review", **snapshot)
+        return queue(request, case_id)
+
+    @app.post("/review/{case_id}/note")
+    def note(
+        request: Request,
+        case_id: int,
+        note: Annotated[str, Form()] = "",
+        accepted: Annotated[list[str] | None, Form()] = None,
+    ):
+        try:
+            findings = reviewer.note(case_id, note, accepted or ())
+        except ReviewError as exc:
+            return PlainTextResponse(str(exc), 409)
+        return render(
+            request,
+            "note.html",
+            "Review",
+            card={"id": case_id, "note": note},
+            findings=findings,
+            parts=_warning_parts(note, findings),
+            accepted=accepted or (),
+            saved=not findings,
+        )
+
+    @app.post("/review/{case_id}/{operation}")
+    async def change(request: Request, case_id: int, operation: str):
+        form = await request.form()
+        fields = {k: v for k, v in form.items() if isinstance(v, str)}
+        error = ""
+        try:
+            if operation == "confirm_clear":
+                await run_in_threadpool(
+                    reviewer.confirm_clear, case_id, int(fields.get("expected", ""))
+                )
+            else:
+                revision = int(fields.pop("revision")) if "revision" in fields else None
+                for reserved in ("operation", "case_id", "self"):
+                    fields.pop(reserved, None)
+                await run_in_threadpool(
+                    reviewer.change, case_id, operation, revision=revision, **fields
+                )
+        except ReviewError as exc:
+            error = str(exc)
+        except (ValueError, OverflowError):
+            error = "Check the values and try again."
+        if not error and request.headers.get("HX-Request") != "true":
+            return RedirectResponse(f"/review?case_id={case_id}#case-{case_id}", 303)
+        return await run_in_threadpool(
+            queue, request, case_id, error=error, focus=case_id
+        )
 
     @app.get("/month")
     def month(request: Request):

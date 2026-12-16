@@ -15,7 +15,7 @@
     <nav class="wrap" aria-label="Main">
       <span class="brand">GI wRVU tracker</span>
       {% for url, label in [('/add','Add cases'), ('/review','Review'), ('/month','Month'), ('/credentials','Credentials')] %}
-        <a href="{{ url }}"{% if label == title %} class="on" aria-current="page"{% endif %}>{{ label }}{% if label == "Review" and pending %} <span class="count" aria-label="{{ pending }} flagged cases">{{ pending }}</span>{% endif %}</a>
+        <a href="{{ url }}"{% if label == title %} class="on" aria-current="page"{% endif %}>{{ label }}{% if label == "Review" %} <span id="pending" class="count" aria-label="{{ pending }} flagged cases">{{ pending or '' }}</span>{% endif %}</a>
       {% endfor %}
     </nav>
   </header>

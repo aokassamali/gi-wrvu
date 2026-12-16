@@ -1,3 +1,4 @@
+{% set editable = card.status != "confirmed" %}
 <div class="head">
   <span class="level {{ card.level }}">{{ levels[card.level] }}</span>
   <span>Case {{ card.number }} of {{ cards|length }} · {{ card.family }}</span>
@@ -11,6 +12,10 @@
     {% for flag in card.flags %}
       <div class="spnote"><span class="flag {{ flag.level }}">{{ flag.message }}</span></div>
     {% endfor %}
+    {% if card.later_reason %}<div class="resolve check">Review later · {{ card.later_reason }}</div>{% endif %}
+    {% if card.extent %}<p class="subtle">Extent reached · {{ card.extent }}</p>{% endif %}
+    {% if editable %}{% include "resolve.html" %}
+    {% elif card.screening in ("medicare","other") %}<p class="subtle">Screening · {{ card.screening|capitalize }}</p>{% endif %}
   </div>
   <div>
     <div class="coltitle">Suggested codes</div>
@@ -24,14 +29,15 @@
             <td>
               <span class="label">{{ line.label }}</span>
               <div class="why">
-                {% if line.phrases %}From “{{ line.phrases|join('” and “') }}”.{% elif 'check:implied_procedure' in line.reasons %}From the selected procedure type.{% else %}Inferred from the case or your settings.{% endif %}
+                {% if line.phrases %}From “{{ line.phrases|join('” and “') }}”.{% elif line.origin == 'edited' %}Entered during review.{% elif 'check:implied_procedure' in line.reasons %}From the selected procedure type.{% else %}Inferred from the case or your settings.{% endif %}
                 {% if line.dropped %}
                   <div class="reason">{{ line.why }}{% if line.included_by %} ({{ line.included_by }}){% endif %}</div>
                 {% else %}
                   {% if line.comparator_code %}<div>Comparator {{ line.comparator_code }}</div>{% endif %}
-                  {% for flag in line.flags %}<span class="flag {{ flag.level }}">{{ flag.message }}</span>{% endfor %}
                 {% endif %}
+                {% for flag in line.flags %}<span class="flag {{ flag.level }}">{{ flag.message }}</span>{% endfor %}
               </div>
+              {% if editable %}{% include "line_controls.html" %}{% endif %}
             </td>
             <td class="num">{{ line.units }}</td>
             <td class="num">{{ '—' if line.dropped else line.credit }}</td>
@@ -42,18 +48,22 @@
     {% else %}
       <div class="why">No lines to review.</div>
     {% endif %}
-    {% if card.level != 'clear' %}
-      <div class="resolve {{ card.level }}">
-        <span>{{ "Resolve the flagged items before confirming." if card.level == 'needs' else "Check the highlighted details before confirming." }}</span>
-        <button class="small" disabled>Resolve</button>
-      </div>
-    {% endif %}
   </div>
 </div>
 <div class="foot">
   <span class="total">{{ card.total }}</span>
-  <input type="text" disabled aria-label="Your note" value="{{ card.note }}" placeholder="Your note (never affects coding)">
-  <button disabled>Edit codes</button>
-  <button disabled>Review later</button>
-  <button class="primary" disabled>Confirm</button>
+  <div class="notes" id="notes-{{ card.id }}" hx-preserve>{% include "note.html" %}</div>
+  {% if editable %}
+    <button type="button" data-toggle="edit" aria-controls="edit-{{ card.id }}" aria-expanded="false">Edit codes</button>
+    {% if card.group == "review_later" %}
+      {% call post(card, "resume") %}<button>Resume</button>{% endcall %}
+    {% endif %}
+    <button type="button" data-toggle="later" aria-controls="later-{{ card.id }}" aria-expanded="false">Review later</button>
+    {% call post(card, "confirm") %}
+      <button class="primary" data-confirm{% if card.needs %} disabled{% endif %}>Confirm{% if card.needs %} · {{ card.needs }} left{% endif %}</button>
+    {% endcall %}
+  {% else %}
+    {% call post(card, "reopen") %}<button>Reopen</button>{% endcall %}
+  {% endif %}
 </div>
+{% if editable %}{% include "edit.html" %}{% endif %}

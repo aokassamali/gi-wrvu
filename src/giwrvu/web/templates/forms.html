@@ -1,0 +1,31 @@
+{% macro post(card, operation, line=None, source=None, start=None, css="") -%}
+<form class="choice {{ css }}" method="post" action="/review/{{ card.id }}/{{ operation }}"
+    hx-post="/review/{{ card.id }}/{{ operation }}" hx-target="#queue" hx-swap="outerHTML">
+  <input type="hidden" name="revision" value="{{ card.revision }}">
+  {% if line %}<input type="hidden" name="line_id" value="{{ line.line_id }}">{% endif %}
+  {% if source %}<input type="hidden" name="source" value="{{ source }}">{% endif %}
+  {% if start is not none %}<input type="hidden" name="start" value="{{ start }}">{% endif %}
+  {{ caller() }}
+</form>
+{%- endmacro %}
+
+{% macro pick(card, operation, start=None) -%}
+  {% call post(card, operation, start=start) %}
+    <input type="hidden" name="action">
+    <button type="button" class="small" data-picker data-context="{{ card.context or '' }}">{{ "Pick a procedure" if operation == "pick" else "Add action" }}</button>
+  {% endcall %}
+{%- endmacro %}
+
+{% macro variant(card, source, variants, current=None) %}
+  {% call post(card, "variant", source=source) %}
+    <label>Variant
+      <select name="variant" required>
+        <option value="">Choose…</option>
+        {% for key, label in variants.items() %}
+          <option value="{{ key }}"{% if key == current %} selected{% endif %}>{{ key|replace('_',' ') }} · {{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button class="small">Apply variant</button>
+  {% endcall %}
+{% endmacro %}

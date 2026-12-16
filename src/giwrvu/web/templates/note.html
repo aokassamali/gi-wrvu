@@ -1,0 +1,16 @@
+<form class="note" hx-post="/review/{{ card.id }}/note" hx-target="this" hx-swap="outerHTML"
+      hx-trigger="submit, change target:input[name=note]" method="post" action="/review/{{ card.id }}/note" autocomplete="off">
+  <input type="text" name="note" aria-label="Your note" value="{{ card.note }}" placeholder="Your note (never affects coding)">
+  {% if saved %}<span role="status">Saved</span>{% endif %}
+  {% if findings %}
+    <fieldset class="warning" tabindex="-1">
+      <legend>Note not saved</legend>
+      <div class="words">{% for phrase, marked in parts %}{% if marked %}<mark>{{ phrase }}</mark>{% else %}{{ phrase }}{% endif %}{% endfor %}</div>
+      Correct the note or check each item before saving.
+      {% for finding in findings %}
+        <label><input type="checkbox" name="accepted" value="{{ finding.token }}"{% if finding.token in accepted %} checked{% endif %}> {{ finding.kind }} {{ loop.index }} is not an identifier.</label>
+      {% endfor %}
+      <button class="small">Save note</button>
+    </fieldset>
+  {% endif %}
+</form>

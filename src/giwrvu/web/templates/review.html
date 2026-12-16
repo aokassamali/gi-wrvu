@@ -1,55 +1,17 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="bar">
-  <h1>Review</h1>
-  {% if cards %}
-    {% if sessions|length > 1 %}
-      <form class="session" action="/review">
-        <select name="case_id" aria-label="Date and site">
-          {% for session in sessions %}<option value="{{ session.latest }}" {% if session == selected %}selected{% endif %}>{{ session.label }}</option>{% endfor %}
-        </select>
-        <button class="small">Show</button>
-      </form>
-    {% else %}
-      <span class="pill">{{ selected.label }}</span>
-    {% endif %}
-    {% for key, label in levels.items() %}
-      <span class="pill"><span class="dot {{ key }}"></span>{{ label }} {{ counts[key] }}</span>
+{% include "queue.html" %}
+<dialog id="catalog-search" aria-labelledby="picker-title">
+  <div class="head"><h2 id="picker-title">Pick a procedure</h2><button type="button" data-close>Close</button></div>
+  <label>Search labels and phrases
+    <input type="search" autocomplete="off" placeholder="Start typing a label or phrase">
+  </label>
+  <label class="inc"><input type="checkbox"> Include all procedure types</label>
+  <p class="subtle" role="status"></p>
+  <div class="matches">
+    {% for entry in options %}
+      <button type="button" data-action="{{ entry.id }}" data-types="{{ entry.contexts }}">{{ entry.label }}<small>{{ entry.phrases }}</small></button>
     {% endfor %}
-    <span class="spacer"></span>
-    <span class="pill totals">Draft total {{ draft }} · confirmed {{ confirmed }}</span>
-    <button class="primary" disabled>Confirm all clear ({{ counts['clear'] }})</button>
-  {% endif %}
-</div>
-{% if not cards %}
-  <div class="panel">No cases yet. <a href="/add">Add cases</a> to review your first drafts.</div>
-{% else %}
-  <div class="hint">
-    <span>Read-only review · Hover or focus a code or phrase to see its match.</span>
-    <div class="legend">
-      <span class="sw sp coded">coded</span>
-      <span class="sw sp history">history</span>
-      <span class="sw sp not_coded">not coded</span>
-      <span class="sw sp unmapped">could not read</span>
-      <span class="sw sp size">size</span>
-    </div>
   </div>
-  {% for key, label in levels.items() if counts[key] %}
-    <h2 class="group">{{ label }}</h2>
-    {% for card in cards if card.level == key %}
-      <section class="card {{ card.level }}" aria-label="Case {{ card.number }}">
-        {% if key == "clear" %}
-          <details>
-            <summary class="rowcard">
-              <span class="level clear">Clear</span><span class="t">{{ card.raw }}</span>
-              <span class="c mono">{{ card.codes }}</span><span class="mono">{{ card.total }}</span>
-              <span class="toggle"></span>
-            </summary>
-        {% endif %}
-        {% include "card.html" %}
-        {% if key == "clear" %}</details>{% endif %}
-      </section>
-    {% endfor %}
-  {% endfor %}
-{% endif %}
+</dialog>
 {% endblock %}

@@ -73,7 +73,7 @@ def test_navigation_headers_empty_state_and_local_assets(client):
     assert client.get("/docs").status_code == 404
 
 
-def test_review_order_escaping_line_links_and_disabled_controls(client, project):
+def test_review_order_escaping_line_links_and_confirmation_controls(client, project):
     text = "Colonoscopy | token\nColonoscopy | sp emr | snare 18 mm\ntoken <script>alert(1)</script> | odd"
     response = client.post("/add", data=form(text), follow_redirects=False)
     assert response.status_code == 303 and response.headers["location"].startswith(
@@ -81,7 +81,9 @@ def test_review_order_escaping_line_links_and_disabled_controls(client, project)
     )
     # Today's catalog flags every line for review. Simulate a reviewed clear card.
     with connect(project[1]) as db:
-        db.execute("UPDATE cases SET flag_level='clear', reasons='[]' WHERE case_id=1")
+        db.execute(
+            "UPDATE cases SET flag_level='clear', reasons='[]', spans='[]' WHERE case_id=1"
+        )
         db.execute(
             "UPDATE case_lines SET flag_level='clear', reasons='[]' WHERE case_id=1"
         )
@@ -104,14 +106,12 @@ def test_review_order_escaping_line_links_and_disabled_controls(client, project)
     assert "check:unreviewed" not in html and "needs:unmapped" not in html
     assert "<details" in html and "<summary" in html
     assert "Confirm all clear (1)" in html
-    for button in (
-        "Edit codes",
-        "Review later",
-        "Confirm",
-        "Resolve",
-        "Confirm all clear",
-    ):
-        assert re.search(rf"<button[^>]*disabled[^>]*>{button}", html)
+    # The two script tags are distinct unmapped spans with separate decisions.
+    assert re.search(r"<button[^>]*disabled[^>]*>Confirm.*2 left", html)
+    assert re.search(r"<button[^>]*data-confirm[^>]*>Confirm</button>", html)
+    assert "Edit codes" in html and "Review later" in html
+    assert "It was done today, add it" in html
+    assert "Pick a procedure" in html and "Not a procedure" in html
     spans = re.findall(r'<span class="sp coded"[^>]*data-lines="([^"]+)"', html)
     lines = re.findall(r'<tr class="line[^"]*"[^>]*data-lines="(\d+)"', html)
     assert spans and lines and any(i in group.split() for group in spans for i in lines)
@@ -184,3 +184,85 @@ def test_server_restricts_binding_and_cli_selects_database(project, monkeypatch)
     assert main(["serve", "--db", str(db), "--port", "8065"], root=root) == 0
     assert calls[0]["host"] == "127.0.0.1" and calls[0]["port"] == 8065
     assert not (root / "private").exists()
+
+
+def test_review_htmx_choices_and_conflicts(client, project):
+    client.post("/add", data=form("token hazy"))
+    assert "Confirm · 1 left" in client.get("/review").text
+    assert client.post("/review/1/confirm").status_code == 409
+    response = client.post(
+        "/review/1/not_procedure",
+        data={"start": "6", "revision": "0"},
+        headers={"HX-Request": "true"},
+    )
+    assert response.status_code == 200 and 'id="queue"' in response.text
+    assert 'class="sp not_coded"' in response.text and "<html" not in response.text
+    assert client.post("/review/1/confirm", data={"revision": "0"}).status_code == 409
+    assert "confirmed 2.00" in client.post("/review/1/confirm").text
+    assert "Reopen" in client.get("/review").text
+    assert "confirmed 0.00" in client.post("/review/1/reopen").text
+    later = client.post("/review/1/later", data={"reason": "<script>ask</script>"})
+    assert "Review later" in later.text and "&lt;script&gt;ask" in later.text
+    assert "Resume" in later.text
+    with connect(project[1]) as db:
+        assert db.execute("SELECT status FROM cases").fetchone()[0] == "review_later"
+
+
+def test_note_warnings_and_acknowledgement(client, project):
+    client.post("/add", data=form("token"))
+    url = "/review/1/note"
+    note = "12345678 <script>sample</script>"
+    warning = client.post(url, data={"note": note})
+    assert (
+        "<mark>12345678</mark>" in warning.text and "<script>sample" not in warning.text
+    )
+    with connect(project[1]) as db:
+        assert db.execute("SELECT note FROM cases").fetchone()[0] == ""
+    token = re.search(r'name="accepted" value="([^"]+)"', warning.text)[1]
+    assert "Saved" in client.post(url, data={"note": note, "accepted": token}).text
+    assert "&lt;script&gt;sample" in client.get("/review").text
+
+
+def test_review_has_targeted_controls_and_catalog_search(client):
+    client.post("/add", data={**form("pin | failed cannulation"), "context": "ercp"})
+    page = client.get("/review").text
+    for item in (
+        "Count",
+        "Duct",
+        "Reduced",
+        "Discontinued",
+        "Extent reached",
+        "Looks right",
+        "Edit codes",
+        "Add action",
+        "Enter code",
+    ):
+        assert item in page
+    assert 'data-context="ercp"' in page
+    assert 'name="count"' in page and 'name="duct"' in page
+    assert "blue pin" in page
+    assert (
+        client.post(
+            "/review/1/details",
+            data={"source": "ercp_stent_place@0", "count": "0", "duct": "biliary"},
+        ).status_code
+        == 409
+    )
+    changed = client.post(
+        "/review/1/details",
+        data={"source": "ercp_stent_place@0", "count": "1", "duct": "biliary"},
+    )
+    assert 'name="count"' not in changed.text and 'name="duct"' not in changed.text
+
+
+def test_bulk_confirmation_count_is_validated(client, project):
+    client.post("/add", data=form("Colonoscopy"))
+    with connect(project[1]) as db:
+        db.execute("UPDATE cases SET flag_level='clear', reasons='[]',spans='[]'")
+        db.execute("UPDATE case_lines SET flag_level='clear',reasons='[]'")
+    assert (
+        client.post("/review/1/confirm_clear", data={"expected": "2"}).status_code
+        == 409
+    )
+    result = client.post("/review/1/confirm_clear", data={"expected": "1"})
+    assert "confirmed 1.00" in result.text and "Confirm all clear (0)" in result.text

@@ -111,6 +111,7 @@ def acknowledgements(flags):
         "needs:primary",
         "needs:incomplete_exam",
         "needs:choice",
+        "needs:screening_risk",
         "needs:variant",
         "needs:sedation_confirmation",
         "needs:unlisted",
@@ -214,7 +215,7 @@ def controls(row, lines, catalog):
         )
     return {
         "needs": needs,
-        "missing": missing,
+        "unresolved": missing,
         "colon": is_colon(row),
         "risks": variants(catalog, "colon_screening_medicare"),
         "risk": json.loads(row["review_state"]).get("risk", ""),

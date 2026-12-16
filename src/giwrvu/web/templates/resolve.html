@@ -1,0 +1,82 @@
+{% if card.ask_context %}
+  {% call post(card, "context", css="resolve") %}
+    <label>Procedure type
+      <select name="context" required>
+        <option value="">Choose…</option>
+        {% for key, name in procedures.items() %}<option value="{{ key }}">{{ name }}</option>{% endfor %}
+      </select>
+    </label>
+    <button class="small">Apply type</button>
+  {% endcall %}
+{% endif %}
+{% for part in card.parts %}
+  {% if part.class == 'unmapped' %}
+    <div class="resolve">
+      <strong>“{{ part.text }}”</strong>
+      {{ pick(card, "pick", part.start) }}
+      {% call post(card, "not_procedure", start=part.start) %}<button class="small">Not a procedure</button>{% endcall %}
+    </div>
+  {% elif part.class == 'history' and part.action_ids %}
+    <div class="resolve check">
+      <strong>“{{ part.text }}”</strong>
+      {% call post(card, "today", start=part.start) %}<button class="small">It was done today, add it</button>{% endcall %}
+    </div>
+  {% endif %}
+{% endfor %}
+{% for action in card.unresolved %}
+  <div class="resolve">
+    <strong>{{ action.label }}</strong>
+    {% if action.sedation %}
+      {% call post(card, "sedation", source=action.source) %}
+        <label>Minutes <input type="number" name="minutes" min="1" value="{{ action.minutes }}" required></label>
+        <button class="small" name="decision" value="self">I provided it</button>
+        <button class="small" name="decision" value="team" formnovalidate>Team provided it</button>
+      {% endcall %}
+    {% elif action.count %}
+      {% call post(card, "details", source=action.source) %}
+        <label>Count <input type="number" min="1" name="count" required></label>
+        <button class="small">Apply count</button>
+      {% endcall %}
+    {% elif action.variants %}
+      {{ variant(card, action.source, action.variants) }}
+    {% endif %}
+    {% call post(card, "omit", source=action.source) %}<button class="small">Omit this action</button>{% endcall %}
+  </div>
+{% endfor %}
+{% if card.incomplete %}
+  {% call post(card, "incomplete", css="resolve") %}
+    <label>Extent reached <input type="text" name="extent" required maxlength="160" autocomplete="off" placeholder="Leave out identifiers"></label>
+    <label>Exam
+      <select name="decision" required>
+        <option value="">Choose…</option>
+        <option value="reduced">Reduced</option>
+        <option value="discontinued">Discontinued</option>
+      </select>
+    </label>
+    {% if card.colon %}<label><input type="checkbox" name="medicare" value="yes"> Medicare diagnostic exam</label>{% endif %}
+    <button class="small">Apply extent</button>
+  {% endcall %}
+{% endif %}
+{% if card.colon %}
+  {% call post(card, "screening", css="screening") %}
+    <label>Screening
+      <select name="screening">
+        {% for key, label in [('none', 'Not screening'), ('medicare','Screening, Medicare'), ('other','Screening, other payer')] %}
+          <option value="{{ key }}"{% if card.screening == key %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% if card.risks %}
+      <label class="risk"{% if card.screening != 'medicare' %} hidden{% endif %}>Risk
+        <select name="risk">
+          <option value="">Choose if needed…</option>
+          {% for key in card.risks %}<option value="{{ key }}"{% if card.risk == key %} selected{% endif %}>{{ key|replace('_',' ')|capitalize }}</option>{% endfor %}
+        </select>
+      </label>
+    {% endif %}
+    <button class="small">Apply screening</button>
+  {% endcall %}
+{% endif %}
+{% if card.acknowledge %}
+  {% call post(card, "looks_right") %}<button class="small">Looks right</button>{% endcall %}
+{% endif %}
