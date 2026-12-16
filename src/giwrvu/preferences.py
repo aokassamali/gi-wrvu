@@ -36,10 +36,14 @@ def saved_reviews(database):
 
 
 def remember(db, row):
+    remember_entry(db, row_key(row), row.label)
+
+
+def remember_entry(db, key, label):
     db.execute(
         """INSERT INTO reviewed_rows(action_id, attr, value, code, modifier, label, reviewed_on)
                   VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING""",
-        (*row_key(row), row.label, datetime.now(UTC).astimezone().date().isoformat()),
+        (*key, label, datetime.now(UTC).astimezone().date().isoformat()),
     )
 
 

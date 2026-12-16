@@ -1,5 +1,6 @@
 """The visit rules run against synthetic catalog rows and fee values."""
 
+import json
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
@@ -10,6 +11,7 @@ from giwrvu.contract import Contract
 from giwrvu.engine.visits import VisitInput, evaluate, load_visits, visit_price
 from giwrvu.intake import connect, initialize
 from giwrvu.refdata.fee_schedule import load_fee_schedule
+from giwrvu.visits import remember_visit, save_visit
 
 SAMPLE = Path(__file__).resolve().parents[1] / "sample"
 D = Decimal
@@ -138,3 +140,113 @@ def test_fee_modifier_row_takes_precedence_even_if_unvalued(tmp_path):
         assert preferred.full == D("4.87") and preferred.uplift == D("2.87")
         assert visit_price(db, "SAMPLE", "Z0002", "B2", True).credited is None
         assert visit_price(db, "SAMPLE", "Z0010", "B1", True).full is None
+
+
+def test_pre_2027_ongoing_option_is_not_applied(log):
+    result = preview(log, service_date="2026-12-31", ongoing=True)
+    assert not result.modifiers
+    assert preview(log, service_date="2027-01-01", ongoing=True).modifiers == ("B1",)
+
+
+@pytest.mark.parametrize(
+    "precision,day", [("day", "2099-01-12"), ("month", "2099-01"), ("year", "2099")]
+)
+def test_storage_credit_and_edit_history(log, precision, day):
+    db, catalog, contract = log
+    entry = VisitInput(
+        "2099-01-12", "office", "new", "time", "other", minutes=8, ongoing=True
+    )
+    key = save_visit(
+        db,
+        entry,
+        evaluate(db, catalog, contract, entry),
+        1,
+        precision,
+        note="private words",
+    )
+    saved = db.execute("SELECT * FROM visits").fetchone()
+    assert saved["service_date"] == day and saved["site_id"] == 1
+    assert saved["wrvu_plain"] == "1.00" and saved["wrvu_uplift"] == "0.16"
+    assert saved["wrvu_full"] == saved["wrvu_credited"] == "1.16"
+    assert json.loads(saved["modifiers"]) == ["B1"]
+    assert saved["release"] == "SAMPLE" and saved["note"] == "private words"
+    assert saved["created_at"] and saved["edited_at"]
+    assert db.execute("SELECT count(*) FROM cases").fetchone()[0] == 0
+    changed = replace(entry, minutes=10)
+    save_visit(
+        db,
+        changed,
+        evaluate(db, catalog, contract, changed),
+        1,
+        precision,
+        visit_id=key,
+        revision=0,
+    )
+    edited = db.execute("SELECT * FROM visits").fetchone()
+    assert edited["code"] == "Z0002" and edited["created_at"] == saved["created_at"]
+    assert edited["edited_at"] >= saved["edited_at"]
+    correction = db.execute("SELECT * FROM corrections").fetchone()
+    assert correction["case_id"] is None and correction["visit_id"] == key
+    assert json.loads(correction["before"])["code"] == "Z0001"
+    assert json.loads(correction["after"])["code"] == "Z0002"
+    assert "private words" not in correction["before"]
+    assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+
+def test_migration_preserves_existing_case_corrections(tmp_path):
+    dbfile = tmp_path / "original.db"
+    migrations = SAMPLE.parent / "src/giwrvu/migrations"
+    with connect(dbfile) as db:
+        db.executescript((migrations / "004_case_log.sql").read_text())
+        db.execute("INSERT INTO sites(name) VALUES ('Test')")
+        db.execute("""INSERT INTO cases(service_date,site_id,raw_text,flag_level,release,credit_mode)
+        VALUES ('2099',1,'A','clear','SAMPLE','full')""")
+        db.execute(
+            "INSERT INTO corrections(case_id,before,after) VALUES (1,'first','second')"
+        )
+    initialize(dbfile)
+    initialize(dbfile)
+    with connect(dbfile) as db:
+        assert tuple(
+            db.execute(
+                "SELECT case_id,visit_id,before,after FROM corrections"
+            ).fetchone()
+        ) == (1, None, "first", "second")
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+        assert not any(
+            r["name"] in {"patient_name", "mrn", "dob", "account"}
+            for r in db.execute("PRAGMA table_info(visits)")
+        )
+
+
+def test_visit_review_remembers_the_exact_row(log):
+    db, catalog, contract = log
+    entry = VisitInput("2099-02-01", "hospital", "initial", "time", "other", minutes=12)
+    result = evaluate(db, catalog, contract, entry)
+    assert result.flags == ["check:unreviewed"]
+    key = save_visit(db, entry, result, 1, "day")
+    remember_visit(db, key, catalog)
+    assert evaluate(db, catalog, contract, entry).flags == []
+    assert evaluate(db, catalog, contract, replace(entry, minutes=20)).flags == [
+        "check:unreviewed"
+    ]
+    db.execute("DELETE FROM reviewed_rows")
+    assert evaluate(db, catalog, contract, entry).flags == ["check:unreviewed"]
+
+
+def test_cannot_save_below_minimum_or_unresolved_consult(log):
+    db, catalog, contract = log
+    entry = VisitInput(
+        "2099-01-12", "office", "consult", "time", "medicare", minutes=10
+    )
+    for invalid in (entry, replace(entry, kind="new", minutes=1)):
+        with pytest.raises(ValueError):
+            save_visit(db, invalid, evaluate(db, catalog, contract, invalid), 1, "day")
+    assert db.execute("SELECT count(*) FROM visits").fetchone()[0] == 0
+    chosen = replace(entry, report_as="initial")
+    save_visit(db, chosen, evaluate(db, catalog, contract, chosen), 1, "day")
+    assert tuple(db.execute("SELECT setting,kind,code FROM visits").fetchone()) == (
+        "hospital",
+        "initial",
+        "Z0007",
+    )

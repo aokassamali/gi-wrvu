@@ -60,6 +60,10 @@ def initialize(database: Path, site_name: str = "Local site") -> None:
             )
         for name in ("006_review_preferences.sql", "007_comparison_answers.sql"):
             db.executescript(MIGRATION.with_name(name).read_text(encoding="utf-8"))
+        if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='visits'").fetchone():
+            db.executescript(
+                MIGRATION.with_name("010_visits.sql").read_text(encoding="utf-8")
+            )
         db.execute(
             "INSERT INTO sites(name) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM sites)",
             (site_name,),

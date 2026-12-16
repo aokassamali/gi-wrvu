@@ -165,6 +165,10 @@ def reporting_group(catalog, entry):
     return entry.setting, entry.kind
 
 
+def allows_ongoing(setting, service_date):
+    return setting == "office" and service_date[:4] >= "2027"
+
+
 def _select(rows, entry):
     if entry.basis == "time" and entry.minutes is not None and entry.minutes >= 0:
         return next((r for r in reversed(rows) if r.min_minutes <= entry.minutes), None)
@@ -219,7 +223,7 @@ def evaluate(
         result.reasons.append(
             Reason("check:unreviewed", flag_message("check:unreviewed"))
         )
-    ongoing = entry.ongoing and row.setting == "office"
+    ongoing = entry.ongoing and allows_ongoing(row.setting, entry.service_date)
     if entry.same_day:
         result.modifiers = ("25",)
         if ongoing:
