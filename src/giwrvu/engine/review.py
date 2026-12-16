@@ -271,7 +271,7 @@ class Decisions:
             if not add and modifier in line.modifiers:
                 line.modifiers.remove(modifier)
         if "51" not in line.modifiers:
-            _discard(line.reasons, {"check:modifier_51"})
+            _discard(line.reasons, {"check:modifier_51", "saved_default_51"})
         _edited(line, original != line.modifiers)
 
     def comparison(self, line, site):

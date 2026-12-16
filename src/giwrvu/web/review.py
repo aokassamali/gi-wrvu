@@ -8,8 +8,10 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import pairwise
 
+from giwrvu.contract import releases
 from giwrvu.engine.choices import controls, review_lines
 from giwrvu.engine.resolve import flag_message
+from giwrvu.pricing import line_credits
 from giwrvu.web.wording import FLAGS, UNKNOWN
 
 PROCEDURES = {
@@ -265,7 +267,15 @@ def _subtotal(cards, confirmed):
     return _total(sum(values, Decimal(0)), sum(card["missing"] for card in subset))
 
 
-def review_page(db, case_id=None, catalog=None):
+def _contract_prices(db, row, lines, contract, available):
+    active = [line for line in lines if not line["dropped"]]
+    prices = line_credits(db, active, contract.fee_schedule_release, available)
+    for line, price in zip(active, prices, strict=True):
+        line["wrvu_credited"] = price.credit(contract.credit_mode)
+    return dict(row, release=contract.fee_schedule_release, credited_unrounded=None)
+
+
+def review_page(db, case_id=None, catalog=None, *, contract=None):
     """One site and stored date per view. Select the latest intake by default."""
     sessions = [
         dict(row, label=f"{_date(row['service_date'])} · {row['name']}")
@@ -287,6 +297,7 @@ def review_page(db, case_id=None, catalog=None):
                 s for s in sessions if (s["site_id"], s["service_date"]) == tuple(key)
             )
     cards = []
+    available = contract and contract.fee_schedule_release in releases(db)
     for row in db.execute(
         """SELECT * FROM cases WHERE site_id=? AND service_date=?
            ORDER BY CASE status WHEN 'draft' THEN 0 WHEN 'confirmed' THEN 1 ELSE 2 END,
@@ -297,7 +308,10 @@ def review_page(db, case_id=None, catalog=None):
             "SELECT * FROM case_lines WHERE case_id=? ORDER BY dropped, line_id",
             (row["case_id"],),
         )
-        cards.append(_card(row, review_lines(row, lines), len(cards) + 1, catalog))
+        lines = review_lines(row, lines)
+        if contract:
+            row = _contract_prices(db, row, lines, contract, available)
+        cards.append(_card(row, lines, len(cards) + 1, catalog))
     return {
         "sessions": sessions,
         "selected": selected,

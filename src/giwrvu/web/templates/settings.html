@@ -1,6 +1,78 @@
 {% extends "base.html" %}
 {% block content %}
   <div class="bar"><h1>Settings</h1></div>
+  {% if error %}<p class="resolve" role="alert">{{ error }}</p>{% endif %}
+  <h2 class="group" id="contract">Contract</h2>
+  <form class="panel preferences" method="post" action="/settings/contract" autocomplete="off">
+    <div class="fields">
+      {% for key, label in [('rate_per_wrvu','Rate per wRVU'),('base_salary','Base salary'),('incentive','Incentive (0 to 0.05)')] %}
+      <label>{{ label }}
+        <input name="{{ key }}" type="number" step="any" min="0"{% if key == 'incentive' %} max="0.05"{% endif %}
+               value="{{ contract[key] if contract[key] is not none else '' }}">
+      </label>
+      {% endfor %}
+      <label>Credit mode
+        <select name="credit_mode">
+          <option value="full"{% if contract.credit_mode == "full" %} selected{% endif %}>Full</option>
+          <option value="modifier_adjusted"{% if contract.credit_mode == "modifier_adjusted" %} selected{% endif %}>Modifier-adjusted</option>
+        </select>
+      </label>
+      <label>Credit date basis
+        <select name="credit_date_basis">
+          <option value="service_date">Date of service</option>
+          <option disabled>Claim submitted</option>
+          <option disabled>Claim posted</option>
+          <option disabled>Payment posted</option>
+        </select>
+        <small class="subtle">Other dates require hospital lines.</small>
+      </label>
+      <label>Fee schedule release
+        <select name="fee_schedule_release">
+          {% if contract.fee_schedule_release not in releases %}<option selected value="{{ contract.fee_schedule_release }}">{{ contract.fee_schedule_release }} · unavailable</option>{% endif %}
+          {% for item in releases %}<option value="{{ item }}"{% if contract.fee_schedule_release == item %} selected{% endif %}>{{ item }}</option>{% endfor %}
+        </select>
+      </label>
+      {% for key, label in [('hospital_weekly','Weekly average from the hospital'),('benchmark_weekly','Weekly benchmark for call weeks')] %}
+      <label>{{ label }}
+        <input type="number" min="0" step="any" name="{{ key }}" value="{{ contract[key] if contract[key] is not none else '' }}">
+      </label>
+      {% endfor %}
+      <label>Contract year starts
+        <select name="start_month">
+          {% for n in range(1,13) %}<option value="{{ n }}"{% if contract.start_month == n %} selected{% endif %}>{{ month_names[n] }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <p class="subtle">Call credit uses the hospital average first. Leave it blank to estimate from a full prior contract year in your log or, if incomplete, the benchmark.</p>
+    <div class="form-end">
+      <span class="subtle">Saved in this local log only. Leave rate or salary blank to hide pay.</span>
+      {% if saved == "contract" %}<span role="status">Contract saved</span>{% endif %}
+      <button class="primary">Save contract</button>
+    </div>
+  </form>
+  <h2 class="group" id="coding">Coding defaults</h2>
+  <form class="panel preferences" method="post" action="/settings/coding">
+    <div class="fields">
+      {% set toggles = {"off":"Off","on":"On"} %}
+      {% for key, label, choices, current in [
+        ('modifier_51','Modifier 51',toggles,coding.modifier_51),
+        ('separate_service_modifier','Separate-service modifier',{'59':'59','XS':'XS'},coding.separate_service_modifier),
+        ('default_eus_extent','Default EUS extent',extents,coding.default_eus_extent),
+        ('ercp_image_interpretation_default','ERCP image interpretation',toggles,'on' if coding.ercp_image_interpretation_default else 'off')
+      ] %}
+      <label>{{ label }}
+        <select name="{{ key }}">
+          {% for key, text in choices.items() %}<option value="{{ key }}"{% if key == current %} selected{% endif %}>{{ text }}</option>{% endfor %}
+        </select>
+      </label>
+      {% endfor %}
+    </div>
+    <div class="form-end">
+      <span class="subtle">Used on new cases and when you revise a suggestion.</span>
+      {% if saved == "coding" %}<span role="status">Coding defaults saved</span>{% endif %}
+      <button class="primary">Save coding defaults</button>
+    </div>
+  </form>
   <h2 class="group">Right every time</h2>
   <p>These entries no longer need a routine check in this log. Other questions still appear. Undo brings the check back for future cases.</p>
   {% if entries %}

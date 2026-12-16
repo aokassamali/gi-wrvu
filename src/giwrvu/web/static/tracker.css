@@ -277,3 +277,14 @@ dialog h2 { margin: 0; font-size: 18px; }
 .chapter h3 { font-size: 16px; margin: 0; color: #183f6c; }
 .chapter p { margin: 6px 0 0; max-width: 84ch; line-height: 1.55; }
 .chapter p.guide-example { padding-left: 12px; border-left: 3px solid #b9d2e9; margin-top: 12px; color: #405166; font-size: 14px; }
+
+.preferences label { display: grid; gap: 5px; align-content: start; min-width: 0; font-weight: 550; }
+.preferences :is(input,select), input[type=month] {
+  font: inherit; font-weight: 400; color: var(--ink); background: var(--card);
+  padding: 7px 9px; border: 1px solid var(--line); border-radius: 5px; min-width: 0; height: 40px;
+}
+.preferences :is(input,select) { width: 100%; }
+.preferences .subtle { font-weight: 400; }
+.preferences [role=status] { color: var(--clear); }
+#coding + form .fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 880px) { #coding + form .fields { grid-template-columns: repeat(auto-fit,minmax(205px,1fr)); } }

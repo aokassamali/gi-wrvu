@@ -46,7 +46,9 @@ class Guide:
     def inclusion(self, reason):
         if reason in {"family_base", "always"}:
             return self.titles.get(PLAIN)
-        if reason in {"same_lesion", "same_site", "same_duct"}:
+        if reason == "same_duct":
+            return self.titles.get("ERCP")
+        if reason in {"same_lesion", "same_site"}:
             return self.titles.get(EXTENSIVE)
         return None
 

@@ -1,5 +1,7 @@
 """Server-rendered case entry and review on the local loopback interface."""
 
+from calendar import month_name
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated
@@ -13,8 +15,10 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from giwrvu.catalog import load_catalog
+from giwrvu.contract import read_contract, releases, save_contract
 from giwrvu.demo import DEMO_SITE, demo_settings
 from giwrvu.intake import connect, initialize, intake
+from giwrvu.preferences import coding_defaults, extent_options, save_coding_defaults
 from giwrvu.refdata.fee_schedule import DATABASE_PATH
 from giwrvu.review import Review, ReviewError
 from giwrvu.settings import PROJECT_ROOT, load_settings
@@ -83,6 +87,15 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
         )
         return response
 
+    def current_settings():
+        with connect(database) as db:
+            contract = read_contract(db, settings)
+            return replace(
+                coding_defaults(db, settings),
+                credit_mode=contract.credit_mode,
+                fee_schedule_release=contract.fee_schedule_release,
+            )
+
     def render(request, template, title, status=200, **values):
         with connect(database) as db:
             pending = db.execute(
@@ -107,7 +120,9 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
                 no_match=FLAGS["needs:unmapped"].sentence,
                 levels=LEVELS,
                 demo=demo,
-                release=settings.fee_schedule_release,
+                release=current_settings().fee_schedule_release
+                if demo
+                else settings.fee_schedule_release,
                 **values,
             ),
             status_code=status,
@@ -181,7 +196,7 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
                 context or None,
                 accepted=accepted or (),
                 database=database,
-                settings=settings,
+                settings=current_settings(),
                 catalog=catalog,
             )
         except (ValueError, OverflowError):
@@ -202,7 +217,9 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
     def queue(request, case_id, *, error="", focus=None):
         partial = request.headers.get("HX-Request") == "true"
         with connect(database) as db:
-            snapshot = review_page(db, case_id, catalog)
+            snapshot = review_page(
+                db, case_id, catalog, contract=read_contract(db, settings)
+            )
             for card in snapshot["cards"]:
                 card["checklist"] = prompts.checklist(card["asked"])
             guide = not db.execute(
@@ -235,8 +252,14 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
         return RedirectResponse("/review", 303)
 
     @app.get("/settings")
-    def preferences(request: Request):
+    def preferences(request: Request, saved: str = ""):
+        return settings_page(request, saved=saved)
+
+    def settings_page(request, *, saved="", error=""):
         with connect(database) as db:
+            contract = read_contract(db, settings)
+            coding = coding_defaults(db, settings)
+            available = releases(db)
             entries = db.execute(
                 "SELECT * FROM reviewed_rows ORDER BY reviewed_on DESC, label"
             ).fetchall()
@@ -247,9 +270,37 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
             request,
             "settings.html",
             "Settings",
+            status=400 if error else 200,
+            error=error,
+            saved=saved,
+            contract=contract,
+            month_names=month_name,
+            releases=available,
+            coding=coding,
+            extents=prompts("extent", extent_options(catalog), "eus").options
+            if extent_options(catalog)
+            else {},
             entries=entries,
             comparisons=comparisons,
         )
+
+    def save_preferences(request, group, fields):
+        try:
+            with connect(database) as db:
+                if group == "coding":
+                    save_coding_defaults(db, catalog, fields)
+                else:
+                    save_contract(db, settings, fields)
+        except ValueError as exc:
+            return settings_page(request, error=str(exc))
+        return RedirectResponse(f"/settings?saved={group}#{group}", 303)
+
+    @app.post("/settings/contract")
+    @app.post("/settings/coding")
+    async def save_choices(request: Request):
+        group = request.url.path.rsplit("/", 1)[-1]
+        fields = {k: v for k, v in (await request.form()).items() if isinstance(v, str)}
+        return await run_in_threadpool(save_preferences, request, group, fields)
 
     @app.post("/settings/comparisons/{answer_id}/undo")
     def undo_comparison(answer_id: int):

@@ -263,8 +263,8 @@ def _secondary(items):
         ):
             item.modify(
                 "51",
-                "check:modifier_51",
-                f"Added 51 to secondary line {item.row.code}.",
+                "saved_default_51",
+                "Added by your default",
                 other=highest.line,
             )
 

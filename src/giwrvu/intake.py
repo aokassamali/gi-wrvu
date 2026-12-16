@@ -190,7 +190,7 @@ def save_case(
     defaults = {
         line.review_key.partition("/")[0]
         for line in [*case.lines, *(d.line for d in case.dropped)]
-        if any(r.key == "saved_default" for r in line.reasons)
+        if any(r.key in {"saved_default", "saved_default_51"} for r in line.reasons)
     }
     details = [
         {

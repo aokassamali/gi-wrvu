@@ -2,6 +2,7 @@
 
 import sqlite3
 from contextlib import closing
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from giwrvu.catalog import Action
@@ -77,4 +78,48 @@ def remember_comparison(db, action_id, site, label, comparator):
             comparator,
             datetime.now(UTC).astimezone().date().isoformat(),
         ),
+    )
+
+
+def extent_options(catalog):
+    return {
+        row.variant_value: row.variant_value.replace("_", " ").capitalize()
+        for rows in catalog.actions.values()
+        for row in rows
+        if row.family == "eus" and row.variant_attr == "extent" and row.variant_value
+    }
+
+
+def save_coding_defaults(db, catalog, values):
+    choices = {
+        "modifier_51": ("off", "on"),
+        "separate_service_modifier": ("59", "XS"),
+        "default_eus_extent": extent_options(catalog),
+        "ercp_image_interpretation_default": ("off", "on"),
+    }
+    if any(values.get(k) not in options for k, options in choices.items()):
+        raise ValueError("Choose one of the listed options for each coding default.")
+    db.executemany(
+        "INSERT OR REPLACE INTO app_settings(name,value) VALUES (?,?)",
+        [(f"coding.{key}", values[key]) for key in choices],
+    )
+
+
+def coding_defaults(db, settings):
+    if not db.execute(
+        "SELECT 1 FROM sqlite_schema WHERE name='app_settings'"
+    ).fetchone():
+        return settings
+    saved = {
+        name.removeprefix("coding."): v
+        for name, v in db.execute(
+            "SELECT name,value FROM app_settings WHERE name LIKE 'coding.%'"
+        )
+    }
+    if "ercp_image_interpretation_default" in saved:
+        saved["ercp_image_interpretation_default"] = (
+            saved["ercp_image_interpretation_default"] == "on"
+        )
+    return replace(
+        settings, **saved, saved_defaults=settings.saved_defaults | frozenset(saved)
     )

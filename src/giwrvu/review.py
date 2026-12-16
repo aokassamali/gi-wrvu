@@ -18,6 +18,7 @@ from giwrvu.engine.review import Decisions
 from giwrvu.extract.matcher import Matcher
 from giwrvu.intake import _read_cases, connect, save_case
 from giwrvu.preferences import (
+    coding_defaults,
     comparison_answers,
     remember,
     remember_comparison,
@@ -208,7 +209,7 @@ class Review:
         )
         decisions.apply(match, raw)
         settings = replace(
-            self.settings,
+            coding_defaults(db, self.settings),
             fee_schedule_release=row["release"],
             credit_mode=row["credit_mode"],
         )

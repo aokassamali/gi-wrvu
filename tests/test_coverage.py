@@ -261,7 +261,7 @@ def test_year_only_rows_use_selected_release_and_newest_edits(project, priced, c
     assert "SAMPLE" in text and "2099Q1" in text
     assert "| check:allowed_with_modifier | 1 | 1 |" in text
     assert "| needs:never_together | 1 | 1 |" in text
-    assert "| check:modifier_51 | 2 | 2 |" in text
+    assert "| check:modifier_51 | 0 | 0 |" in text
     assert "| check:implied_procedure | 0 | 0 |" in text
     assert "check:fees_unavailable" not in text and "check:ncci_unavailable" not in text
 

@@ -180,7 +180,8 @@ def test_aggregate_unit_limit_across_split_lines(code, db):
 def test_modifier_51_and_exempt_lines(code, db):
     result = code("stamp", "scope", "patch", "custom", db=db, modifier_51="on")
     assert [line.modifiers for line in result.lines] == [[], ["51"], [], []]
-    assert "check:modifier_51" in result.lines[1].flags
+    assert "check:modifier_51" not in result.lines[1].flags
+    assert "Added by your default" in [r.message for r in result.lines[1].reasons]
     assert "needs:manual_value" in result.flags
     assert code("stamp", "scope", db=db, modifier_51="off").lines[1].modifiers == []
 
