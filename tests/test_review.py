@@ -299,3 +299,86 @@ def test_notes_are_independent_and_require_acceptance(work):
     assert snapshot(work, key)[0]["note"] == "corrected"
     with pytest.raises(ReviewError):
         work.change(key, "later", reason="12345678")
+
+
+def card(work, key):
+    with connect(work.database) as db:
+        return next(
+            c for c in review_page(db, key, work.catalog)["cards"] if c["id"] == key
+        )
+
+
+def test_only_ask_for_the_missing_detail_and_recheck_inclusions(work):
+    key = add(work, "2 pin | cannulation", "ercp")
+    pins = [r for r in card(work, key)["lines"] if r["action_id"] == "ercp_stent_place"]
+    assert not pins[0]["ask_count"] and pins[0]["ask_duct"]
+    with pytest.raises(ReviewError):
+        work.change(key, "details", source=pins[0]["source"], count="1")
+    work.change(key, "details", source=pins[0]["source"], duct="biliary")
+    ring = next(r for r in card(work, key)["lines"] if r["action_id"] == "ring")
+    assert ring["dropped"] and ring["ask_duct"]
+    work.change(key, "details", source=ring["source"], duct="pancreatic")
+    assert line(work, key, "ring")["code"] == "Z0007"
+    assert (
+        "check:assumed_same_duct" not in line(work, key, "ercp_stent_place")["reasons"]
+    )
+
+
+def test_lesion_details_allow_included_line_to_be_reconsidered(work):
+    key = add(work, "triangle | token")
+    for action, lesion in (("combine", "first"), ("piece", "second")):
+        item = next(r for r in card(work, key)["lines"] if r["action_id"] == action)
+        assert item["ask_lesion"]
+        work.change(key, "details", source=item["source"], lesion=lesion)
+    assert len(snapshot(work, key)[1]) == 2
+
+
+def test_incomplete_multiple_exams_uses_reviewed_line(work):
+    key = add(work, "Colonoscopy | halt | EGD")
+    assert len(card(work, key)["exams"]) == 2
+    target = line(work, key, "colon_diagnostic")
+    with pytest.raises(ReviewError):
+        work.change(key, "incomplete", decision="reduced", extent="partial")
+    work.change(
+        key,
+        "incomplete",
+        decision="reduced",
+        extent="partial",
+        exam=target["review_key"],
+        medicare="yes",
+    )
+    assert "53" in line(work, key, "colon_diagnostic")["modifiers"]
+    assert "53" not in line(work, key, "upper_diagnostic")["modifiers"]
+
+
+def test_repeated_references_do_not_create_extra_controls_or_survive_removal(work):
+    key = add(work, "Colonoscopy | token | token")
+    assert not card(work, key)["unresolved"]
+    work.change(key, "remove", line_id=line(work, key, "piece")["line_id"])
+    assert [item["code"] for item in snapshot(work, key)[1]] == ["Z0001"]
+
+
+def test_removing_a_line_does_not_revive_its_alias_flag(work):
+    key = add(work, "EGD | custom", "egd")
+    work.change(key, "remove", line_id=line(work, key, "custom")["line_id"])
+    assert "needs:unlisted" not in snapshot(work, key)[0]["reasons"]
+
+
+def test_confirming_default_variant_is_not_a_difference(work):
+    key = add(work, "shape", "eus")
+    work.change(key, "variant", source="shape@0", variant="complete")
+    item = line(work, key, "shape")
+    assert item["origin"] == "edited" and "check:edited" not in item["reasons"]
+
+
+def test_sedation_team_and_omission_preserve_text_without_adding_lines(work):
+    key = add(work, "EGD | timer", "egd")
+    work.change(key, "sedation", source="timer@6", decision="team")
+    assert [item["action_id"] for item in snapshot(work, key)[1]] == [
+        "upper_diagnostic"
+    ]
+    assert "needs:sedation_confirmation" not in snapshot(work, key)[0]["reasons"]
+    key = add(work, "EGD | choice", "egd")
+    work.change(key, "omit", source="choose@6")
+    assert not card(work, key)["unresolved"]
+    assert "not_coded" in snapshot(work, key)[0]["spans"]

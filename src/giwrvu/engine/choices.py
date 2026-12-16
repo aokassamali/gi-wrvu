@@ -127,10 +127,12 @@ def _acknowledge(state, line, case, flags):
     allowed = acknowledgements(flags)
     require(allowed, "Use the specific review control for this item.")
     target = line["review_key"] if line else "case"
-    state.setdefault("accepted", {})[target] = {
-        "flags": allowed,
-        "signature": signature(line) if line else case["family"],
-    }
+    accepted = state.setdefault("accepted", {})
+    current = signature(line) if line else case["family"]
+    previous = accepted.get(target, {})
+    if previous.get("signature") == current:
+        allowed.extend(previous["flags"])
+    accepted[target] = {"flags": sorted(set(allowed)), "signature": current}
 
 
 def signature(line):
@@ -155,10 +157,53 @@ def catalog_options(catalog):
     return sorted(entries, key=lambda x: x["label"].casefold())
 
 
+def exam_options(lines, catalog):
+    return {
+        line["review_key"]: line["code"]
+        for line in lines
+        if not line["dropped"]
+        and not unlisted(catalog, line)
+        and any(
+            r.units_rule != "addon" and r.family not in {"imaging", "sedation"}
+            for r in catalog.actions.get(line["action_id"], [])
+            if r.code == line["code"]
+        )
+    }
+
+
+def _detail_fields(lines, actions):
+    """Request missing attributes on both sides of an assumed inclusion."""
+    fields = {}
+    for line in lines:
+        ref = line["review_key"].split("/")[0]
+        attrs = actions[ref]["attrs"]
+        flags = json.loads(line["reasons"])
+        requested = fields.setdefault(ref, set())
+        if "check:count_and_duct" in flags:
+            requested.update({"count", "duct"} - attrs.keys())
+        if "needs:count" in flags:
+            requested.add("count")
+        for field in ("duct", "lesion", "site"):
+            if "check:assumed_same_" + field not in flags:
+                continue
+            if not attrs.get(field):
+                requested.add(field)
+            for other in lines:
+                if (
+                    other["included_by"] == line["code"]
+                    and other["drop_reason"] == "same_" + field
+                ):
+                    target = other["review_key"].split("/")[0]
+                    if not actions[target]["attrs"].get(field):
+                        fields.setdefault(target, set()).add(field)
+    return fields
+
+
 def controls(row, lines, catalog):
     """Tell the UI what evidence is missing, including actions without a line."""
     flags = json.loads(row["reasons"])
     actions = sources(row, lines)
+    details = _detail_fields(lines, actions)
     missing = []
     needs = sum(k.startswith("needs:") for k in flags)
     gaps = sum(s["class"] == "unmapped" for s in json.loads(row["spans"]))
@@ -168,7 +213,7 @@ def controls(row, lines, catalog):
         needs += sum(k.startswith("needs:") for k in reasons)
         source = line["review_key"].split("/")[0]
         action = actions[source]
-        attrs = action["attrs"]
+        requested = details.pop(source, set())
         name = action["action_id"]
         choices = variants(catalog, name)
         row_options = catalog.actions.get(name, [])
@@ -193,21 +238,30 @@ def controls(row, lines, catalog):
                     "check:payer",
                 }.intersection(reasons)
             ),
-            ask_count=("check:count_and_duct" in reasons and "count" not in attrs)
-            or "needs:count" in reasons,
-            ask_duct="check:count_and_duct" in reasons and "duct" not in attrs,
+            ask_count="count" in requested,
+            ask_duct="duct" in requested,
+            ask_site="site" in requested,
+            ask_lesion="lesion" in requested,
         )
     for ref, action in actions.items():
         name = action["action_id"]
         rows = catalog.actions.get(name, [])
         if not rows or any(line["source"] == ref for line in lines):
             continue
+        if not {
+            "needs:variant",
+            "needs:no_code",
+            "needs:sedation_confirmation",
+            "needs:count",
+        }.intersection(action.get("issues", flags)):
+            continue
         missing.append(
             {
                 "source": ref,
                 "label": rows[0].label,
                 "variants": variants(catalog, name),
-                "sedation": rows[0].units_rule == "first_15_min",
+                "sedation": rows[0].units_rule in {"first_15_min", "each_extra_15_min"}
+                and "needs:sedation_confirmation" in action.get("issues", flags),
                 "minutes": action["attrs"].get("minutes", ""),
                 "count": rows[0].units_rule in {"per_stent", "per_duct"}
                 and "needs:count" in flags,
@@ -222,6 +276,7 @@ def controls(row, lines, catalog):
         "acknowledge": bool(acknowledgements(flags)),
         "ask_context": "needs:procedure_type" in flags,
         "incomplete": "needs:incomplete_exam" in flags,
+        "exams": exam_options(lines, catalog),
     }
 
 
@@ -285,8 +340,12 @@ def record(state, row, lines, operation, fields, catalog, database):
             extent and len(extent) <= 160 and not identifiers(extent),
             "Enter the extent without identifiers or full dates.",
         )
+        exams = exam_options(lines, catalog)
+        target = fields.get("exam") or (next(iter(exams)) if len(exams) == 1 else "")
+        require(target in exams, "Choose the exam that was incomplete.")
         state.update(
             incomplete=decision,
+            exam=target,
             extent_reached=extent,
             medicare=fields.get("medicare") == "yes",
         )
@@ -306,14 +365,33 @@ def record(state, row, lines, operation, fields, catalog, database):
                 choice in variants(catalog, name), "Choose a variant from the catalog."
             )
             attrs[catalog.actions[name][0].variant_attr] = choice
+            original = next(
+                (r["code"] for r in lines if r["review_key"].startswith(source + "/")),
+                None,
+            )
+            state.setdefault("original_codes", {}).setdefault(source, original)
             state.setdefault("variants", {})[source] = choice
         elif operation == "details":
-            require("count" in fields or "duct" in fields)
+            wanted = _detail_fields(lines, actions).get(source, set())
+            if "needs:count" in actions[source].get("issues", reasons):
+                wanted.add("count")
+            require(
+                wanted
+                and wanted == fields.keys() & {"count", "duct", "lesion", "site"},
+                "Fill in just the requested details.",
+            )
             if "count" in fields:
                 attrs["count"] = _positive(fields["count"])
             if "duct" in fields:
                 require(fields["duct"] in {"biliary", "pancreatic"})
                 attrs["duct"] = fields["duct"]
+            for key in wanted & {"site", "lesion"}:
+                value = fields[key].strip().lower()
+                require(
+                    value and len(value) <= 60 and not identifiers(value),
+                    "Enter a short detail without identifiers.",
+                )
+                attrs[key] = value
         elif operation == "sweep":
             require(
                 line
@@ -324,7 +402,12 @@ def record(state, row, lines, operation, fields, catalog, database):
             )
             attrs["debris_found"] = decision == "keep"
         elif operation == "sedation":
-            require(any(r.units_rule == "first_15_min" for r in catalog.actions[name]))
+            require(
+                any(
+                    r.units_rule in {"first_15_min", "each_extra_15_min"}
+                    for r in catalog.actions[name]
+                )
+            )
             require(decision in {"self", "team"})
             attrs["sedation_by_me"] = decision == "self"
             if decision == "self":
@@ -349,6 +432,15 @@ def record(state, row, lines, operation, fields, catalog, database):
         edit = state.setdefault("edits", {}).setdefault(key, {})
         if operation == "remove":
             edit["removed"] = True
+            # A repeated reference may be part of the very same displayed line.
+            spans = json.loads(line["spans"])
+            for ref, action in actions.items():
+                if (
+                    ref != source
+                    and action["action_id"] == line["action_id"]
+                    and action.get("span") in spans
+                ):
+                    state["edits"].setdefault(ref + "/0", {})["removed"] = True
         elif operation == "units":
             edit["units"] = _positive(fields.get("units"))
         else:

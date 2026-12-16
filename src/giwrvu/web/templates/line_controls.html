@@ -8,7 +8,8 @@
       <button class="small" name="decision" value="keep">Keep line</button>
     {% endcall %}
   {% endif %}
-  {% if line.ask_count or line.ask_duct %}
+{% endif %}
+  {% if line.ask_count or line.ask_duct or line.ask_site or line.ask_lesion %}
     {% call post(card, "details", source=line.source) %}
       {% if line.ask_count %}<label>Count <input type="number" min="1" name="count" required></label>{% endif %}
       {% if line.ask_duct %}
@@ -20,9 +21,12 @@
           </select>
         </label>
       {% endif %}
+      {% if line.ask_site %}<label>Site <input type="text" name="site" maxlength="60" size="12" required></label>{% endif %}
+      {% if line.ask_lesion %}<label>Lesion <input type="text" name="lesion" maxlength="60" size="12" required></label>{% endif %}
       <button class="small">Apply details</button>
     {% endcall %}
   {% endif %}
+{% if not line.dropped %}
   {% if line.choose_variant %}{{ variant(card, line.source, line.variant_options, line.current) }}{% endif %}
   {% if line.comparison %}
     {% call post(card, "comparison", line=line) %}

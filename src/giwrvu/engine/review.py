@@ -3,7 +3,13 @@
 from dataclasses import dataclass, replace
 
 from giwrvu.catalog import Action, Catalog
-from giwrvu.engine.models import ActionInstance, CodedLine, DroppedLine, Reason
+from giwrvu.engine.models import (
+    ActionInstance,
+    CodedLine,
+    DroppedLine,
+    Reason,
+    Unmapped,
+)
 from giwrvu.engine.resolve import Candidate, flag_message
 
 
@@ -22,7 +28,7 @@ class Decisions:
     state: dict
     catalog: Catalog
 
-    def apply(self, match):
+    def apply(self, match, raw):
         """Replay text choices by original offsets, keeping untouched spans."""
         for gap in match.unmapped.copy():
             start = str(gap.span[0])
@@ -38,10 +44,6 @@ class Decisions:
                 )
             else:
                 match.not_coded.append(gap)
-        if match.not_coded and "check:not_coded" not in match.flags:
-            match.reasons.append(
-                Reason("check:not_coded", flag_message("check:not_coded"))
-            )
         for past in match.history.copy():
             if past.span[0] in self.state.get("today", []):
                 match.history.remove(past)
@@ -62,14 +64,24 @@ class Decisions:
                     review_id=f"{name}@added{index}",
                 )
             )
-        match.actions[:] = [
-            self._attributes(a)
-            for a in match.actions
-            if a.reference not in self.state.get("omit", [])
-        ]
-        match.actions[:] = [
-            a for a in match.actions if a.attrs.get("sedation_by_me") is not False
-        ]
+        kept = []
+        for original in match.actions:
+            action = self._attributes(original)
+            if (
+                action.reference in self.state.get("omit", [])
+                or action.attrs.get("sedation_by_me") is False
+            ):
+                if action.span:
+                    match.not_coded.append(
+                        Unmapped(raw[slice(*action.span)], action.span)
+                    )
+            else:
+                kept.append(action)
+        match.actions[:] = kept
+        if match.not_coded and "check:not_coded" not in match.flags:
+            match.reasons.append(
+                Reason("check:not_coded", flag_message("check:not_coded"))
+            )
         if self.state.get("incomplete"):
             _discard(match.reasons, {"needs:incomplete_exam"})
 
@@ -141,10 +153,12 @@ class Decisions:
                     DroppedLine(line, Reason("removed", flag_message("removed")))
                 )
                 continue
-            if item.sources[0].origin == "manual" or item.sources[
-                0
-            ].reference in self.state.get("variants", {}):
+            source = item.sources[0]
+            if source.origin == "manual":
                 _edited(line)
+            elif source.reference in self.state.get("variants", {}):
+                original = self.state.get("original_codes", {}).get(source.reference)
+                _edited(line, original != line.code)
             if "units" in edit:
                 _edited(line, edit["units"] != line.units)
                 line.units = edit["units"]
@@ -197,9 +211,7 @@ class Decisions:
                 (
                     i
                     for i in items
-                    if not i.unlisted
-                    and i.row.units_rule != "addon"
-                    and i.row.family not in {"imaging", "sedation", "manual"}
+                    if i.line.review_key == self.state["exam"] and not i.unlisted
                 ),
                 None,
             )

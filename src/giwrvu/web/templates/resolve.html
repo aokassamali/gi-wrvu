@@ -45,6 +45,14 @@
 {% endfor %}
 {% if card.incomplete %}
   {% call post(card, "incomplete", css="resolve") %}
+    {% if card.exams|length > 1 %}
+      <label>Incomplete line
+        <select name="exam" required>
+          <option value="">Choose…</option>
+          {% for ref, code in card.exams.items() %}<option value="{{ ref }}">Line {{ loop.index }} · {{ code }}</option>{% endfor %}
+        </select>
+      </label>
+    {% endif %}
     <label>Extent reached <input type="text" name="extent" required maxlength="160" autocomplete="off" placeholder="Leave out identifiers"></label>
     <label>Exam
       <select name="decision" required>

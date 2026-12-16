@@ -169,6 +169,9 @@ def save_case(
             "origin": a.origin,
             "context": a.context,
             "source": a.reference,
+            "issues": flag_keys(
+                [r for r in case.reasons if r.action_id == a.action_id]
+            ),
             "span": a.span,
         }
         for a in actions

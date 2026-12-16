@@ -325,7 +325,12 @@ def code_match(
     case.size_notes.extend(matched.size_notes)
     case.reasons.extend(matched.reasons)
     reported = set(case.flags)
+    # A dropped source keeps its review flags on the dropped line. An explicit
+    # removal must not resurrect those flags as new, unresolvable case issues.
+    dropped = {drop.line.review_key.split("/")[0] for drop in case.dropped}
     for action in matched.actions:
+        if options.get("decisions") and action.reference in dropped:
+            continue
         for key in action.flags:
             if key not in reported:
                 case.reasons.append(Reason(key, flag_message(key), action.action_id))

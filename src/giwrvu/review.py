@@ -177,7 +177,7 @@ class Review:
                 identifiers(raw),
             )
         )
-        decisions.apply(match)
+        decisions.apply(match, raw)
         settings = replace(
             self.settings,
             fee_schedule_release=row["release"],
