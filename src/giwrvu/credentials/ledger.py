@@ -29,6 +29,10 @@ STARTERS = (
 ZERO = Decimal(0)
 
 
+class MissingEntry(LookupError):
+    """A link or form points to a record that is no longer in this log."""
+
+
 def _text(fields, key, *, optional=False):
     text = fields.get(key, "").strip()
     if not text and not optional:
@@ -102,7 +106,7 @@ def get_credential(db, credential_id):
         "SELECT * FROM credentials WHERE credential_id=?", (credential_id,)
     ).fetchone()
     if not row:
-        raise ValueError("Credential not found.")
+        raise MissingEntry("Credential not found.")
     return row
 
 
@@ -193,7 +197,7 @@ def get_payment(db, payment_id):
         (payment_id,),
     ).fetchone()
     if not row:
-        raise ValueError("Payment not found.")
+        raise MissingEntry("Payment not found.")
     return row
 
 

@@ -255,3 +255,27 @@ def test_next_period_clamps_nonexistent_days(client):
         "/credentials/1/edit", data=item(cycle_months="1", expires_on="2099-02-25")
     )
     assert "2099-02-28" in response.text
+
+
+def test_stale_forms_and_credential_ids_in_query_strings(client, project):
+    assert client.get("/credentials/404/edit").status_code == 404
+    assert (
+        client.post(
+            "/credentials/404/payments", data=paid(), files={"receipt": RECEIPT}
+        ).status_code
+        == 404
+    )
+    assert not list((project[1].parent / "files").glob("*"))
+    assert (
+        client.post(
+            "/credentials/payments/404/expiry", data={"confirm": "yes"}
+        ).status_code
+        == 404
+    )
+    client.post("/credentials", data=item())
+    created = client.post("/credentials?credential_id=1", data=item(name="Triangle"))
+    assert created.url.path == "/credentials/2"
+    assert client.get("/credentials/1/edit").context["fields"]["name"] == "Blue circle"
+    assert client.post(
+        "/credentials/education?credential_id=1", data=entry()
+    ).is_success

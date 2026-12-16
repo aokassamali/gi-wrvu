@@ -69,6 +69,10 @@ def register_credentials(app, database, root, render):
     router = APIRouter(prefix=ROOT)
     files = Attachments(database, root)
 
+    @app.exception_handler(ledger.MissingEntry)
+    async def missing(request, error):
+        return PlainTextResponse(str(error), 404)
+
     def page(request, view, *, error="", fields=None, **options):
         try:
             files.folder()
@@ -271,7 +275,8 @@ def register_credentials(app, database, root, render):
 
     @router.post("")
     @router.post("/{credential_id:int}/edit")
-    async def save_credential(request: Request, credential_id: int | None = None):
+    async def save_credential(request: Request):
+        credential_id = request.path_params.get("credential_id")
         fields = dict(await request.form())
         return await run_in_threadpool(save, request, "edit", fields, credential_id)
 
@@ -296,7 +301,8 @@ def register_credentials(app, database, root, render):
 
     @router.post("/{credential_id:int}/payments")
     @router.post("/education")
-    async def upload_entry(request: Request, credential_id: int | None = None):
+    async def upload_entry(request: Request):
+        credential_id = request.path_params.get("credential_id")
         is_payment = credential_id is not None
         key = "receipt" if is_payment else "certificate"
         try:
