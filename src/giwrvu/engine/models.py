@@ -31,6 +31,7 @@ class ActionInstance:
     markers: tuple["Unmapped", ...] = ()
     size_notes: list[SizeNote] = field(default_factory=list)
     review_id: str = ""
+    alias_note: str = ""
 
     @property
     def reference(self) -> str:

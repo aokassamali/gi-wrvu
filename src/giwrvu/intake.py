@@ -116,8 +116,12 @@ def _spans(match: MatchResult, case: CodedCase):
             flags.extend(
                 flag_keys([r for r in case.reasons if r.action_id == action.action_id])
             )
+            if action.action_id == "_included":
+                flags = [key for key in flags if key in action.flags]
             kind = "not_coded" if action.action_id in SPECIAL else "coded"
             add(kind, action.span, list(dict.fromkeys(flags)), [action.action_id])
+            if action.alias_note and action.alias_flag in flags:
+                spans[-1]["note"] = action.alias_note
             for marker in action.markers:
                 add("coded", marker.span, flags, [action.action_id])
         for size in action.size_notes:

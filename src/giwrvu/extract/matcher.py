@@ -376,6 +376,9 @@ class Matcher:
                     attrs,
                     (hit.start, hit.end),
                     alias_flag=alias.flag,
+                    alias_note=alias.notes
+                    if alias.action_id == "_included" and alias.flag
+                    else "",
                     fuzzy=hit.fuzzy,
                     context=phrase.context,
                 )

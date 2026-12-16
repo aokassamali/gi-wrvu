@@ -11,7 +11,15 @@
     <div class="coltitle">Your words {% if example %}<span class="pointer">↓ Hover the blue words</span>{% endif %}</div>
     <div class="words">{% for word in card.words %}{% if word.kind %}<span class="sp {{ word.kind }}"{% if word.words %} data-words="{{ word.words }}"{% endif %}{% if word.links %} data-lines="{{ word.links }}" tabindex="0"{% endif %}>{{ word.text }}</span>{% else %}{{ word.text }}{% endif %}{% endfor %}</div>
     {% for flag in card.flags %}
-      <div class="spnote"><span class="flag {{ flag.level }}">{{ flag.message }}</span></div>
+      {% if flag.note %}
+        <div class="spnote pair" tabindex="0" data-words="{{ flag.words }}" data-lines="">
+          <strong>“{{ flag.phrase }}”</strong>
+          <span class="flag {{ flag.level }}">{{ flag.message }}</span>
+          <div>{{ flag.note }}</div>
+        </div>
+      {% else %}
+        <div class="spnote"><span class="flag {{ flag.level }}">{{ flag.message }}</span></div>
+      {% endif %}
     {% endfor %}
     {% if card.later_reason %}<div class="resolve check">Review later · {{ card.later_reason }}</div>{% endif %}
     {% if card.extent %}<p class="subtle">Extent reached · {{ card.extent }}</p>{% endif %}

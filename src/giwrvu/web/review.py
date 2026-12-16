@@ -198,6 +198,22 @@ def _total(value, missing=0):
     return f"{_amount(value)} wRVU{extra}"
 
 
+def _case_flags(row, spans):
+    text = row["raw_text"]
+    for flag in _flags(json.loads(row["reasons"])):
+        attached = [s for s in spans if s.get("note") and flag["key"] in s["reasons"]]
+        if not attached:
+            yield flag
+        for span in attached:
+            start, end = span["start"], span["end"]
+            yield {
+                **flag,
+                "note": span["note"],
+                "phrase": text[start:end],
+                "words": f"{start}-{end}",
+            }
+
+
 def _card(row, lines, number, catalog):
     text = row["raw_text"]
     spans = json.loads(row["spans"])
@@ -247,7 +263,7 @@ def _card(row, lines, number, catalog):
         "family": PROCEDURES.get(row["family"], "Procedure type needed"),
         "raw": text,
         "words": list(_words(text, spans, lines)),
-        "flags": _flags(json.loads(row["reasons"])),
+        "flags": list(_case_flags(row, spans)),
         "lines": lines,
         "codes": " · ".join(line["display"] for line in active),
         "total": _total(total, missing),

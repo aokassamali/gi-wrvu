@@ -58,6 +58,8 @@ def project(tmp_path):
         )
     with (tmp_path / "catalog/aliases.csv").open("a") as file:
         file.write("colon,option,option,,,\n")
+        file.write("colon,dotted,_included,,check:variant,Dotted shape hint.\n")
+        file.write("colon,striped,_included,,check:variant,Striped shape hint.\n")
     (tmp_path / "catalog/learn.csv").write_text(
         "section,title,body,example\n"
         "Shape notes,The plain exam is included,White circle.,First example.\n"
@@ -1065,3 +1067,34 @@ def test_print_hospital_pay_gap_is_an_estimate_only_when_selected(client):
     )
     assert "Performance pay" not in selected and "10,000" not in selected
     assert "$" not in client.get(url).text
+
+
+def test_included_checks_and_notes_stay_on_their_own_phrases(client, project):
+    import json
+
+    page = client.post("/add", data=form("token | dotted | red | striped")).text
+    assert "Dotted shape hint." in page and "Striped shape hint." in page
+    assert 'data-words="8-14"' in page and 'data-words="23-30"' in page
+    with connect(project[1]) as db:
+        saved = db.execute("SELECT spans,reasons FROM cases").fetchone()
+        included = [
+            part
+            for part in json.loads(saved["spans"])
+            if part["action_ids"] == ["_included"]
+        ]
+        assert [s["reasons"] for s in included] == [
+            ["check:variant"],
+            [],
+            ["check:variant"],
+        ]
+        assert "check:variant" in saved["reasons"]
+        assert (
+            db.execute("SELECT count(*) FROM case_lines WHERE NOT dropped").fetchone()[
+                0
+            ]
+            == 1
+        )
+    accepted = client.post("/review/1/looks_right").text
+    assert (
+        "Dotted shape hint." not in accepted and "Striped shape hint." not in accepted
+    )
