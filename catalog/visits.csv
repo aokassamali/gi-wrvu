@@ -1,0 +1,23 @@
+setting,kind,level,mdm,min_minutes,max_minutes,code,status,source,notes
+office,new,2,straightforward,15,29,99202,sheet,tri_society_2027,
+office,new,3,low,30,44,99203,sheet,tri_society_2027,
+office,new,4,moderate,45,59,99204,sheet,tri_society_2027,
+office,new,5,high,60,74,99205,sheet,tri_society_2027,
+office,established,2,straightforward,10,19,99212,sheet,tri_society_2027,
+office,established,3,low,20,29,99213,sheet,tri_society_2027,
+office,established,4,moderate,30,39,99214,sheet,tri_society_2027,
+office,established,5,high,40,54,99215,sheet,tri_society_2027,
+office,consult,2,straightforward,20,,99242,unsourced,"general knowledge, not from a supplied sheet",Medicare does not accept consultation codes; confirm what the hospital reports instead.
+office,consult,3,low,30,,99243,unsourced,"general knowledge, not from a supplied sheet",Medicare does not accept consultation codes; confirm what the hospital reports instead.
+office,consult,4,moderate,40,,99244,unsourced,"general knowledge, not from a supplied sheet",Medicare does not accept consultation codes; confirm what the hospital reports instead.
+office,consult,5,high,55,,99245,unsourced,"general knowledge, not from a supplied sheet",Medicare does not accept consultation codes; confirm what the hospital reports instead.
+hospital,initial,1,straightforward or low,40,,99221,unsourced,"general knowledge, not from a supplied sheet",
+hospital,initial,2,moderate,55,,99222,unsourced,"general knowledge, not from a supplied sheet",
+hospital,initial,3,high,75,,99223,unsourced,"general knowledge, not from a supplied sheet",
+hospital,subsequent,1,straightforward or low,25,,99231,unsourced,"general knowledge, not from a supplied sheet",
+hospital,subsequent,2,moderate,35,,99232,unsourced,"general knowledge, not from a supplied sheet",
+hospital,subsequent,3,high,50,,99233,unsourced,"general knowledge, not from a supplied sheet",
+hospital,consult,2,straightforward,35,,99252,unsourced,"general knowledge, not from a supplied sheet",Medicare does not accept consultation codes; confirm what the hospital reports instead.
+hospital,consult,3,low,45,,99253,unsourced,"general knowledge, not from a supplied sheet",Medicare does not accept consultation codes; confirm what the hospital reports instead.
+hospital,consult,4,moderate,60,,99254,unsourced,"general knowledge, not from a supplied sheet",Medicare does not accept consultation codes; confirm what the hospital reports instead.
+hospital,consult,5,high,80,,99255,unsourced,"general knowledge, not from a supplied sheet",Medicare does not accept consultation codes; confirm what the hospital reports instead.
