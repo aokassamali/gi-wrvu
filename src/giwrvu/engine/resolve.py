@@ -28,11 +28,46 @@ FLAG_MESSAGES = {
     "needs:no_code": "No dedicated code is supplied.",
     "needs:incomplete_exam": "Choose reduced or discontinued exam and record the extent reached.",
     "needs:unlisted": "Confirm the site, comparison code and manual value.",
+    "check:history_mention": "Check whether an earlier procedure was also done today.",
+    "check:not_coded": "Review the context that was left uncoded.",
+    "check:typo": "Check the approximate spelling match.",
+    "check:model": "Check the suggested action.",
+    "check:unreviewed": "The coding team has yet to review this entry.",
+    "check:assumed_same_duct": "The same duct was assumed.",
+    "check:assumed_same_site": "The same site was assumed.",
+    "check:assumed_same_lesion": "The same lesion was assumed.",
+    "check:catalog_modifier": "Check the modifier from the catalog.",
+    "check:modifier_51": "Check the secondary procedure modifier.",
+    "check:allowed_with_modifier": "A modifier requires a justified separate service.",
+    "check:separate_service": "Check the added separate service modifier.",
+    "check:possible_exchange": "Check for a possible exchange in the same duct.",
+    "check:ncci_unavailable": "Practitioner checks were unavailable for this date.",
+    "check:fees_unavailable": "Work values were unavailable for this release.",
+    "needs:unmapped": "Some words could not be matched.",
+    "needs:procedure_type": "Choose a procedure type.",
+    "needs:count": "Enter a positive number of units.",
+    "needs:never_together": "The pair cannot be reported together.",
+    "needs:manual_value": "This line needs a manual work value.",
+    "needs:variant": "Choose the applicable variant.",
+    "needs:open": "This catalog entry is still open.",
+    "needs:unsourced": "This catalog entry needs a source.",
+    "needs:no_lines": "No codes were suggested.",
+    "needs:unit_limit_exceeded": "The units exceed the daily limit.",
+    "needs:primary": "A primary procedure is missing.",
+    "needs:sedation_confirmation": "Check who provided sedation and the minutes.",
+    "needs:partial_interval": "Confirm the units for the partial interval.",
+    "family_base": "Included in another procedure in the same family.",
+    "always": "Included in another procedure.",
+    "same_duct": "Included in the procedure on the same duct.",
+    "same_lesion": "Included in the procedure on the same lesion.",
+    "same_site": "Included in the procedure at the same site.",
+    "nothing_removed": "Omitted because nothing was removed.",
+    "procedure_bleeding": "Omitted because the procedure caused the bleeding.",
 }
 
 
 def flag_message(key: str) -> str:
-    return FLAG_MESSAGES.get(key, "Review the catalog flag for this entry.")
+    return FLAG_MESSAGES.get(key, key)
 
 
 @dataclass

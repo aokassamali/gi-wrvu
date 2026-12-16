@@ -217,6 +217,9 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     demo = commands.add_parser("demo-seed", help="Seed a separate local review demo.")
     demo.add_argument("--db", type=Path, required=True, metavar="PATH")
+    server = commands.add_parser("serve", help="Open the local tracker on 127.0.0.1.")
+    server.add_argument("--db", type=Path, default=root / DATABASE_PATH, metavar="PATH")
+    server.add_argument("--port", type=int, default=8000)
     catalog = commands.add_parser("catalog", help="Validate the action catalog.")
     catalog.add_subparsers(dest="operation", required=True).add_parser("check")
     coding = commands.add_parser("code", help="Suggest provisional lines for one case.")
@@ -257,6 +260,15 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
         "--release", type=str.upper, help="Defaults to local settings or RVU27A."
     )
     args = parser.parse_args(argv)
+    if args.command == "serve":
+        from giwrvu.web.app import serve
+
+        try:
+            serve(args.db, root=root, port=args.port)
+        except (OSError, ValueError, sqlite3.Error):
+            print("Check the local database, settings and catalog.", file=sys.stderr)
+            return 1
+        return 0
     if args.command == "demo-seed":
         from giwrvu.demo import seed
 

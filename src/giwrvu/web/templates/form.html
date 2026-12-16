@@ -1,0 +1,41 @@
+<form id="intake" class="panel" method="post" action="/add" hx-post="/add" hx-target="this" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" autocomplete="off">
+  <div class="fields">
+    <label>Site
+      <select name="site_id" required>
+        {% for site in sites %}<option value="{{ site.site_id }}"{% if site.site_id|string == site_id %} selected{% endif %}>{{ site.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Service date
+      <input type="date" name="service_date" required value="{{ service_date }}">
+    </label>
+    <label>Procedure type
+      <select name="context">
+        <option value="">Work it out</option>
+        {% for key, name in procedures.items() %}<option value="{{ key }}"{% if key == context %} selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+    </label>
+  </div>
+  <p class="subtle">Dates are saved to the {{ precision }}. Leave out names and patient identifiers.</p>
+  {% if error %}<p class="resolve" role="alert">{{ error }}</p>{% endif %}
+  <label for="text">Case text</label>
+  <textarea id="text" name="text" rows="9" required spellcheck="false" autocorrect="off" placeholder="Type or paste one case per line">{{ text }}</textarea>
+  <div class="drop" id="drop">
+    <label class="choose">Choose a file<input type="file" accept=".txt,.csv" id="file"></label>
+    <span>or drop a .txt or .csv file here</span>
+    <span id="file-status" role="status"></span>
+  </div>
+  {% if findings %}
+  <fieldset class="warning" tabindex="-1">
+    <legend>Check for identifiers before saving</legend>
+    <div class="words">{% for phrase, marked in parts %}{% if marked %}<mark>{{ phrase }}</mark>{% else %}{{ phrase }}{% endif %}{% endfor %}</div>
+    <p>Nothing has been saved. Correct the text above or confirm each highlighted item.</p>
+    {% for finding in findings %}
+    <label><input type="checkbox" name="accepted" value="{{ finding.token }}"{% if finding.token in accepted %} checked{% endif %}> {{ finding.kind }} {{ loop.index }} ({{ text[finding.start:finding.end] }}) is not an identifier.</label>
+    {% endfor %}
+  </fieldset>
+  {% endif %}
+  <div class="form-end">
+    <span class="subtle">Only draft cases will be saved.</span>
+    <button type="submit" class="primary">Save drafts and review</button>
+  </div>
+</form>

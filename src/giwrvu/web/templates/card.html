@@ -1,0 +1,59 @@
+<div class="head">
+  <span class="level {{ card.level }}">{{ levels[card.level] }}</span>
+  <span>Case {{ card.number }} of {{ cards|length }} · {{ card.family }}</span>
+  <span class="spacer"></span>
+  <span>{{ card.status|replace('_', ' ')|capitalize }} · {{ card.release }}</span>
+</div>
+<div class="cols">
+  <div>
+    <div class="coltitle">Your words</div>
+    <div class="words">{% for word in card.words %}{% if word.kind %}<span class="sp {{ word.kind }}"{% if word.links %} data-lines="{{ word.links }}" tabindex="0"{% endif %}>{{ word.text }}</span>{% else %}{{ word.text }}{% endif %}{% endfor %}</div>
+    {% for flag in card.flags %}
+      <div class="spnote"><span class="flag {{ flag.level }}">{{ flag.message }}</span></div>
+    {% endfor %}
+  </div>
+  <div>
+    <div class="coltitle">Suggested codes</div>
+    {% if card.lines %}
+    <table class="lines">
+      <thead><tr><th>Code</th><th>What</th><th class="num">Units</th><th class="num">wRVU</th></tr></thead>
+      <tbody>
+        {% for line in card.lines %}
+          <tr class="line{% if line.dropped %} dropped{% endif %}" data-lines="{{ line.line_id }}" tabindex="0">
+            <td class="mono">{{ line.display }}</td>
+            <td>
+              <span class="label">{{ line.label }}</span>
+              <div class="why">
+                {% if line.phrases %}From “{{ line.phrases|join('” and “') }}”.{% elif 'check:implied_procedure' in line.reasons %}From the selected procedure type.{% else %}Inferred from the case or your settings.{% endif %}
+                {% if line.dropped %}
+                  <div class="reason">{{ line.why }}{% if line.included_by %} ({{ line.included_by }}){% endif %}</div>
+                {% else %}
+                  {% if line.comparator_code %}<div>Comparator {{ line.comparator_code }}</div>{% endif %}
+                  {% for flag in line.flags %}<span class="flag {{ flag.level }}">{{ flag.message }}</span>{% endfor %}
+                {% endif %}
+              </div>
+            </td>
+            <td class="num">{{ line.units }}</td>
+            <td class="num">{{ '—' if line.dropped else line.credit }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+      <div class="why">No lines to review.</div>
+    {% endif %}
+    {% if card.level != 'clear' %}
+      <div class="resolve {{ card.level }}">
+        <span>{{ "Resolve the flagged items before confirming." if card.level == 'needs' else "Check the highlighted details before confirming." }}</span>
+        <button class="small" disabled>Resolve</button>
+      </div>
+    {% endif %}
+  </div>
+</div>
+<div class="foot">
+  <span class="total">{{ card.total }}</span>
+  <input type="text" disabled aria-label="Your note" value="{{ card.note }}" placeholder="Your note (never affects coding)">
+  <button disabled>Edit codes</button>
+  <button disabled>Review later</button>
+  <button class="primary" disabled>Confirm</button>
+</div>

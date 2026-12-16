@@ -1,0 +1,222 @@
+"""Server-rendered case entry and read-only review on the local loopback interface."""
+
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Annotated
+
+import uvicorn
+from fastapi import FastAPI, Form, Request
+from fastapi.responses import PlainTextResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from giwrvu.catalog import load_catalog
+from giwrvu.demo import DEMO_SITE, demo_settings
+from giwrvu.intake import connect, initialize, intake
+from giwrvu.refdata.fee_schedule import DATABASE_PATH
+from giwrvu.settings import PROJECT_ROOT, load_settings
+from giwrvu.web.review import LEVELS, PROCEDURES, review_page
+
+WEB = Path(__file__).parent
+TEMPLATES = Jinja2Templates(directory=WEB / "templates")
+LOCAL = "127.0.0.1"
+
+
+def _warning_parts(text, findings):
+    cursor = 0
+    for finding in findings:
+        yield text[cursor : finding.start], False
+        yield text[finding.start : finding.end], True
+        cursor = finding.end
+    yield text[cursor:], False
+
+
+def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> FastAPI:
+    database = database or root / DATABASE_PATH
+    initialize(database)
+    with connect(database) as db:
+        demo = bool(
+            db.execute("SELECT 1 FROM sites WHERE name=?", (DEMO_SITE,)).fetchone()
+        )
+    settings = demo_settings(root, database)[1] if demo else load_settings(root)
+    catalog = load_catalog(root / "catalog")
+    app = FastAPI(
+        openapi_url=None,
+        docs_url=None,
+        redoc_url=None,
+        telemetry={
+            "tracing": False,
+            "metrics": False,
+            "logs": False,
+            "auto_configure": False,
+        },
+    )
+    app.add_middleware(
+        TrustedHostMiddleware, allowed_hosts=[LOCAL, "localhost", "testserver"]
+    )
+    app.mount("/static", StaticFiles(directory=WEB / "static"), name="static")
+
+    @app.middleware("http")
+    async def local_only(request: Request, call_next):
+        if request.method == "POST":
+            origin = request.headers.get("origin")
+            if (
+                origin and origin != f"http://{request.headers['host']}"
+            ) or request.headers.get("sec-fetch-site") == "cross-site":
+                return PlainTextResponse("Use the local Add cases page.", 403)
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; object-src 'none'; frame-ancestors 'none'; "
+            "base-uri 'none'; form-action 'self'"
+        )
+        return response
+
+    def render(request, template, title, status=200, **values):
+        with connect(database) as db:
+            pending = db.execute(
+                "SELECT count(*) FROM cases WHERE status!='confirmed' AND flag_level!='clear'"
+            ).fetchone()[0]
+        return TEMPLATES.TemplateResponse(
+            request,
+            template,
+            dict(
+                title=title,
+                pending=pending,
+                procedures=PROCEDURES,
+                levels=LEVELS,
+                demo=demo,
+                release=settings.fee_schedule_release,
+                **values,
+            ),
+            status_code=status,
+        )
+
+    @app.get("/")
+    def home():
+        with connect(database) as db:
+            filled = db.execute("SELECT 1 FROM cases LIMIT 1").fetchone()
+        return RedirectResponse("/review" if filled else "/add", 303)
+
+    def entry(
+        request,
+        *,
+        text="",
+        site_id="",
+        service_date="",
+        context="",
+        findings=(),
+        accepted=(),
+        error="",
+    ):
+        with connect(database) as db:
+            sites = db.execute(
+                "SELECT site_id, name FROM sites ORDER BY site_id"
+            ).fetchall()
+        partial = request.headers.get("HX-Request") == "true"
+        return render(
+            request,
+            "form.html" if partial else "add.html",
+            "Add cases",
+            status=400 if error and not partial else 200,
+            sites=sites,
+            site_id=site_id,
+            service_date=service_date
+            or datetime.now(UTC).astimezone().date().isoformat(),
+            precision=settings.date_precision,
+            context=context,
+            text=text,
+            findings=findings,
+            parts=_warning_parts(text, findings),
+            accepted=accepted,
+            error=error,
+        )
+
+    @app.get("/add")
+    def add(request: Request):
+        return entry(request)
+
+    @app.post("/add")
+    def submit(
+        request: Request,
+        text: Annotated[str, Form()] = "",
+        site_id: Annotated[str, Form()] = "",
+        service_date: Annotated[str, Form()] = "",
+        context: Annotated[str, Form()] = "",
+        accepted: Annotated[list[str] | None, Form()] = None,
+    ):
+        fields = {
+            "text": text,
+            "site_id": site_id,
+            "service_date": service_date,
+            "context": context,
+        }
+        try:
+            day = date.fromisoformat(service_date)
+            result = intake(
+                text,
+                int(site_id),
+                day,
+                context or None,
+                accepted=accepted or (),
+                database=database,
+                settings=settings,
+                catalog=catalog,
+            )
+        except (ValueError, OverflowError):
+            return entry(
+                request,
+                **fields,
+                error="Check the case text, site, date and procedure type.",
+            )
+        if result.findings:
+            return entry(
+                request, **fields, findings=result.findings, accepted=accepted or ()
+            )
+        target = f"/review?case_id={result.case_ids[0]}"
+        if request.headers.get("HX-Request") == "true":
+            return Response(headers={"HX-Redirect": target})
+        return RedirectResponse(target, 303)
+
+    @app.get("/review")
+    def review(request: Request, case_id: int | None = None):
+        with connect(database) as db:
+            snapshot = review_page(db, case_id)
+        return render(request, "review.html", "Review", **snapshot)
+
+    @app.get("/month")
+    def month(request: Request):
+        return render(
+            request,
+            "placeholder.html",
+            "Month",
+            milestone="M7",
+            feature="Monthly work totals and pay",
+        )
+
+    @app.get("/credentials")
+    def credentials(request: Request):
+        return render(
+            request,
+            "placeholder.html",
+            "Credentials",
+            milestone="M10",
+            feature="Credential deadlines, payments and reminders",
+        )
+
+    return app
+
+
+def serve(database=None, *, root=PROJECT_ROOT, host=LOCAL, port=8000, testing=False):
+    if host != LOCAL and not testing:
+        raise ValueError("The tracker only listens on 127.0.0.1.")
+    uvicorn.run(
+        create_app(database, root=root),
+        host=host,
+        port=port,
+        access_log=False,
+        proxy_headers=False,
+    )
