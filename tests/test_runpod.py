@@ -1,0 +1,441 @@
+"""Offline tests for the synthetic-only Pod workflow. Never call a provider."""
+
+import json
+from decimal import Decimal
+
+import pytest
+
+from scripts.runpod import common, control, guard, runner
+
+
+def test_only_five_after_comparison_and_separate_50k():
+    jobs = common.plan("20k")
+    assert [r.key for r in jobs] == [
+        "qwen35_08b_ft5k_long",
+        "qwen35_08b_ft20k_long",
+        "qwen35_4b_ft20k_long",
+        "gemma4_e2b_ft20k_long",
+        "minicpm5_2b_ft20k_long",
+        "qwen35_4b_ft20k",
+    ]
+    assert all(r.rate == 0.0002 for r in jobs)
+    assert [r.quantized for r in jobs] == [False, False, True, True, True, True]
+    with pytest.raises(ValueError):
+        common.plan("50k")
+    assert common.plan("50k", jobs[2].key)[0].key == "qwen35_4b_ft50k_long"
+    with pytest.raises(ValueError):
+        common.plan("50k", jobs[0].key)
+
+
+@pytest.mark.parametrize(
+    "score,passed", [(823, False), (824, True), (864, True), (904, True), (905, False)]
+)
+def test_strict_comparison_gate(score, passed):
+    assert common.comparable((score // 2, score - score // 2)) is passed
+
+
+def test_allowlist_and_changed_input_rejected(tmp_path):
+    names = common.names("20k")
+    assert "bench/out/train-20000.jsonl" in names
+    assert "bench/out/validation-500.jsonl" in names
+    assert not any(
+        s in n
+        for n in names
+        for s in (
+            "private",
+            "settings",
+            "test",
+            "50000",
+            ".git",
+            "sqlite",
+            "phrases",
+            "catalog/",
+        )
+    )
+    entry = tmp_path / "a"
+    entry.write_bytes(b"exact")
+    manifest = {"a": common.sha(b"exact")}
+    common.verify_files(tmp_path, manifest, {"a"})
+    with pytest.raises(ValueError):
+        common.verify_files(tmp_path, {**manifest, "extra": "0"}, {"a"})
+    entry.write_bytes(b"changed")
+    with pytest.raises(ValueError):
+        common.verify_files(tmp_path, manifest, {"a"})
+    entry.rename(tmp_path / "other")
+    entry.symlink_to(tmp_path / "other")
+    with pytest.raises(ValueError):
+        common.verify_files(tmp_path, manifest, {"a"})
+
+
+def test_strict_approved_plan(tmp_path):
+    now = 1_900_000_000
+    request = control.request(
+        "20k", "NVIDIA RTX A5000", "US-IL-1", Decimal("0.27"), 24, now, "a" * 64
+    )
+    body = request["body"]
+    assert body["cloud"] == "SECURE" and body["gpu"]["count"] == 1
+    assert body["gpu"]["minCudaVersion"] == "13.2"
+    assert body["disk"] == 40 and body["mounts"] == {
+        "persistent": {"path": "/workspace", "size": 60}
+    }
+    assert body["ports"] == ["22/tcp"] and not body["startJupyter"] and body["startSsh"]
+    assert body["restarts"] == {"policy": "NEVER", "terminateOnExit": False}
+    assert body["stopAt"] == control.utc(now + 86400)
+    assert "queue" not in body and "spot" not in body
+    with pytest.raises(ValueError):
+        control.request(
+            "20k", "NVIDIA RTX A5000", "US-IL-1", Decimal("0.94"), 12, now, "a" * 64
+        )
+    with pytest.raises(ValueError):
+        control.request(
+            "20k", "NVIDIA RTX A5000", "US-IL-1", Decimal("0.27"), 90, now, "a" * 64
+        )
+    with pytest.raises(ValueError):
+        control.request(
+            "50k",
+            "NVIDIA RTX A5000",
+            "US-IL-1",
+            Decimal("0.89"),
+            16,
+            now,
+            "a" * 64,
+            spent=Decimal(29),
+        )
+
+
+def test_isolated_process_limit_and_shared_base():
+    jobs = common.plan("20k")
+    assert not runner.can_start(jobs[5], [jobs[2]], 3, 48000, 40000, 100000)
+    assert not runner.can_start(jobs[3], [jobs[2]], 3, 16000, 15000, 80000)
+    assert not runner.can_start(jobs[3], [jobs[2]], 1, 48000, 35000, 100000)
+    assert runner.can_start(jobs[3], [jobs[2]], 2, 48000, 35000, 100000)
+    assert not runner.can_start(jobs[4], jobs[1:4], 3, 80000, 50000, 120000)
+
+
+def test_watchdog_stops_on_failure_and_keeps_secrets_out_of_children(monkeypatch):
+    events = []
+    monkeypatch.setenv("RUNPOD_API_KEY", "synthetic")
+    monkeypatch.setenv("RUNPOD_POD_ID", "podabc123")
+    monkeypatch.setenv("HF_TOKEN", "synthetic")
+
+    def fail():
+        assert "RUNPOD_API_KEY" not in guard.child_env()
+        assert "HF_TOKEN" not in guard.child_env()
+        raise ValueError
+
+    monkeypatch.setattr(guard, "serve", fail)
+    monkeypatch.setattr(guard, "stop", lambda pod, key: events.append(pod))
+    with pytest.raises(ValueError):
+        guard.main()
+    assert events == ["podabc123"]
+
+
+def test_bounded_deadline_and_download_only():
+    now = 1_900_000_000
+    assert guard.seconds_left(now + 7200, now, 60) == 60
+    assert guard.seconds_left(now + 360, now, 1800) <= 360
+    assert guard.seconds_left(now - 1, now, 1800) <= 0
+    assert control.validate_remote("203.0.113.1", 2456, "a" * 64)
+    with pytest.raises(ValueError):
+        control.validate_remote("host; echo no", 2456, "a" * 64)
+
+
+def test_reject_extra_results_and_corruption(tmp_path):
+    run = common.plan("20k")[0]
+    names = common.artifacts(run)
+    assert all("resume.pt" not in n for n in names)
+    assert any(n.endswith("adapter_model.safetensors") for n in names)
+    for name in names:
+        target = tmp_path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"ok")
+    hashes = {n: common.sha(b"ok") for n in names}
+    common.verify_files(tmp_path, hashes, names)
+    with pytest.raises(ValueError):
+        common.verify_files(tmp_path, {**hashes, "../secret": "x"}, names)
+    with pytest.raises(ValueError):
+        common.verify_files(tmp_path, {**hashes, next(iter(names)): "x"}, names)
+
+
+def test_queue_gate_and_failure_policy():
+    jobs = common.plan("20k")
+    attempts = []
+
+    class Job:
+        def poll(self):
+            return 0
+
+    def launch(job):
+        attempts.append(job)
+        return Job()
+
+    def queue(scores):
+        return runner.schedule(
+            jobs,
+            1,
+            launch,
+            lambda job, code: scores.get(job, (400, 400)),
+            lambda: False,
+            sleep=lambda _: None,
+        )
+
+    assert queue({jobs[0]: (410, 413)}) == "comparison_failed"
+    assert attempts == jobs[:1]
+    attempts.clear()
+    assert queue({jobs[0]: (448, 416), jobs[2]: None}) == "failed_jobs"
+    assert attempts == jobs
+
+
+def test_delivery_is_pinned_and_resume_preserves_checkpoint(tmp_path):
+    import io
+
+    from scripts.runpod import bundle, channel
+
+    manifest = {"cycle": "20k", "winner": None, "files": {}}
+    for name in common.names("20k"):
+        item = tmp_path / name
+        item.parent.mkdir(parents=True, exist_ok=True)
+        item.write_bytes(b"synthetic")
+        manifest["files"][name] = common.sha(b"synthetic")
+    blob = json.dumps(manifest).encode()
+    digest = common.sha(blob)
+    (tmp_path / "manifest.json").write_bytes(blob)
+    src = tmp_path.rename(tmp_path.parent / digest)
+    data = bundle.archive(src)
+    dest = src / "mock-pod"
+    channel.install(dest, digest, io.BytesIO(data))
+    guard.verify(dest, digest)
+    (dest / "checkpoint").write_bytes(b"resume")
+    channel.install(dest, digest, io.BytesIO(data))
+    assert (dest / "checkpoint").read_bytes() == b"resume"
+    with pytest.raises(ValueError):
+        channel.install(dest, "0" * 64, io.BytesIO(data))
+    (dest / common.VALID).write_bytes(b"corrupt")
+    with pytest.raises(ValueError):
+        guard.verify(dest, digest)
+
+
+def test_self_stop_requests_stop_only(monkeypatch):
+    seen = []
+
+    class Connection:
+        status = 202
+
+        def request(self, verb, path, payload, headers):
+            seen.append((verb, path, json.loads(payload)))
+
+        def getresponse(self):
+            return self
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        guard.http.client, "HTTPSConnection", lambda host, timeout: Connection()
+    )
+    guard.stop("synthetic", "unused")
+    assert seen == [("POST", "/v2/pods/synthetic/action", {"action": "stop"})]
+
+
+def test_host_identity_and_download_scope():
+    import base64
+    import hashlib
+
+    from scripts.runpod import transfer
+
+    key = b"synthetic"
+    scan = "example ssh-ed25519 " + base64.b64encode(key).decode()
+    fingerprint = "SHA256:" + base64.b64encode(
+        hashlib.sha256(key).digest()
+    ).decode().strip("=")
+    assert transfer.host_key(scan, fingerprint) == scan
+    with pytest.raises(ValueError):
+        transfer.host_key(scan, "different")
+    jobs = common.plan("20k")
+    receipt = {
+        "manifest": "a",
+        "jobs": {jobs[0].key: "finished"},
+        "status": "failed_jobs",
+        "files": dict.fromkeys(common.artifacts(jobs[0]) | {"report.md"}, "hash"),
+    }
+    assert len(transfer.result_files(receipt, "a", jobs)) == 4
+    receipt["status"] = "complete"
+    with pytest.raises(ValueError):
+        transfer.result_files(receipt, "a", jobs)
+    receipt["status"] = "failed_jobs"
+    receipt["files"]["../bad"] = "hash"
+    with pytest.raises(ValueError):
+        transfer.result_files(receipt, "a", jobs)
+
+
+def test_start_for_retrieval_has_short_hard_stop():
+    assert control.retrieval("fake", Decimal("0.89"), Decimal(36), 1900000000) == {
+        "id": "fake",
+        "body": {"action": "start", "stopAt": control.utc(1900000900)},
+    }
+    with pytest.raises(ValueError):
+        control.retrieval("fake", Decimal("0.89"), Decimal("39.99"), 1900000000)
+
+
+def test_published_report_and_strict_gate(tmp_path):
+    from dataclasses import asdict
+
+    from giwrvu.ml import stage_a, sweep
+
+    job = common.GATE
+    record = sweep.initial(job, "b")
+    record.update(
+        complete=True,
+        trained=True,
+        manifest="a",
+        device="Example GPU",
+        trained_notes=5000,
+        steps=625,
+        train_seconds=123,
+        seconds=145,
+        run=asdict(job),
+    )
+    for mode, count in zip(stage_a.MODES, (448, 416), strict=True):
+        record["answers"][mode] = {str(i): "synthetic" for i in range(500)}
+        record["metrics"][mode] = {"cases": 500, "exact": count}
+    assert common.comparable(common.counts(job, record, "a"))
+    stage_a.save(tmp_path / job.key / "record.json", record)
+    report = runner.make_report(
+        tmp_path, [job], {"jobs": {job.key: "finished"}, "status": "complete"}
+    )
+    assert "86.4%" in report and "Train s (Example GPU)" in report
+    record["micro"] = 8
+    with pytest.raises(ValueError):
+        common.counts(job, record, "a")
+
+
+def test_job_pause_stops_new_launches():
+    import signal
+
+    signals = []
+
+    class Pausing:
+        def send_signal(self, sig):
+            signals.append(sig)
+
+        def poll(self):
+            return 75 if signals else None
+
+    pauses = iter([False, True])
+    assert (
+        runner.schedule(
+            common.plan("20k"),
+            3,
+            lambda _: Pausing(),
+            lambda *_: None,
+            lambda: next(pauses),
+            sleep=lambda _: None,
+        )
+        == "paused"
+    )
+    assert signals == [signal.SIGINT]
+
+
+def test_result_round_trip_with_fake_tensors(tmp_path, monkeypatch):
+    import io
+    import tarfile
+
+    torch = pytest.importorskip("torch")
+    from safetensors.torch import save_file
+
+    from giwrvu.ml import stage_a, sweep
+    from scripts.runpod import bundle, transfer
+
+    # Exercise the same adapter, provenance and answer checks on a tiny fake return.
+    job = common.GATE
+    payload = tmp_path / "payload"
+    output = tmp_path / "worker"
+    folder = output / job.key
+    folder.mkdir(parents=True)
+    state = sweep.initial(job, "signature")
+    state.update(
+        complete=True,
+        trained=True,
+        manifest=payload.name,
+        device="Example GPU",
+        hardware={"gpu": "Example GPU"},
+        validation_sample=common.SAMPLE,
+        hashes={},
+        trained_notes=5000,
+        steps=625,
+    )
+    for mode in stage_a.MODES:
+        state["answers"][mode] = {str(i): "synthetic" for i in range(500)}
+        state["metrics"][mode] = {"cases": 500, "exact": 432}
+    stage_a.save(folder / "record.json", state)
+    (folder / "adapter_config.json").write_text(
+        json.dumps(
+            {
+                "peft_type": "LORA",
+                "r": 8,
+                "lora_alpha": 16,
+                "target_modules": ["q_proj", "v_proj"],
+            }
+        )
+    )
+    save_file(
+        {
+            "q_proj.lora_A.weight": torch.ones((8, 12)),
+            "q_proj.lora_B.weight": torch.ones((12, 8)),
+        },
+        folder / "adapter_model.safetensors",
+    )
+    (output / "report.md").write_text("Synthetic")
+    names = common.artifacts(job) | {"report.md"}
+    info = {
+        "manifest": payload.name,
+        "status": "failed_jobs",
+        "jobs": {job.key: "finished"},
+        "files": {n: common.sha((output / n).read_bytes()) for n in names},
+    }
+
+    class Prompts:
+        ids = frozenset()
+
+    monkeypatch.setattr(bundle, "ROOT", tmp_path)
+    monkeypatch.setattr(common, "inputs", lambda _: (Prompts(), {}, []))
+    monkeypatch.setattr(common, "training", lambda *_: ([], "signature"))
+    monkeypatch.setattr(stage_a, "summarize", lambda *_: {"cases": 500, "exact": 432})
+
+    def exchange(action, requested):
+        assert action == "pull" and set(requested) == names
+        blob = io.BytesIO()
+        with tarfile.open(mode="w:", fileobj=blob) as tar:
+            for name in requested:
+                tar.add(output / name, arcname=name)
+        return blob.getvalue()
+
+    receive = tmp_path / "receive"
+    receive.mkdir()
+    manifest = {"cycle": "20k", "winner": None, "files": {}}
+    transfer.pull(payload, manifest, info, exchange, receive)
+    assert len(list((tmp_path / "results").rglob("verified.json"))) == 1
+    (output / "report.md").write_text("Corrupt")
+    with pytest.raises(ValueError, match="Hash mismatch"):
+        transfer.pull(payload, manifest, info, exchange, tmp_path / "again")
+
+
+def test_deadline_signals_pause_then_stops_own_queue(tmp_path, monkeypatch):
+    import signal
+
+    events = []
+
+    class Process:
+        pid = 123
+
+        def poll(self):
+            return None
+
+    marker = tmp_path / "pause"
+    times = iter([10, 100, 240])
+    monkeypatch.setattr(guard, "PAUSE", marker)
+    monkeypatch.setattr(guard.time, "monotonic", lambda: next(times))
+    monkeypatch.setattr(guard.time, "sleep", lambda _: events.append(marker.exists()))
+    monkeypatch.setattr(guard.os, "killpg", lambda pid, sig: events.append((pid, sig)))
+    guard.watch(Process(), 280)
+    assert events == [False, True, (123, signal.SIGKILL)]

@@ -1,0 +1,175 @@
+"""Shared checks for the detached, validation-only M6b2 jobs."""
+
+import hashlib
+import json
+from pathlib import Path
+
+from giwrvu.ml import adapters, stage_a, sweep
+from giwrvu.ml.language import CANDIDATES, Prompts
+from giwrvu.ml.training import _examples
+
+GATE = sweep.Run(sweep.SMALL, 5000, control="long")
+GATE_SIGNATURE = "18e81719e88cdd48cad6d85734e84ade3f8d1e6ab46b499b443e8e99c6f4876e"
+SAMPLE = "f4679db41119e0dc2f96cc71b016d4bbfd477a5a669e86701ebafd88532f4ebf"
+MODULES = (
+    "adapters",
+    "inference",
+    "language",
+    "pause",
+    "restart",
+    "snapshots",
+    "stage_a",
+    "sweep",
+    "training",
+)
+SUPPORT = ("catalog", "extract/benchmark", "extract/reader", "reports/benchmark")
+RESULTS = Path("bench/out/pod")
+VALID = "bench/out/validation-500.jsonl"
+
+
+def plan(cycle, winner=None):
+    jobs = [
+        sweep.Run(name, 20000, control="long")
+        for name in (sweep.SMALL, "qwen35_4b", "gemma4_e2b", "minicpm5_2b")
+    ]
+    jobs.append(sweep.Run("qwen35_4b", 20000))
+    if cycle == "20k" and winner is None:
+        return [GATE, *jobs]
+    if cycle == "50k":
+        for job in jobs:
+            if job.key == winner:
+                return [sweep.Run(job.name, 50000, control=job.control)]
+    raise ValueError("Choose 20k or one separately approved 20k winner for 50k.")
+
+
+def comparable(counts):
+    # 448 + 416 strict exact matches across the two 500-note passes.
+    return (
+        len(counts) == 2
+        and all(0 <= n <= 500 for n in counts)
+        and abs(sum(counts) - 864) <= 40
+    )
+
+
+def names(cycle):
+    if cycle not in ("20k", "50k"):
+        raise ValueError("Unexpected cycle.")
+    return {
+        "pyproject.toml",
+        "uv.lock",
+        "prompts.json",
+        VALID,
+        *(
+            f"bench/out/train-{n}.jsonl"
+            for n in ((5000, 20000) if cycle == "20k" else (50000,))
+        ),
+        *(f"src/giwrvu/ml/{m}.py" for m in MODULES),
+        *(f"src/giwrvu/{m}.py" for m in SUPPORT),
+        *(
+            f"scripts/runpod/{m}"
+            for m in ("common.py", "worker.py", "runner.py", "setup.sh")
+        ),
+    }
+
+
+def artifacts(run):
+    return {
+        f"{run.key}/{f}"
+        for f in ("record.json", "adapter_model.safetensors", "adapter_config.json")
+    }
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def safe(root, name):
+    file = root / name
+    if file.resolve() != file or not file.is_relative_to(root) or not file.is_file():
+        raise ValueError(f"Unsafe or missing file: {name}")
+    return file
+
+
+def verify_files(root, hashes, expected):
+    if set(hashes) != set(expected):
+        raise ValueError("File list differs from allowlist.")
+    for name, digest in hashes.items():
+        if sha(safe(root, name).read_bytes()) != digest:
+            raise ValueError(f"Hash mismatch: {name}")
+
+
+def verify(root, expected_hash):
+    raw = safe(root, "manifest.json").read_bytes()
+    if sha(raw) != expected_hash:
+        raise ValueError("Wrong manifest.")
+    manifest = json.loads(raw)
+    cycle = manifest["cycle"]
+    plan(cycle, manifest["winner"])
+    verify_files(root, manifest["files"], names(cycle))
+    return manifest
+
+
+def inputs(root):
+    # Rehydrate the exact locally rendered lists, without sending the catalog.
+    data = json.loads((root / "prompts.json").read_bytes())
+    prompts = Prompts.__new__(Prompts)
+    prompts.ids = frozenset(data["ids"])
+    prompts.lists = dict(data["lists"])
+    bases = data["bases"]
+    rows = [json.loads(line) for line in (root / VALID).read_bytes().splitlines()]
+    if len(rows) != 500 or sweep.digest([rows, bases]) != SAMPLE:
+        raise ValueError("B2 validation sample mismatch.")
+    return prompts, bases, rows
+
+
+def training(root, run, prompts, valid):
+    rows = _examples(root / "bench/out", "train", run.size)
+    # Match the existing local sweep signature, including the exact prompt order.
+    digest = sweep.digest(
+        [
+            stage_a.signature_for(
+                CANDIDATES[sweep.SMALL], sweep.environment(), valid, prompts
+            ),
+            rows,
+            stage_a.SEED,
+            adapters.RANK,
+            adapters.ALPHA,
+            adapters.TARGETS,
+            adapters.BATCH,
+            1,
+        ]
+    )
+    signature = sweep.run_signature(digest, run)
+    if run == GATE and signature != GATE_SIGNATURE:
+        raise ValueError("The gate no longer matches the local 5k run.")
+    return rows, signature
+
+
+def counts(run, record, bundle):
+    if not (
+        record["complete"]
+        and record["trained"]
+        and record["reader"] == run.key
+        and record["manifest"] == bundle
+        and record["device"]
+        and record["trained_notes"] == run.size
+        and record["steps"] == run.size // 8
+        and record["quantized"] == run.quantized
+        and record["long"] == run.long
+        and record["run"]["rate"] == 0.0002
+        and record["seed"] == 7
+        and record["micro"] == 2
+        and record["accumulation_steps"] == 4
+    ):
+        raise ValueError("Wrong training configuration or incomplete run.")
+    result = []
+    for mode in stage_a.MODES:
+        m = record["metrics"][mode]
+        if (
+            m["cases"] != 500
+            or len(record["answers"][mode]) != 500
+            or not 0 <= m["exact"] <= 500
+        ):
+            raise ValueError("Incomplete validation.")
+        result.append(m["exact"])
+    return tuple(result)
