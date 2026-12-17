@@ -68,7 +68,7 @@ def smaller_batch(state, batch, mode):
     return False
 
 
-def _predict(model, tokenizer, rows, prompts, mode, state, checkpoint):
+def _predict(model, tokenizer, rows, prompts, mode, state, checkpoint, *, long=True):
     import torch
 
     answers = state["answers"][mode]
@@ -79,7 +79,7 @@ def _predict(model, tokenizer, rows, prompts, mode, state, checkpoint):
         tokenizer,
         [
             prompts.render(
-                row["text"], row["context"] if mode == "with_type" else None, long=True
+                row["text"], row["context"] if mode == "with_type" else None, long=long
             )
             for row in todo
         ],

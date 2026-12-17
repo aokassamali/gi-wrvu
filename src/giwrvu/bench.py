@@ -47,6 +47,10 @@ def add_bench(commands):
     operations.add_parser(
         "diagnose", help="Audit saved Stage A replies offline without generation."
     )
+    sweep = operations.add_parser("sweep", help="Resume one offline M6b2 stage.")
+    sweep.add_argument(
+        "--stage", choices=("pilot", "B", "C", "D", "test"), required=True
+    )
     interim = operations.add_parser(
         "zero-report",
         help="Compare Stage A validation results without touching the test split.",
@@ -177,6 +181,11 @@ def run_bench(args, root):
         return 0
     try:
         catalog = load_catalog(root / "catalog")
+        if args.operation == "sweep":
+            from giwrvu.ml.sweep import sweep
+
+            sweep(root, catalog, args.stage)
+            return 0
         if args.operation == "diagnose":
             from giwrvu.reports.diagnosis import run_diagnosis
 
