@@ -89,6 +89,16 @@ def _examples(answers, details):
     return chosen
 
 
+def target_budget(tokenizer, rows):
+    compact = [
+        json.dumps({k: r["labels"][k] for k in FIELDS}, separators=(",", ":"))
+        for r in rows
+    ]
+    encoded = tokenizer(compact, add_special_tokens=False)["input_ids"]
+    lengths = [len(ids) + 1 for ids in encoded]
+    return max(lengths), sum(n > MAX_ANSWER for n in lengths)
+
+
 def run_diagnosis(root, catalog):
     offline(root)
     from transformers import AutoTokenizer
@@ -99,6 +109,7 @@ def run_diagnosis(root, catalog):
     prompts = Prompts(catalog, sets)
     scores, breakdown, examples = [], [], []
     details = {}
+    budgets = []
     for name, spec in CANDIDATES.items():
         source = local(root, f"bench/out/m6b2/stage-a/{name}.json")
         state = json.loads(source.read_text())
@@ -111,6 +122,7 @@ def run_diagnosis(root, catalog):
         tokenizer = AutoTokenizer.from_pretrained(
             folder(root, name), local_files_only=True, trust_remote_code=False
         )
+        budgets.append((state["reader"], *target_budget(tokenizer, rows)))
         strict, _ = score_answers(rows, state, bases, prompts.ids)
         relaxed, _ = score_answers(rows, state, bases, prompts.ids, lenient)
         details[name] = {}
@@ -211,6 +223,11 @@ def run_diagnosis(root, catalog):
             ),
             breakdown,
         ),
+        "## Expected output lengths",
+        "",
+        f"Compact validation targets include all four lists and one end-of-turn token. The generation budget was {MAX_ANSWER} tokens.",
+        "",
+        *_table(("Reader", "Longest target", "Targets over budget"), budgets),
         "## Raw replies",
         "",
         "Five per mode for each reader. Selection prefers distinct classes and then distinct text. Each fenced block contains the saved reply verbatim.",

@@ -46,3 +46,15 @@ def test_first_object_keeps_schema_and_does_not_count_filtered_ids_as_raw_empty(
         == "valid"
     )
     assert diagnose(json.dumps({"done": 0}), IDS, 3)["class"] == "keys"
+
+
+def test_target_budget_counts_chat_end_and_all_labels():
+    from giwrvu.reports.diagnosis import target_budget
+
+    def tokenizer(texts, **kwargs):
+        assert kwargs == {"add_special_tokens": False}
+        assert texts == [GOOD, GOOD]
+        return {"input_ids": [[1] * 63, [1] * 64]}
+
+    rows = [{"labels": json.loads(GOOD)}] * 2
+    assert target_budget(tokenizer, rows) == (65, 1)
