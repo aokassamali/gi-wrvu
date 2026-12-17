@@ -204,9 +204,11 @@ def matched_runs(root, inputs, sample):
 
 def configuration(stage, run, state):
     """Describe exactly which saved adapter and validation record to use later."""
+    fallback = stage == "B2" and state.get("feed_fallback") and run not in plan("B")
+    feed = 1 if fallback else adapters.FEED
     if (
-        state.get("micro") != adapters.FEED
-        or state.get("accumulation_steps", 4) != 4
+        state.get("micro") != feed
+        or state.get("accumulation_steps", 4) != adapters.BATCH // feed
         or state.get("seed") != SEED
         or state.get("quantized") != run.quantized
         or state.get("long") != run.long
@@ -219,8 +221,8 @@ def configuration(stage, run, state):
         "prompt": "long" if run.long else "short",
         "quantized": run.quantized,
         "seed": SEED,
-        "micro": adapters.FEED,
-        "accumulation_steps": adapters.BATCH // adapters.FEED,
+        "micro": feed,
+        "accumulation_steps": adapters.BATCH // feed,
     }
 
 
@@ -238,7 +240,7 @@ def run_stage(root, stage, runs, inputs, execute, *, sample=None, modes=MODES):
             print(f"{run.key} · already complete", flush=True)
         else:
             print(
-                f"Starting {run.key} · {run.rate:g} · feed {adapters.FEED} × {adapters.BATCH // adapters.FEED} · seed {SEED}",
+                f"Starting {run.key} · {run.rate:g} · feed {state['micro']} × {state['accumulation_steps']} · seed {SEED}",
                 flush=True,
             )
             try:
@@ -374,6 +376,29 @@ def fit(root, run, rows, by_mode, prompts, bases, state, write):
     evaluate(root, run, state, by_mode, prompts, bases, checkpoint)
 
 
+def b2_fit(run, state, write, execute):
+    """On a training OOM only, restart the whole fit once at one note per pass."""
+    import torch
+
+    try:
+        return execute()
+    except torch.cuda.OutOfMemoryError as error:
+        if state.get("trained") or state["micro"] != adapters.FEED:
+            raise
+        reason = f"CUDA OOM at 2 × 4 after {state.get('trained_notes', 0)} saved notes. {error}"
+    # Leave the old checkpoint intact. A fresh adapter keeps the entire run at 1 × 8.
+    print(f"{run.key} · {reason} · restarting at 1 × 8", flush=True)
+    new = initial(run, state["signature"])
+    new.update(micro=1, accumulation_steps=8, feed_fallback=reason)
+    for key in ("pauses", "failures"):
+        if key in state:
+            new[key] = state[key]
+    state.clear()
+    state.update(new)
+    write()
+    return execute()
+
+
 def sweep(root, catalog, stage, *, all_5k=False):
     if all_5k and stage != "test":
         raise BenchmarkError("Use --all-5k only with --stage test.")
@@ -419,19 +444,25 @@ def _sweep(root, catalog, stage, *, all_5k=False):
     )
 
     def execute(run, state, write):
-        fit(root, run, rows, by_mode, prompts, bases, state, write)
+        train_run = partial(fit, root, run, rows, by_mode, prompts, bases, state, write)
+        if stage == "B2":
+            return b2_fit(run, state, write, train_run)
+        return train_run()
 
     states = run_stage(root, stage, runs, inputs, execute, sample=sample, modes=modes)
     if stage == "B2":
-        from giwrvu.reports.prompts import validation_table
+        from giwrvu.reports.prompts import selection_notes, validation_table
 
-        finalists = frozen(root, stage, sample)[:3]
-        report = validation_table(valid, states, prompts.ids, bases)
-        report += "\nStage C finalists · " + ", ".join(r.key for r in finalists) + "\n"
-        if all(r.long for r in finalists):
-            report += (
-                f"Additional short-prompt comparison · {finalists[0].name} at 20,000\n"
-            )
+        ranked = frozen(root, stage, sample)
+        replaced = {
+            r: json.loads(output(root, "B", r.key).read_text())
+            for r in plan("B")
+            if r not in states
+        }
+        report = validation_table(
+            valid, states, prompts.ids, bases, superseded=replaced
+        )
+        report += "\n" + selection_notes(ranked, states, len(valid))
         local(root, "bench/out/m6b2/B2/validation.md").write_text(
             report, encoding="utf-8"
         )

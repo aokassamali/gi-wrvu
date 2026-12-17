@@ -208,12 +208,23 @@ def test_validation_table_pools_both_modes_and_excludes_control():
         }
         state["metrics"] = {"with_type": {"exact": 1}, "without_type": {"exact": 0}}
         states[run] = state
+    old = runs[0]
+    states[Run(old.name, old.size, control="feed2")] = states.pop(old)
+    superseded = {old: dict(states[runs[1]], micro=8, accumulation_steps=1)}
     text = validation_table(
-        rows, states, {"hit", "old", "failed", "later", "base"}, {"hit": "base"}
+        rows,
+        states,
+        {"hit", "old", "failed", "later", "base"},
+        {"hit": "base"},
+        superseded=superseded,
     )
-    assert text.count("100.00%") == 13
+    assert text.count("100.00%") == 14
     assert "alias_overlap" in text and "not-done" in text.lower()
-    assert len([l for l in text.splitlines() if l.startswith("| ")]) == 15
+    main, extra = text.split("## 4-bit control")
+    assert len([l for l in main.splitlines() if l.startswith("| ")]) == 14
+    assert main.count("| 2 × 4 |") == 12 and "| Feed × accumulation |" in main
+    assert "ft5k_nf4" not in main and "ft5k_nf4" in extra
+    assert "## Superseded" in extra and "| 8 × 1 |" in extra
     assert all(r.key in text for r in runs)
     assert "ineligible" in text.lower()
     assert "50.00% (1/2)" in text
@@ -246,3 +257,67 @@ def test_stage_c_requires_the_new_validation_choice(tmp_path, monkeypatch):
     monkeypatch.setattr(sweep, "action_bases", lambda *args: {})
     with pytest.raises(BenchmarkError, match="stage B2"):
         sweep.sweep(tmp_path, None, "C")
+
+
+def test_overnight_orders_keep_seed_seven_assignments():
+    from random import Random
+
+    original = adapters.note_order(5000)
+    assert adapters.training_order(5000, 7) == original
+    for seed in (8, 11):
+        rng = Random(seed)
+        expected = original.copy()
+        for i in (0, 1):
+            slots = original[i::2]
+            rng.shuffle(slots)
+            expected[i::2] = slots
+        assert adapters.training_order(5000, seed) == expected
+        assert expected != original
+
+
+def test_b2_only_restarts_training_once_on_cuda_oom():
+    torch = pytest.importorskip("torch")
+    run = plan("B2")[1]
+    state = sweep.initial(run, "sig")
+    calls, snapshots = [], []
+
+    def execute():
+        calls.append((state["micro"], state["accumulation_steps"]))
+        if len(calls) == 1:
+            state.update(trained_notes=512, steps=64)
+            raise torch.cuda.OutOfMemoryError("too little memory")
+        assert "trained_notes" not in state
+        assert state["long"] and state["quantized"] and state["seed"] == 7
+
+    sweep.b2_fit(run, state, lambda: snapshots.append(state.copy()), execute)
+    assert calls == [(2, 4), (1, 8)]
+    assert snapshots[-1]["feed_fallback"] and snapshots[-1]["micro"] == 1
+    assert sweep.configuration("B2", run, state)["accumulation_steps"] == 8
+    with pytest.raises(BenchmarkError):
+        sweep.configuration("C", run, state)
+
+    def fail():
+        raise torch.cuda.OutOfMemoryError("still too large")
+
+    with pytest.raises(torch.cuda.OutOfMemoryError):
+        sweep.b2_fit(run, state, lambda: None, fail)
+    state = sweep.initial(run, "sig")
+    state.update(trained=True)
+    with pytest.raises(torch.cuda.OutOfMemoryError):
+        sweep.b2_fit(run, state, lambda: None, fail)
+    assert state["micro"] == 2
+
+
+def test_selection_explains_tie_using_size_class():
+    from giwrvu.reports.prompts import selection_notes
+
+    runs = plan("B2")
+    ranked = [runs[i] for i in (4, 2, 1, 3, 0)]
+    states = {
+        run: {"metrics": {mode: {"exact": score} for mode in MODES}}
+        for run, score in zip(ranked, [462, 450, 446, 440, 399], strict=True)
+    }
+    report = selection_notes(ranked, states, 500)
+    assert all(run.key in report for run in ranked[:4])
+    assert "1.2" in report and "4.0" in report and "2B" in report
+    assert "short" in report.lower()

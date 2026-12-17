@@ -43,6 +43,18 @@ def note_order(n):
     return order
 
 
+def training_order(n, seed):
+    """Vary the ordering while preserving each example's seed-7 prompt mode."""
+    order = note_order(n)
+    if seed != SEED:
+        rng = Random(seed)
+        for start in (0, 1):
+            positions = order[start::2]
+            rng.shuffle(positions)
+            order[start::2] = positions
+    return order
+
+
 def examples(rows, prompts, tokenizer, end, long, *, order=None):
     if order is None:
         order = note_order(len(rows))
@@ -196,9 +208,10 @@ def train(base, tokenizer, run, rows, prompts, path, state, checkpoint):
 
     end = turn_end(tokenizer, base.generation_config.eos_token_id)
     path.mkdir(parents=True, exist_ok=True)
-    resume = path / "resume.pt"
+    resume = path / ("resume-1x8.pt" if state.get("feed_fallback") else "resume.pt")
     saved = restart.load(resume, state)
-    order = saved["order"] if "order" in saved else note_order(len(rows))
+    seed = state.get("seed", SEED)
+    order = saved["order"] if "order" in saved else training_order(len(rows), seed)
     data = examples(rows, prompts, tokenizer, end, run.long, order=order)
     base.requires_grad_(False)
     base.gradient_checkpointing_enable(
@@ -223,13 +236,21 @@ def train(base, tokenizer, run, rows, prompts, path, state, checkpoint):
 
         record_training_path(state, start, modeling_qwen3_5)
     state.setdefault("group_lengths_from", start)
-    state.setdefault("micro", FEED)
+    requested = state.setdefault("micro", FEED)
+    if (
+        requested not in (1, 2, 4, 8)
+        or state.get("accumulation_steps", BATCH // requested) * requested != BATCH
+    ):
+        raise BenchmarkError("Each training update must cover eight examples.")
     state["parameters"] = sum(p.numel() for p in params.values())
     state["mean_tokens"] = sum(len(p) + len(a) for p, a in data) / len(data)
     cuda = model.device.type == "cuda"
+    if not saved and seed != SEED:
+        # Initialize the adapter identically, then vary training randomness only.
+        torch.manual_seed(seed)
     restart.restore(saved, params, optimizer, scheduler, state)
     del saved
-    if state["micro"] != FEED:
+    if state["micro"] != requested:
         raise BenchmarkError("The unfinished adapter used a different feed size.")
     offset = start
     elapsed = state.get("train_seconds", 0)
