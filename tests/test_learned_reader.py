@@ -28,6 +28,8 @@ class Block:
 sys.meta_path.insert(0, Block())
 import giwrvu.cli
 import giwrvu.web.app
+import giwrvu.ml.sweep
+import giwrvu.ml.final
 """,
         ],
         check=False,

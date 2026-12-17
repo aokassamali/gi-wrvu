@@ -17,6 +17,7 @@ class Reading:
     flagged: frozenset[str] = frozenset()
     repeated_unflagged: frozenset[str] = frozenset()
     leftovers: bool = False
+    any_flags: bool = False
 
     @property
     def needs_fallback(self):
@@ -55,6 +56,7 @@ class MatcherReader:
             history=frozenset(a for span in result.history for a in span.action_ids),
             abstained=bool(flags & {"needs:unmapped", "needs:procedure_type"}),
             flagged=frozenset(flagged),
+            any_flags=bool(flags),
             repeated_unflagged=frozenset(done & flagged),
             leftovers=bool(flags & {"check:extra_words", "check:not_coded"}),
         )
