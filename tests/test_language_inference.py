@@ -122,3 +122,47 @@ def test_gemma_loads_the_text_parameters_from_multimodal_checkpoint():
         torch.equal(loaded.state_dict()[key], value)
         for key, value in original.state_dict().items()
     )
+
+
+def test_cpu_export_reloads_without_an_adapter_or_gpu(tmp_path):
+    torch = pytest.importorskip("torch")
+    hf = pytest.importorskip("transformers")
+    peft = pytest.importorskip("peft")
+    from giwrvu.ml.adapters import attach
+    from giwrvu.ml.export import merge
+
+    with torch.random.fork_rng(devices=[]):
+        torch.random.default_generator.manual_seed(7)
+        cfg = hf.LlamaConfig(
+            vocab_size=32,
+            num_hidden_layers=1,
+            num_attention_heads=2,
+            num_key_value_heads=1,
+            hidden_size=16,
+            intermediate_size=48,
+        )
+        base = hf.AutoModelForCausalLM.from_config(cfg)
+        base.save_pretrained(tmp_path / "base")
+        adapter = peft.get_peft_model(
+            base,
+            peft.LoraConfig(
+                r=2, target_modules=["q_proj", "v_proj"], init_lora_weights=False
+            ),
+        ).eval()
+        ids = torch.tensor([[1, 2, 3, 4]])
+        before = adapter(input_ids=ids).logits
+        adapter.save_pretrained(tmp_path / "adapter", save_embedding_layers=False)
+        fresh = hf.AutoModelForCausalLM.from_pretrained(
+            tmp_path / "base", device_map={"": "cpu"}, local_files_only=True
+        )
+        restored = attach(fresh, tmp_path / "adapter")
+        assert all(p.device.type == "cpu" for p in restored.parameters())
+        torch.testing.assert_close(before, restored(input_ids=ids).logits)
+        merge(restored, tmp_path)
+        reloaded = hf.AutoModelForCausalLM.from_pretrained(
+            tmp_path, local_files_only=True
+        )
+        assert reloaded.device.type == "cpu"
+        torch.testing.assert_close(
+            before, reloaded(input_ids=ids).logits, atol=1e-5, rtol=1e-5
+        )

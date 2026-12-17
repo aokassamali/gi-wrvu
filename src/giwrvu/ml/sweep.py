@@ -86,6 +86,18 @@ def select(runs, counts):
     return list(ranked.values())
 
 
+def requests(stage, full, sample):
+    if stage == "A":
+        return {"with_type": full, "without_type": sample}
+    if stage == "B":
+        return {"with_type": sample}
+    if stage == "C":
+        return {"with_type": full}
+    if stage == "D":
+        return {m: full for m in MODES}
+    raise BenchmarkError("Unknown scoring stage.")
+
+
 def output(root, stage, key):
     return local(root, f"bench/out/m6b2/{stage}/{key}.json")
 
@@ -208,13 +220,9 @@ def timed(state, write):
 
 
 def inference(root, run, state):
-    from peft import PeftModel
-
     model, tokenizer = load(root, run.name, state["quantized"])
     if run.size:
-        model = PeftModel.from_pretrained(
-            model, run.adapter(root), local_files_only=True
-        )
+        model = adapters.attach(model, run.adapter(root))
     return model.eval(), tokenizer
 
 

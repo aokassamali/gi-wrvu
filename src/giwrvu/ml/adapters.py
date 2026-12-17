@@ -16,6 +16,24 @@ TARGETS = ("q_proj", "v_proj")
 BATCH = 8
 
 
+def attach(base, path):
+    """Load local weights without redispatching Gemma's CPU table or the CPU export."""
+    from peft import (
+        LoraConfig,
+        get_peft_model,
+        load_peft_weights,
+        set_peft_model_state_dict,
+    )
+
+    config = LoraConfig.from_pretrained(path, local_files_only=True)
+    model = get_peft_model(base, config)
+    weights = load_peft_weights(str(path), device="cpu", local_files_only=True)
+    info = set_peft_model_state_dict(model, weights)
+    if info.unexpected_keys or any("lora_" in key for key in info.missing_keys):
+        raise BenchmarkError("Incomplete adapter weights.")
+    return model.eval()
+
+
 def examples(rows, prompts, tokenizer, end, long):
     order = list(range(len(rows)))
     Random(SEED).shuffle(order)

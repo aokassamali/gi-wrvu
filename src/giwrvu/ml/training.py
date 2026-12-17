@@ -6,7 +6,6 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from giwrvu.extract.benchmark import BenchmarkError
-from giwrvu.ml.tfidf import fit
 from giwrvu.reports.benchmark import action_bases
 
 
@@ -36,6 +35,8 @@ def _examples(folder, split, size=None):
 
 
 def train(root, catalog, sizes, seed):
+    from giwrvu.ml.tfidf import fit
+
     folder = root.resolve() / "bench/out"
     models = model_dir(root)
     models.mkdir(mode=0o700, parents=True, exist_ok=True)

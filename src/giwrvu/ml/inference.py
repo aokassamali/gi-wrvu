@@ -47,7 +47,7 @@ def keep_table_on_cpu(table):
     )
 
 
-def load(root, name, quantized):
+def load(root, name, quantized, *, cpu=False):
     import torch
     from transformers import (
         AutoModelForCausalLM,
@@ -99,14 +99,14 @@ def load(root, name, quantized):
     model, info = cls.from_pretrained(
         path,
         local_files_only=True,
-        dtype=torch.bfloat16,
-        device_map=device_map,
+        dtype=torch.float32 if cpu else torch.bfloat16,
+        device_map={"": "cpu"} if cpu else device_map,
         output_loading_info=True,
         **options,
     )
     if info["missing_keys"] or info["mismatched_keys"]:
         raise BenchmarkError(f"Incomplete text weights for {name}.")
-    if cls is Gemma4ForCausalLM:
+    if cls is Gemma4ForCausalLM and not cpu:
         keep_table_on_cpu(model.model.embed_tokens_per_layer)
     model.generation_config = GenerationConfig(
         do_sample=False,
