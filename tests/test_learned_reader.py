@@ -22,7 +22,7 @@ import sys
 class Block:
     def find_spec(self, fullname, path, target=None):
         if fullname.split('.')[0] in ('sklearn','scipy','numpy','joblib','threadpoolctl',
-                                      'torch','transformers','peft','bitsandbytes',
+                                      'torch','transformers','peft','bitsandbytes','fla','einops',
                                       'huggingface_hub','accelerate'):
             raise AssertionError(fullname)
 sys.meta_path.insert(0, Block())

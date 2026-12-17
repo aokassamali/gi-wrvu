@@ -25,6 +25,7 @@ dev = [
 ml = [
     "accelerate==1.14.0",
     "bitsandbytes==0.50.0 ; platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "flash-linear-attention[cuda]==0.6.1 ; platform_machine == 'x86_64' and sys_platform == 'linux'",
     "huggingface-hub>=1.5.0,<2",
     "numpy>=2.5.4,<3",
     "peft==0.20.0",

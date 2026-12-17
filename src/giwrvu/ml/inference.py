@@ -1,6 +1,8 @@
 """Text-only, local generation for the optional benchmark. Never execute remote code."""
 
 import os
+from contextlib import contextmanager, nullcontext
+from inspect import unwrap
 
 from giwrvu.extract.benchmark import BenchmarkError
 from giwrvu.ml.snapshots import CANDIDATES, environment, folder
@@ -142,13 +144,30 @@ def prefix_plan(batch):
     return width - 64, originals, indices
 
 
+@contextmanager
+def cpu_delta_rules():
+    """Transformers 5.15 picks FLA at import, even when the text model runs on CPU."""
+    from transformers.models.qwen3_5 import modeling_qwen3_5 as qwen
+
+    chunk = qwen.torch_chunk_gated_delta_rule
+    recurrent = qwen.torch_recurrent_gated_delta_rule
+    try:
+        qwen.torch_chunk_gated_delta_rule = unwrap(chunk)
+        qwen.torch_recurrent_gated_delta_rule = unwrap(recurrent)
+        yield
+    finally:
+        qwen.torch_chunk_gated_delta_rule = chunk
+        qwen.torch_recurrent_gated_delta_rule = recurrent
+
+
 def generate(model, tokenizer, batch):
     import torch
 
     padded = tokenizer.pad({"input_ids": batch}, padding=True, return_tensors="pt").to(
         model.device
     )
-    with torch.inference_mode():
+    cpu_qwen = model.device.type == "cpu" and model.config.model_type == "qwen3_5_text"
+    with torch.inference_mode(), cpu_delta_rules() if cpu_qwen else nullcontext():
         length, originals, indices = prefix_plan(batch)
         cache = None
         if length > 0 and len(originals) < len(batch):

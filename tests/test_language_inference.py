@@ -1,5 +1,7 @@
 """Exercise the real Transformers cache on tiny random CPU weights, offline."""
 
+from contextlib import nullcontext
+
 import pytest
 
 from giwrvu.ml import inference
@@ -134,10 +136,11 @@ def test_cpu_export_reloads_without_an_adapter_or_gpu(tmp_path, family):
     torch = pytest.importorskip("torch")
     hf = pytest.importorskip("transformers")
     peft = pytest.importorskip("peft")
-    from giwrvu.ml.adapters import attach
+    from giwrvu.ml.adapters import TARGETS, attach
     from giwrvu.ml.export import merge
 
-    with torch.random.fork_rng(devices=[]):
+    kernels = inference.cpu_delta_rules() if family == "qwen" else nullcontext()
+    with torch.random.fork_rng(devices=[]), kernels:
         torch.random.default_generator.manual_seed(7)
         cfg = tiny_config(hf, family)
         hf.AutoModelForCausalLM.from_config(cfg).save_pretrained(tmp_path / "base")
@@ -149,10 +152,16 @@ def test_cpu_export_reloads_without_an_adapter_or_gpu(tmp_path, family):
             peft.LoraConfig(
                 task_type="CAUSAL_LM",
                 r=2,
-                target_modules=["q_proj", "v_proj"],
+                target_modules=list(TARGETS),
                 init_lora_weights=False,
             ),
         ).eval()
+        trainable = [n for n, p in adapter.named_parameters() if p.requires_grad]
+        assert trainable and all(
+            n.startswith("base_model.model.model.layers.")
+            and any(f".self_attn.{target}.lora_" in n for target in TARGETS)
+            for n in trainable
+        )
         ids = torch.tensor([[1, 2, 3, 4]])
         before = adapter(input_ids=ids).logits
         adapter.save_pretrained(tmp_path / "adapter", save_embedding_layers=False)
@@ -170,3 +179,16 @@ def test_cpu_export_reloads_without_an_adapter_or_gpu(tmp_path, family):
         torch.testing.assert_close(
             before, reloaded(input_ids=ids).logits, atol=1e-5, rtol=1e-5
         )
+
+
+def test_qwen_cpu_kernels_restore_accelerated_dispatch_even_on_error():
+    pytest.importorskip("transformers")
+    from inspect import unwrap
+
+    from transformers.models.qwen3_5 import modeling_qwen3_5 as qwen
+
+    original = qwen.torch_chunk_gated_delta_rule
+    with pytest.raises(RuntimeError, match="interrupted"), inference.cpu_delta_rules():
+        assert qwen.torch_chunk_gated_delta_rule is unwrap(original)
+        raise RuntimeError("interrupted")
+    assert qwen.torch_chunk_gated_delta_rule is original
