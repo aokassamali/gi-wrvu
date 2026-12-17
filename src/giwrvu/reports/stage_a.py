@@ -46,7 +46,9 @@ def score_answers(rows, state, bases, ids, parser=parse_answer):
     return report, {key: tuple(values) for key, values in counts.items()}
 
 
-def render(reports, counts, states, pending):
+def render(reports, counts, states, pending, *, stages=None):
+    stages = stages or {}
+    title = {0: "Stage A", 1: "Stages A and B", 2: "Stages A, B and B2"}[len(stages)]
     runs = [
         (name, mode, report.runs["As coded", mode])
         for name, report in reports.items()
@@ -54,32 +56,30 @@ def render(reports, counts, states, pending):
     ]
     n = runs[0][2].total.cases
     lines = [
-        "# M6b2 · Stage A validation only",
+        f"# M6b2 · {title} · validation only",
         "",
-        "**Decision pending. No winner has been selected.**",
+        "**No winner has been selected.** The held-out test set remains sealed.",
         "",
-        "1. Rank by exact match with procedure type on test notes with no alias overlap.",
         (
-            "2. Exclude any reader below the matcher on the ten golden texts or above it on "
-            "any of the history, not-done or planned error rates."
+            "Exact match requires the full set of actions after M6a base-action normalization. "
+            "Model answers use strict parsing. The mean weights the scores with and without procedure type equally."
         ),
-        "3. Within one percentage point, prefer the smaller and faster reader.",
-        "4. Label the winner “provisional until scored on the physician's labelled notes”.",
         "",
-        "The test set remains sealed for final scoring. Stage A does not eliminate any candidate.",
+        *stages.values(),
+        "## Stage A · Untrained readers and baselines",
         "",
         (
             f"Each row uses {n:,} synthetic validation notes sampled with seed {SEED}. "
-            "The as-coded scores use M6a base normalization. TF-IDF was tuned on the larger validation set."
+            "TF-IDF was tuned on the larger validation set. Stage A did not eliminate any candidate."
         ),
         "",
-        "## Headline",
+        "### Headline",
         "",
         *_table(
             ("Reader", "Procedure type", *METRICS),
             ((name, mode, *run.total.row()) for name, mode, run in runs),
         ),
-        "## Mean validation exact match",
+        "### Mean validation exact match",
         "",
         *_table(
             ("Reader", "With type", "Without type", "Mean"),
@@ -91,7 +91,7 @@ def render(reports, counts, states, pending):
                 ]
             ),
         ),
-        "## By alias_overlap",
+        "### By alias_overlap",
         "",
         *_table(
             ("Overlap", "Reader", "Procedure type", *METRICS),
@@ -101,7 +101,7 @@ def render(reports, counts, states, pending):
                 for name, mode, run in runs
             ),
         ),
-        "## Distractor errors",
+        "### Distractor errors",
         "",
         *_table(
             ("Reader", "Procedure type", *MENTIONS.values()),
@@ -110,7 +110,7 @@ def render(reports, counts, states, pending):
                 for name, mode, run in runs
             ),
         ),
-        "## Output checks",
+        "### Output checks",
         "",
         (
             "Malformed answers abstain. Unknown ID occurrences are counted and removed. "
@@ -131,7 +131,7 @@ def render(reports, counts, states, pending):
                 for mode, (bad, unknown, empty) in by_mode.items()
             ),
         ),
-        "## Time and GPU memory",
+        "### Time and GPU memory",
         "",
         (
             "Wall time includes model loading and both context modes through each saved batch. "
@@ -158,14 +158,29 @@ def render(reports, counts, states, pending):
     ]
     if pending:
         lines.extend(["Stage A pending · " + ", ".join(pending), ""])
+    if "B" not in stages:
+        lines.append(
+            "- B · six 5k adapters, the Qwen 0.8B NF4 control and its long-prompt ablation."
+        )
+    if "B2" not in stages:
+        lines.append("- B2 · compare short and long prompts at 5k.")
     lines.extend(
         [
-            "- B · six 5k adapters, the Qwen 0.8B NF4 control and its long-prompt ablation.",
-            "- C · the three validation winners at 20k. D · the best of those at 50k.",
+            "- C · the three finalists at 20k. D · the best of those at 50k.",
             (
                 "- Final test and golden comparisons, combinations, agreement slices, per-action "
                 "recall, examples, CPU timing and export verification."
             ),
+            "",
+            "## Final decision rule",
+            "",
+            "1. Rank by exact match with procedure type on test notes with no alias overlap.",
+            (
+                "2. Exclude any reader below the matcher on the ten golden texts or above it on "
+                "any of the history, not-done or planned error rates."
+            ),
+            "3. Within one percentage point, prefer the smaller and faster reader.",
+            "4. Label the winner “provisional until scored on the physician's labelled notes”.",
             "",
         ]
     )
@@ -173,7 +188,9 @@ def render(reports, counts, states, pending):
 
 
 def validation_report(root, catalog):
+    from giwrvu.ml.sweep import VALIDATION_SIZE
     from giwrvu.ml.tfidf import TfidfReader
+    from giwrvu.reports.prompts import validation_sections
 
     rows = validation(root)
     path = root / "bench/action_sets.csv"
@@ -201,4 +218,5 @@ def validation_report(root, catalog):
         reports[state["reader"]] = report
         counts[state["reader"]] = summary
         states.append(state)
-    return render(reports, counts, states, pending)
+    stages = validation_sections(root, rows[:VALIDATION_SIZE], prompts.ids, bases)
+    return render(reports, counts, states, pending, stages=stages)

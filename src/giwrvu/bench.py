@@ -60,7 +60,7 @@ def add_bench(commands):
     )
     interim = operations.add_parser(
         "zero-report",
-        help="Compare Stage A validation results without touching the test split.",
+        help="Report validation for Stage A and completed B and B2 runs.",
     )
     interim.add_argument("--out", type=Path, default=Path("bench/out/report-m6b2.md"))
     train = operations.add_parser(
@@ -221,7 +221,7 @@ def run_bench(args, root):
                 from giwrvu.reports.stage_a import validation_report
 
                 tmp.write(validation_report(root, catalog))
-                summary = "Stage A validation report written."
+                summary = "M6b2 validation report written."
             elif args.operation == "build":
                 summary = _generate(args, root, catalog, tmp)
             else:
