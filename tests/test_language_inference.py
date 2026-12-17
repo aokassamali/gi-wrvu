@@ -5,11 +5,7 @@ import pytest
 from giwrvu.ml import inference
 
 
-@pytest.mark.parametrize("family", ["llama", "qwen", "gemma"])
-def test_cached_greedy_decode_matches_direct_decode(monkeypatch, family):
-    torch = pytest.importorskip("torch")
-    hf = pytest.importorskip("transformers")
-
+def tiny_config(hf, family):
     common = {
         "vocab_size": 64,
         "num_hidden_layers": 2,
@@ -41,6 +37,15 @@ def test_cached_greedy_decode_matches_direct_decode(monkeypatch, family):
             linear_num_key_heads=1,
             linear_num_value_heads=1,
         )
+
+    return cfg
+
+
+@pytest.mark.parametrize("family", ["llama", "qwen", "gemma"])
+def test_cached_greedy_decode_matches_direct_decode(monkeypatch, family):
+    torch = pytest.importorskip("torch")
+    hf = pytest.importorskip("transformers")
+    cfg = tiny_config(hf, family)
 
     class Tokens:
         pad_token_id = 0
@@ -124,7 +129,8 @@ def test_gemma_loads_the_text_parameters_from_multimodal_checkpoint():
     )
 
 
-def test_cpu_export_reloads_without_an_adapter_or_gpu(tmp_path):
+@pytest.mark.parametrize("family", ["llama", "qwen", "gemma"])
+def test_cpu_export_reloads_without_an_adapter_or_gpu(tmp_path, family):
     torch = pytest.importorskip("torch")
     hf = pytest.importorskip("transformers")
     peft = pytest.importorskip("peft")
@@ -133,20 +139,18 @@ def test_cpu_export_reloads_without_an_adapter_or_gpu(tmp_path):
 
     with torch.random.fork_rng(devices=[]):
         torch.random.default_generator.manual_seed(7)
-        cfg = hf.LlamaConfig(
-            vocab_size=32,
-            num_hidden_layers=1,
-            num_attention_heads=2,
-            num_key_value_heads=1,
-            hidden_size=16,
-            intermediate_size=48,
+        cfg = tiny_config(hf, family)
+        hf.AutoModelForCausalLM.from_config(cfg).save_pretrained(tmp_path / "base")
+        base = hf.AutoModelForCausalLM.from_pretrained(
+            tmp_path / "base", local_files_only=True
         )
-        base = hf.AutoModelForCausalLM.from_config(cfg)
-        base.save_pretrained(tmp_path / "base")
         adapter = peft.get_peft_model(
             base,
             peft.LoraConfig(
-                r=2, target_modules=["q_proj", "v_proj"], init_lora_weights=False
+                task_type="CAUSAL_LM",
+                r=2,
+                target_modules=["q_proj", "v_proj"],
+                init_lora_weights=False,
             ),
         ).eval()
         ids = torch.tensor([[1, 2, 3, 4]])
