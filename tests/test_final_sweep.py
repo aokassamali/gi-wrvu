@@ -17,12 +17,13 @@ def test_test_access_requires_final_selection_first(tmp_path):
         final(tmp_path, None, None, {})
 
 
-def test_test_allocations_share_ids_and_never_score_rejected_rates():
+def test_test_allocations_share_5k_ids_for_both_prompts():
     full = list(range(5000))
     sample = full[::5]
     for stage, typed, blind in [
         ("A", full, sample),
         ("B", sample, None),
+        ("B2", sample, None),
         ("C", full, None),
         ("D", full, full),
     ]:
@@ -130,13 +131,18 @@ def test_cpu_check_compares_raw_and_parsed_and_resumes(tmp_path, monkeypatch):
 
     from giwrvu.ml import export
 
-    run = Run(SMALL, 50000)
+    run = Run(SMALL, 50000, control="long")
     state = {
         "signature": "sig",
         "answers": {"with_type": {"one": answer("a"), "two": answer("a")}},
     }
     rows = [{"id": i, "text": i, "context": "ctx"} for i in ("one", "two")]
-    prompts = SimpleNamespace(ids={"a", "b"}, render=lambda t, c, long: t)
+
+    def render(t, c, *, long):
+        assert long
+        return t
+
+    prompts = SimpleNamespace(ids={"a", "b"}, render=render)
     monkeypatch.setattr(export, "cpu_model", lambda *args: (None, None))
     monkeypatch.setattr(export, "encode", lambda tokenizer, texts: texts)
     outputs = iter([" " + answer("a"), answer("b")])
@@ -146,31 +152,27 @@ def test_cpu_check_compares_raw_and_parsed_and_resumes(tmp_path, monkeypatch):
     assert export.cpu_check(tmp_path, run, state, rows, prompts) == saved
 
 
-def test_locked_test_plan_uses_six_zeros_eight_B_three_C_and_one_D(
-    tmp_path, monkeypatch
-):
+@pytest.fixture
+def finished(tmp_path, monkeypatch):
     from giwrvu.ml import final as scoring
-    from giwrvu.ml.language import CANDIDATES
-    from giwrvu.ml.stage_a import save
     from giwrvu.ml.sweep import digest, frozen, output, run_stage
 
     valid = [{"id": f"val-{i}"} for i in range(1000)]
     monkeypatch.setattr(scoring, "validation", lambda root: valid)
-    monkeypatch.setattr(scoring, "signature_for", lambda *args: "stage-a")
-    for name in CANDIDATES:
-        save(
-            output(tmp_path, "stage-a", name),
-            {"versions": {}, "complete": True, "signature": "stage-a"},
-        )
 
     def done(run, state, save):
-        count = 100 if run.rate == 0.0002 else 200
-        state["metrics"] = {m: {"exact": count} for m in MODES}
-        state["complete"] = True
+        if run in plan("B")[:2]:
+            state.update(micro=8, accumulation_steps=1)
+        count = (100 if run.rate == 0.0002 else 200) + (100 if run.long else 0)
+        state["metrics"] = {m: {"exact": count, "cases": 500} for m in MODES}
+        state["answers"] = {
+            m: {r["id"]: answer("hit") for r in valid[:500]} for m in MODES
+        }
+        state["complete"] = state["trained"] = True
         save()
 
     prior = ()
-    for stage in "BCD":
+    for stage in ("B", "B2", "C", "D"):
         run_stage(
             tmp_path,
             stage,
@@ -180,7 +182,93 @@ def test_locked_test_plan_uses_six_zeros_eight_B_three_C_and_one_D(
             sample=digest([valid[:500], {}]),
         )
         prior = frozen(tmp_path, stage)
+    return {s: output(tmp_path, s, "selection") for s in ("B", "B2", "C", "D")}
+
+
+def test_frozen_test_plan_pairs_finalist_prompts_includes_all_c_and_preserves_records(
+    tmp_path, finished
+):
+    from giwrvu.ml import final as scoring
+    from giwrvu.ml.sweep import frozen
+
+    before = {s: p.read_bytes() for s, p in finished.items()}
     readers, timings = scoring.locked(tmp_path, None, {})
     assert len(timings) == 21
-    assert [s for s, r, state in readers] == list("A" * 6 + "B" * 8 + "C" * 3 + "D")
-    assert {r.rate for s, r, state in readers if s == "C"} == {0.0001}
+    assert [s for s, _, _ in readers].count("C") == 7
+    assert len(readers) == 14
+    assert sum(r.control == "short_reference" for _, r, _ in readers) == 1
+    assert {r.rate for s, r, _ in readers if s == "C"} == {0.0001, 0.0002}
+    assert [r.long for s, r, _ in readers if s == "D"] == [True]
+    assert {(r.name, r.long) for _, r, _ in readers if r.size == 5000} == {
+        (r.name, long) for r in frozen(tmp_path, "B2")[:3] for long in (True, False)
+    }
+    assert all(r.variant != "nf4" for _, r, _ in readers)
+    assert all(state["micro"] == 2 for _, _, state in timings)
+    all_readers, _ = scoring.locked(tmp_path, None, {}, all_5k=True)
+    assert len(all_readers) == 21
+    assert sum(r.size == 5000 for _, r, _ in all_readers) == 13
+    assert {s: p.read_bytes() for s, p in finished.items()} == before
+
+
+@pytest.mark.parametrize(
+    "missing", ["finalists", "prompt", "micro", "accumulation_steps", "signatures", "D"]
+)
+def test_reject_incomplete_selection_before_opening_test(
+    tmp_path, finished, missing, monkeypatch
+):
+    from giwrvu.ml import final as scoring
+    from giwrvu.ml.stage_a import save
+
+    def forbid(*args):
+        pytest.fail("reached test rows")
+
+    monkeypatch.setattr(scoring, "test_rows", forbid)
+    path = finished["B2"]
+    record = json.loads(path.read_text())
+    if missing == "D":
+        path = finished["D"]
+        record = json.loads(path.read_text())
+        record["configurations"] = {}
+    elif missing in ("finalists", "signatures"):
+        del record[missing]
+    else:
+        del next(iter(record["configurations"].values()))[missing]
+    save(path, record)
+    with pytest.raises(BenchmarkError):
+        scoring.final(tmp_path, None, None, {})
+
+
+def test_final_validation_table_discloses_sample_and_unscored_readers(
+    tmp_path, finished
+):
+    from giwrvu.ml import final as scoring
+
+    readers, timings = scoring.locked(tmp_path, None, {})
+    report = Comparison([], [], [], set(), {})
+    from types import SimpleNamespace
+
+    for _, run, _ in readers:
+        report.results[run.key, "with_type"] = SimpleNamespace(
+            total=SimpleNamespace(exact=0.8)
+        )
+    text = "\n".join(report.curves(timings))
+    assert "validation only" in text and "—" in text
+    assert "one seed" in text and "4.0" in text
+    assert "B2" in text and "12" in text
+    assert all(run.key in text for _, run, _ in timings)
+    expanded = Comparison([], [], [], set(), {}, all_5k=True)
+    assert "--all-5k" in "\n".join(expanded.curves(timings))
+
+
+def test_all_5k_switch_is_test_only(monkeypatch, tmp_path):
+    import argparse
+
+    from giwrvu.bench import add_bench
+    from giwrvu.ml import sweep
+
+    parser = argparse.ArgumentParser()
+    add_bench(parser.add_subparsers())
+    opts = parser.parse_args(["bench", "sweep", "--stage", "test", "--all-5k"])
+    assert opts.all_5k
+    with pytest.raises(BenchmarkError, match="--stage test"):
+        sweep.sweep(tmp_path, None, "B2", all_5k=True)

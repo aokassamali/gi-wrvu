@@ -53,6 +53,11 @@ def add_bench(commands):
         choices=("pilot", "pilot-1k", "B", "B2", "C", "D", "test"),
         required=True,
     )
+    sweep.add_argument(
+        "--all-5k",
+        action="store_true",
+        help="With --stage test, include all 5k prompt pairs and the 4-bit control.",
+    )
     interim = operations.add_parser(
         "zero-report",
         help="Compare Stage A validation results without touching the test split.",
@@ -186,7 +191,7 @@ def run_bench(args, root):
         if args.operation == "sweep":
             from giwrvu.ml.sweep import sweep
 
-            sweep(root, catalog, args.stage)
+            sweep(root, catalog, args.stage, all_5k=args.all_5k)
             return 0
         if args.operation == "diagnose":
             from giwrvu.reports.diagnosis import run_diagnosis

@@ -374,15 +374,17 @@ def fit(root, run, rows, by_mode, prompts, bases, state, write):
     evaluate(root, run, state, by_mode, prompts, bases, checkpoint)
 
 
-def sweep(root, catalog, stage):
+def sweep(root, catalog, stage, *, all_5k=False):
+    if all_5k and stage != "test":
+        raise BenchmarkError("Use --all-5k only with --stage test.")
     try:
         with pause.interruptible():
-            _sweep(root, catalog, stage)
+            _sweep(root, catalog, stage, all_5k=all_5k)
     except pause.Paused as stop:
         print(stop, flush=True)
 
 
-def _sweep(root, catalog, stage):
+def _sweep(root, catalog, stage, *, all_5k=False):
     offline(root)
     sets = root / "bench/action_sets.csv"
     prompts = Prompts(catalog, sets)
@@ -390,7 +392,7 @@ def _sweep(root, catalog, stage):
     if stage == "test":
         from giwrvu.ml.final import final
 
-        return final(root, catalog, prompts, bases)
+        return final(root, catalog, prompts, bases, all_5k=all_5k)
     prior = {"C": "B2", "D": "C"}.get(stage)
     valid = validation(root)[
         : {"pilot": 32, "pilot-1k": 200}.get(stage, VALIDATION_SIZE)

@@ -13,11 +13,13 @@ from giwrvu.catalog import SPECIAL
 from giwrvu.extract.benchmark import BenchmarkError
 from giwrvu.extract.reader import MatcherReader, Reading
 from giwrvu.ml import pause
-from giwrvu.ml.language import CANDIDATES
 from giwrvu.ml.snapshots import local
-from giwrvu.ml.stage_a import MODES, SEED, save, signature_for, validation
+from giwrvu.ml.stage_a import MODES, SEED, save, validation
 from giwrvu.ml.sweep import (
+    TIE_POINTS,
+    VALIDATION_SIZE,
     Run,
+    configuration,
     digest,
     environment,
     evaluate,
@@ -31,42 +33,96 @@ from giwrvu.ml.sweep import (
 from giwrvu.reports.sweep import Comparison
 
 
-def locked(root, prompts, bases):
-    """Collect all timings, including the losing C rates. Only score the winners."""
-    frozen(root, "D")
-    valid = validation(root)
-    sample = digest([valid[:500], bases])
-    selected = {s: frozen(root, s, sample) for s in "BCD"}
-    runs = {
-        "A": [Run(name, 0) for name in CANDIDATES],
-        "B": plan("B"),
-        "C": plan("C", selected["B"]),
-        "D": plan("D", selected["C"]),
-    }
+def trials_for_stage(stage, manifest, prior):
+    """Read the exact refit keys from B2. Later stages inherit the winning prompt."""
+    configs = manifest["configurations"]
+    if stage != "B2":
+        return plan(stage, prior)
+    runs = [Run(**entry["run"]) for entry in configs.values()]
+    expected = plan("B") + plan("B2")
+    if (
+        len(runs) != len(expected)
+        or {Run(r.name, r.size, r.rate, r.variant) for r in runs} != set(expected)
+        or manifest.get("tie_points") != TIE_POINTS
+    ):
+        raise BenchmarkError("Check the complete B2 prompt comparison.")
+    return runs
+
+
+def locked(root, prompts, bases, *, all_5k=False):
+    """Check every saved choice before test access. Never change the selection."""
+    if not output(root, "D", "selection").is_file():
+        raise BenchmarkError("Complete --stage D first.")
+    valid = validation(root)[:VALIDATION_SIZE]
+    sample = digest([valid, bases])
+    ids = {row["id"] for row in valid}
     timings = []
     readers = []
-    for stage, trials in runs.items():
-        if stage != "A":
+    prior = []
+    finalists = set()
+    for stage in ("B2", "C", "D"):
+        try:
+            chosen = frozen(root, stage, sample)
             manifest = json.loads(output(root, stage, "selection").read_text())
-            if len(selected[stage]) != len({r.name for r in trials}) or not set(
-                selected[stage]
-            ) <= set(trials):
+            configs = manifest["configurations"]
+            signatures = manifest["signatures"]
+            trials = trials_for_stage(stage, manifest, prior)
+            keys = {run.key for run in trials}
+            eligible = {r for r in trials if r.variant in ("", "long")}
+            names = {r.name for r in eligible}
+            if (
+                set(configs) != keys
+                or set(signatures) != keys
+                or len(chosen) != len(names)
+                or {r.name for r in chosen} != names
+                or not set(chosen) <= eligible
+            ):
                 raise BenchmarkError(f"Check the Stage {stage} selection.")
-        for run in trials:
-            if stage == "A":
-                source = output(root, "stage-a", run.name)
-                state = json.loads(source.read_text())
-                signature = signature_for(
-                    CANDIDATES[run.name], state["versions"], valid, prompts
-                )
-            else:
-                state = json.loads(output(root, stage, run.key).read_text())
-                signature = manifest["signatures"][run.key]
-            if not state.get("complete") or state["signature"] != signature:
-                raise BenchmarkError(f"Finish {run.key} before final scoring.")
-            timings.append((stage, run, state))
-            if stage != "C" or run in selected["C"]:
-                readers.append((stage, run, state))
+            if stage == "B2":
+                if manifest.get("finalists") != [r.key for r in chosen[:3]]:
+                    raise BenchmarkError("Check the three saved Stage C finalists.")
+                finalists = {r.name for r in chosen[:3]}
+            for run in trials:
+                entry = configs[run.key]
+                source = entry["source"]
+                if source not in ("B", stage):
+                    raise BenchmarkError(f"Check the saved stage for {run.key}.")
+                path = output(root, source, run.key)
+                state = json.loads(path.read_text())
+                if (
+                    not state.get("complete")
+                    or not state.get("trained")
+                    or state["signature"] != signatures[run.key]
+                    or state["run"] != asdict(run)
+                    or configuration(stage, run, state) != entry
+                    or any(
+                        set(state["answers"][mode]) != ids
+                        or state["metrics"][mode]["cases"] != len(ids)
+                        for mode in MODES
+                    )
+                ):
+                    raise BenchmarkError(
+                        f"Check the saved validation record for {run.key}."
+                    )
+                item = (source, run, state)
+                timings.append(item)
+                if (
+                    stage != "B2"
+                    or all_5k
+                    or (run.name in finalists and run.variant != "nf4")
+                ):
+                    readers.append(item)
+            prior = chosen
+        except (
+            OSError,
+            KeyError,
+            TypeError,
+            AttributeError,
+            json.JSONDecodeError,
+        ) as exc:
+            raise BenchmarkError(
+                f"Incomplete Stage {stage} selection or run record."
+            ) from exc
     return readers, timings
 
 
@@ -174,10 +230,10 @@ def baselines(root, catalog, report, rows):
         report.baseline(name, answers, seconds)
 
 
-def final(root, catalog, prompts, bases):
-    readers, timings = locked(root, prompts, bases)
+def final(root, catalog, prompts, bases, *, all_5k=False):
+    readers, timings = locked(root, prompts, bases, all_5k=all_5k)
     full, sample, gold = test_rows(root)
-    report = Comparison(full, sample, gold, prompts.ids, bases)
+    report = Comparison(full, sample, gold, prompts.ids, bases, all_5k=all_5k)
     baselines(root, catalog, report, full + gold)
     for stage, run, source in readers:
         state = predictions(
