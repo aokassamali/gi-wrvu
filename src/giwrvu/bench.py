@@ -44,6 +44,9 @@ def add_bench(commands):
     zero.add_argument(
         "--max-batch", type=int, help="Reduce batch size on a shared GPU."
     )
+    operations.add_parser(
+        "diagnose", help="Audit saved Stage A replies offline without generation."
+    )
     interim = operations.add_parser(
         "zero-report",
         help="Compare Stage A validation results without touching the test split.",
@@ -174,6 +177,11 @@ def run_bench(args, root):
         return 0
     try:
         catalog = load_catalog(root / "catalog")
+        if args.operation == "diagnose":
+            from giwrvu.reports.diagnosis import run_diagnosis
+
+            run_diagnosis(root, catalog)
+            return 0
         if args.operation == "zero":
             from giwrvu.ml.stage_a import stage_a
 

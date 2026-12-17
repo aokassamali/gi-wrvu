@@ -31,13 +31,13 @@ class Pair:
         return self.typed if context else self.blind
 
 
-def score_answers(rows, state, bases, ids):
+def score_answers(rows, state, bases, ids, parser=parse_answer):
     report = Report(bases)
     counts = {mode: [0, 0, 0] for mode in MODES}
     for row in rows:
         answers = []
         for mode, key in zip(MODES, KEYS, strict=True):
-            reading, unknown = parse_answer(state["answers"][key][row["id"]], ids)
+            reading, unknown = parser(state["answers"][key][row["id"]], ids)
             counts[mode][0] += reading.abstained
             counts[mode][1] += unknown
             counts[mode][2] += not reading.abstained and not reading.actions
