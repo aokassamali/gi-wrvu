@@ -17,6 +17,15 @@ class Candidate:
     quantized: bool
 
 
+SIZES = {
+    "qwen35_08b": 0.8,
+    "qwen35_2b": 2,
+    "qwen35_4b": 4,
+    "minicpm5_1b": 1,
+    "minicpm5_2b": 2,
+    "gemma4_e2b": 2,
+}
+
 CANDIDATES = {
     "qwen35_08b": Candidate(
         "Qwen/Qwen3.5-0.8B", "2fc06364715b967f1860aea9cf38778875588b17", False

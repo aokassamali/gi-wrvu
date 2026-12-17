@@ -71,7 +71,7 @@ def cpu_check(root, run, state, rows, prompts):
         if i in result["answers"]:
             continue
         start = perf_counter()
-        prompt = prompts.render(row["text"], row["context"], long=False)
+        prompt = prompts.render(row["text"], row["context"], long=run.long)
         (answer,) = generate(model, tokenizer, encode(tokenizer, [prompt]))
         result["seconds"] += perf_counter() - start
         result["answers"][i] = answer

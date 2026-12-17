@@ -3,7 +3,7 @@
 from collections import defaultdict
 
 from giwrvu.extract.reader import MatcherPlus, MatcherThen
-from giwrvu.ml.language import parse_answer
+from giwrvu.ml.language import SIZES, parse_answer
 from giwrvu.ml.stage_a import MODES
 from giwrvu.ml.sweep import SMALL, Run, requests
 from giwrvu.reports.benchmark import (
@@ -22,14 +22,6 @@ from giwrvu.reports.learning import Agreement
 from giwrvu.reports.stage_a import Pair
 
 LABELS = dict(zip(MODES, TITLES, strict=True))
-SIZES = {
-    "qwen35_08b": 0.8,
-    "qwen35_2b": 2,
-    "qwen35_4b": 4,
-    "minicpm5_1b": 1,
-    "minicpm5_2b": 2,
-    "gemma4_e2b": 2,
-}
 
 
 def choose(choices):

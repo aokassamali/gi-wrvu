@@ -1,6 +1,5 @@
 """One pass of answer-only LoRA training. Imported only by the offline sweep."""
 
-import gc
 import json
 from importlib.metadata import version
 from inspect import getclosurevars
@@ -17,6 +16,7 @@ RANK = 8
 ALPHA = 16
 TARGETS = ("q_proj", "v_proj")
 BATCH = 8
+FEED = 2
 
 
 def attach(base, path):
@@ -159,34 +159,14 @@ def _step(model, tokenizer, batch, params, optimizer, state):
     import torch
 
     denominator = sum(len(answer) for _, answer in batch)
-    while True:
-        micro = state["micro"]
-        optimizer.zero_grad(set_to_none=True)
-        try:
-            loss = sum(
-                backward(model, group, tokenizer.pad_token_id, denominator)
-                for group in microbatches(batch, micro)
-            )
-            torch.nn.utils.clip_grad_norm_(
-                params.values(), 1.0, error_if_nonfinite=True
-            )
-            optimizer.step()
-            return loss
-        except torch.cuda.OutOfMemoryError:
-            if micro > 1:
-                state["micro"] = micro // 2
-                state["retries"].append(f"Training batch {micro} to {micro // 2}")
-            else:
-                # Only the long list can shrink. Never silently crop a note or label.
-                smaller = shorten(tokenizer, batch) if state["long"] else batch
-                if smaller == batch:
-                    raise
-                batch = smaller
-                state["retries"].append(
-                    f"Shortened training action list to fit {max(len(p) for p, _ in batch)} prompt tokens"
-                )
-        gc.collect()
-        torch.cuda.empty_cache()
+    optimizer.zero_grad(set_to_none=True)
+    loss = sum(
+        backward(model, group, tokenizer.pad_token_id, denominator)
+        for group in microbatches(batch, state["micro"])
+    )
+    torch.nn.utils.clip_grad_norm_(params.values(), 1.0, error_if_nonfinite=True)
+    optimizer.step()
+    return loss
 
 
 def record_training_path(state, offset, rules):
@@ -243,12 +223,14 @@ def train(base, tokenizer, run, rows, prompts, path, state, checkpoint):
 
         record_training_path(state, start, modeling_qwen3_5)
     state.setdefault("group_lengths_from", start)
-    state.setdefault("micro", 2 if run.long or state["quantized"] else BATCH)
+    state.setdefault("micro", FEED)
     state["parameters"] = sum(p.numel() for p in params.values())
     state["mean_tokens"] = sum(len(p) + len(a) for p, a in data) / len(data)
     cuda = model.device.type == "cuda"
     restart.restore(saved, params, optimizer, scheduler, state)
     del saved
+    if state["micro"] != FEED:
+        raise BenchmarkError("The unfinished adapter used a different feed size.")
     offset = start
     elapsed = state.get("train_seconds", 0)
     loss = None

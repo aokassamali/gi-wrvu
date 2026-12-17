@@ -11,7 +11,7 @@ from time import perf_counter
 from giwrvu.extract.benchmark import BenchmarkError
 from giwrvu.ml import adapters, pause
 from giwrvu.ml.inference import load, offline
-from giwrvu.ml.language import CANDIDATES, Prompts
+from giwrvu.ml.language import CANDIDATES, SIZES, Prompts
 from giwrvu.ml.snapshots import local
 from giwrvu.ml.stage_a import (
     MODES,
@@ -30,6 +30,9 @@ from giwrvu.reports.benchmark import action_bases
 RATE = 2e-4
 ALT_RATE = 1e-4
 SMALL = "qwen35_08b"
+VALIDATION_SIZE = 500
+TIE_POINTS = 4
+B2_MODELS = ("minicpm5_1b", "minicpm5_2b", "gemma4_e2b", "qwen35_2b", "qwen35_4b")
 
 
 @dataclass(frozen=True)
@@ -40,12 +43,17 @@ class Run:
     control: str = ""
 
     @property
+    def variant(self):
+        # The feed suffix keeps refits separate from the original adapters.
+        return self.control.removesuffix("feed2").rstrip("_")
+
+    @property
     def long(self):
-        return self.size == 0 or self.control == "long"
+        return self.size == 0 or self.variant == "long"
 
     @property
     def quantized(self):
-        return self.control == "nf4" or CANDIDATES[self.name].quantized
+        return self.variant == "nf4" or CANDIDATES[self.name].quantized
 
     @property
     def key(self):
@@ -68,30 +76,48 @@ def plan(stage, prior=()):
         return [Run(name, 5000) for name in CANDIDATES] + [
             Run(SMALL, 5000, control=c) for c in ("nf4", "long")
         ]
+    if stage == "B2":
+        return [Run(name, 5000, control="long") for name in B2_MODELS]
     if stage == "C":
-        return [
-            Run(r.name, 20000, rate) for r in prior[:3] for rate in (RATE, ALT_RATE)
+        finalists = prior[:3]
+        trials = [
+            Run(r.name, 20000, rate, r.variant)
+            for r in finalists
+            for rate in (RATE, ALT_RATE)
         ]
+        if len(finalists) == 3 and all(r.long for r in finalists):
+            trials.append(Run(finalists[0].name, 20000, control="short_reference"))
+        return trials
     if stage == "D":
-        return [Run(prior[0].name, 50000)]
+        return [Run(prior[0].name, 50000, control=prior[0].variant)]
     raise BenchmarkError("Unknown training stage.")
 
 
-def select(runs, counts):
-    # Equal-sized modes. Stable ties prefer the main learning rate and prior order.
+def select(runs, counts, *, stage="B"):
+    # Stable ties retain the original short prompt, then the main rate in C.
+    eligible = ("", "long") if stage in ("B2", "C", "D") else ("",)
+    totals = {r: sum(pair) for r, pair in zip(runs, counts, strict=True)}
     ranked = {}
-    for run, score in sorted(
-        zip(runs, counts, strict=True), key=lambda pair: -sum(pair[1])
-    ):
-        if not run.control:
+    for run in sorted(totals, key=totals.get, reverse=True):
+        if run.variant in eligible:
             ranked.setdefault(run.name, run)
-    return list(ranked.values())
+    winners = list(ranked.values())
+    if stage == "B2":
+        third, fourth = winners[2:4]
+        # Compare integer counts across the two equal-sized modes.
+        gap = totals[third] - totals[fourth]
+        if (
+            100 * gap <= TIE_POINTS * (2 * VALIDATION_SIZE)
+            and SIZES[fourth.name] < SIZES[third.name]
+        ):
+            winners[2:4] = fourth, third
+    return winners
 
 
 def requests(stage, full, sample):
     if stage == "A":
         return {"with_type": full, "without_type": sample}
-    if stage == "B":
+    if stage in ("B", "B2"):
         return {"with_type": sample}
     if stage == "C":
         return {"with_type": full}
@@ -126,6 +152,8 @@ def initial(run, signature):
         "batches": {m: [] for m in MODES},
         "metrics": {},
         "long": run.long,
+        "micro": adapters.FEED,
+        "accumulation_steps": adapters.BATCH // adapters.FEED,
         "quantized": run.quantized,
         "batch_limit": 32,
         "token_budget": 5400,
@@ -149,25 +177,85 @@ def resume(path, run, signature):
     return state
 
 
+def run_signature(inputs, run):
+    return digest([inputs, asdict(run), CANDIDATES[run.name].revision])
+
+
+def matched_runs(root, inputs, sample):
+    """Reuse the frozen Stage B runs at the fixed feed and refit the others."""
+    frozen(root, "B", sample)
+    matched = []
+    for run in plan("B"):
+        path = output(root, "B", run.key)
+        state = resume(path, run, run_signature(inputs, run))
+        if not state.get("complete"):
+            raise BenchmarkError(f"Complete Stage B for {run.key} first.")
+        if state.get("micro") != adapters.FEED:
+            print(
+                f"{run.key} · original feed {state.get('micro')} · separate refit",
+                flush=True,
+            )
+            run = Run(
+                run.name, run.size, run.rate, (run.control + "_feed2").lstrip("_")
+            )
+        matched.append(run)
+    return matched
+
+
+def configuration(stage, run, state):
+    """Describe exactly which saved adapter and validation record to use later."""
+    if (
+        state.get("micro") != adapters.FEED
+        or state.get("accumulation_steps", 4) != 4
+        or state.get("seed") != SEED
+        or state.get("quantized") != run.quantized
+        or state.get("long") != run.long
+    ):
+        raise BenchmarkError(f"Check the training settings for {run.key}.")
+    source = "B" if stage == "B2" and run in plan("B") else stage
+    return {
+        "run": asdict(run),
+        "source": source,
+        "prompt": "long" if run.long else "short",
+        "quantized": run.quantized,
+        "seed": SEED,
+        "micro": adapters.FEED,
+        "accumulation_steps": adapters.BATCH // adapters.FEED,
+    }
+
+
 def run_stage(root, stage, runs, inputs, execute, *, sample=None, modes=MODES):
     scores, missing, signatures = [], [], {}
+    states = {}
+    if stage == "B2":
+        runs = matched_runs(root, inputs, sample) + runs
     for run in runs:
-        path = output(root, stage, run.key)
-        signature = signatures[run.key] = digest(
-            [inputs, asdict(run), CANDIDATES[run.name].revision]
-        )
+        source = "B" if stage == "B2" and run in plan("B") else stage
+        path = output(root, source, run.key)
+        signature = signatures[run.key] = run_signature(inputs, run)
         state = resume(path, run, signature)
         if state.get("complete"):
             print(f"{run.key} · already complete", flush=True)
         else:
-            print(f"Starting {run.key} · {run.rate:g}", flush=True)
+            print(
+                f"Starting {run.key} · {run.rate:g} · feed {adapters.FEED} × {adapters.BATCH // adapters.FEED} · seed {SEED}",
+                flush=True,
+            )
             try:
                 execute(run, state, partial(save, path, state))
-            except (OSError, RuntimeError, ValueError) as exc:
-                print(f"{run.key} failed · {exc}", flush=True)
+            except pause.Paused:
+                raise
+            except Exception as exc:  # noqa: BLE001 - isolate failures of any model backend.
+                failure = f"{type(exc).__name__}: {exc}"
+                print(f"{run.key} failed · {failure}", flush=True)
+                state["complete"] = False
+                state.setdefault("failures", []).append(failure)
+                save(path, state)
             if not state.get("complete"):
                 missing.append(run.key)
                 continue
+        if stage in ("B2", "C", "D"):
+            states[run] = state
         counts = [state["metrics"][m]["exact"] for m in modes]
         scores.append(counts)
         print(f"{run.key} validation exact counts {counts}", flush=True)
@@ -175,16 +263,22 @@ def run_stage(root, stage, runs, inputs, execute, *, sample=None, modes=MODES):
         raise BenchmarkError("Rerun this stage to finish " + ", ".join(missing))
     if stage == "pilot-1k":
         return
-    ranking = select(runs, scores)
-    save(
-        output(root, stage, "selection"),
-        {
-            "ranked": [asdict(r) for r in ranking],
-            "signatures": signatures,
-            "sample": sample,
-        },
-    )
-    print("Validation order · " + ", ".join(r.key for r in ranking))
+    ranking = select(runs, scores, stage=stage)
+    manifest = {
+        "ranked": [asdict(r) for r in ranking],
+        "signatures": signatures,
+        "sample": sample,
+    }
+    if states:
+        manifest["configurations"] = {
+            r.key: configuration(stage, r, s) for r, s in states.items()
+        }
+    if stage == "B2":
+        manifest["tie_points"] = TIE_POINTS
+        manifest["finalists"] = [r.key for r in ranking[:3]]
+    save(output(root, stage, "selection"), manifest)
+    print("Selection order · " + ", ".join(r.key for r in ranking))
+    return states
 
 
 def environment():
@@ -270,22 +364,11 @@ def fit(root, run, rows, by_mode, prompts, bases, state, write):
 
     checkpoint = timed(state, write)
     path = run.adapter(root)
-    while not state.get("trained"):
-        try:
-            torch.manual_seed(SEED)
-            model, tokenizer = load(root, run.name, state["quantized"])
-            adapters.train(
-                model, tokenizer, run, rows, prompts, path, state, checkpoint
-            )
-        except torch.cuda.OutOfMemoryError:
-            if state["quantized"]:
-                checkpoint()
-                raise
-            state["quantized"] = True
-            state["retries"].append("Restarted in NF4 after exhausting bf16 memory")
-            (path / "resume.pt").unlink(missing_ok=True)
-            checkpoint()
-        model = tokenizer = None
+    if not state.get("trained"):
+        torch.manual_seed(SEED)
+        model, tokenizer = load(root, run.name, state["quantized"])
+        adapters.train(model, tokenizer, run, rows, prompts, path, state, checkpoint)
+        del model, tokenizer
         gc.collect()
         torch.cuda.empty_cache()
     evaluate(root, run, state, by_mode, prompts, bases, checkpoint)
@@ -308,8 +391,10 @@ def _sweep(root, catalog, stage):
         from giwrvu.ml.final import final
 
         return final(root, catalog, prompts, bases)
-    prior = {"C": "B", "D": "C"}.get(stage)
-    valid = validation(root)[: {"pilot": 32, "pilot-1k": 200}.get(stage, 500)]
+    prior = {"C": "B2", "D": "C"}.get(stage)
+    valid = validation(root)[
+        : {"pilot": 32, "pilot-1k": 200}.get(stage, VALIDATION_SIZE)
+    ]
     modes = ("with_type",) if stage == "pilot-1k" else MODES
     by_mode = {mode: valid for mode in modes}
     sample = digest([valid, bases])
@@ -334,7 +419,21 @@ def _sweep(root, catalog, stage):
     def execute(run, state, write):
         fit(root, run, rows, by_mode, prompts, bases, state, write)
 
-    run_stage(root, stage, runs, inputs, execute, sample=sample, modes=modes)
+    states = run_stage(root, stage, runs, inputs, execute, sample=sample, modes=modes)
+    if stage == "B2":
+        from giwrvu.reports.prompts import validation_table
+
+        finalists = frozen(root, stage, sample)[:3]
+        report = validation_table(valid, states, prompts.ids, bases)
+        report += "\nStage C finalists · " + ", ".join(r.key for r in finalists) + "\n"
+        if all(r.long for r in finalists):
+            report += (
+                f"Additional short-prompt comparison · {finalists[0].name} at 20,000\n"
+            )
+        local(root, "bench/out/m6b2/B2/validation.md").write_text(
+            report, encoding="utf-8"
+        )
+        print(report, flush=True)
     if stage == "pilot-1k":
         from giwrvu.reports.diagnosis import pilot_report
 
