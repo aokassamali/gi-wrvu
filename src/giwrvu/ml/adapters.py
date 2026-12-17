@@ -2,6 +2,8 @@
 
 import gc
 import json
+from importlib.metadata import version
+from inspect import getclosurevars
 from random import Random
 from time import perf_counter
 
@@ -135,6 +137,28 @@ def shorten(tokenizer, batch):
     return output
 
 
+def microbatches(batch, size):
+    """Minimize padding within one optimizer update, keeping its eight examples."""
+
+    def split(items):
+        return [items[i : i + size] for i in range(0, len(items), size)]
+
+    if size == 1 or len(batch) <= size:
+        return split(batch)
+
+    def padded_tokens(groups):
+        # collate pads prompts and answers separately.
+        return sum(
+            len(group)
+            * (max(len(p) for p, _ in group) + max(len(t) for _, t in group) - 1)
+            for group in groups
+        )
+
+    by_prompt = sorted(batch, key=lambda pair: (len(pair[0]), len(pair[1])))
+    by_answer = sorted(batch, key=lambda pair: (len(pair[1]), len(pair[0])))
+    return min((split(by_prompt), split(by_answer), split(batch)), key=padded_tokens)
+
+
 def _step(model, tokenizer, batch, params, optimizer, state):
     import torch
 
@@ -143,10 +167,8 @@ def _step(model, tokenizer, batch, params, optimizer, state):
         micro = state["micro"]
         optimizer.zero_grad(set_to_none=True)
         try:
-            for i in range(0, len(batch), micro):
-                backward(
-                    model, batch[i : i + micro], tokenizer.pad_token_id, denominator
-                )
+            for group in microbatches(batch, micro):
+                backward(model, group, tokenizer.pad_token_id, denominator)
             torch.nn.utils.clip_grad_norm_(
                 params.values(), 1.0, error_if_nonfinite=True
             )
@@ -167,6 +189,27 @@ def _step(model, tokenizer, batch, params, optimizer, state):
                 )
         gc.collect()
         torch.cuda.empty_cache()
+
+
+def record_training_path(state, offset, rules):
+    """Read the implementations captured at import by the pinned Transformers dispatcher."""
+
+    def backend(wrapper):
+        impl = getclosurevars(wrapper).nonlocals.get("implementation", wrapper)
+        if impl.__module__.startswith("fla."):
+            return f"fla {version('fla-core')}"
+        if impl.__module__.startswith("causal_conv1d"):
+            return "causal_conv1d"
+        return "torch"
+
+    entry = {
+        "offset": offset,
+        "chunk": backend(rules.torch_chunk_gated_delta_rule),
+        "recurrent": backend(rules.torch_recurrent_gated_delta_rule),
+        "conv1d": backend(rules.causal_conv1d_fn),
+    }
+    state.setdefault("training_paths", []).append(entry)
+    print("DeltaNet", entry, flush=True)
 
 
 def train(base, tokenizer, run, rows, prompts, path, state, checkpoint):
@@ -193,6 +236,11 @@ def train(base, tokenizer, run, rows, prompts, path, state, checkpoint):
     path.mkdir(parents=True, exist_ok=True)
     resume = path / "resume.pt"
     start = _resume(resume, params, optimizer, state["signature"], state["quantized"])
+    if run.name.startswith("qwen"):
+        from transformers.models.qwen3_5 import modeling_qwen3_5
+
+        record_training_path(state, start, modeling_qwen3_5)
+    state.setdefault("group_lengths_from", start)
     state.setdefault("micro", 2 if run.long or state["quantized"] else BATCH)
     state["parameters"] = sum(p.numel() for p in params.values())
     state["mean_tokens"] = sum(len(p) + len(a) for p, a in data) / len(data)

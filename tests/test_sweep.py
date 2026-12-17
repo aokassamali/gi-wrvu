@@ -174,3 +174,53 @@ def test_pilot_1k_uses_its_own_file_and_only_typed_validation(tmp_path, monkeypa
     text = (folder / "m6b2/pilot-1k/summary.md").read_text()
     assert text.count("\nbad\n") == 10
     assert "0/200" in text
+
+
+def test_microbatches_group_by_length_without_changing_optimizer_groups():
+    from giwrvu.ml.adapters import microbatches
+
+    batch = [([n] * n, [n]) for n in (10, 100, 11, 101, 14, 104, 13, 103)]
+    groups = microbatches(batch, 2)
+    assert [len(g) for g in groups] == [2] * 4
+    assert sorted(pair for group in groups for pair in group) == sorted(batch)
+    assert all(abs(len(a[0]) - len(b[0])) == 1 for a, b in groups)
+    assert microbatches(batch, 8) == [batch]
+    assert microbatches(batch, 1) == [[pair] for pair in batch]
+
+
+def test_grouping_bounds_both_prompt_and_target_padding_in_partial_batch():
+    from giwrvu.ml.adapters import microbatches
+
+    batch = [([0] * p, [1] * a) for p, a in [(2, 8), (4, 9), (2, 1), (4, 1), (4, 2)]]
+    groups = microbatches(batch, 2)
+    assert sorted(pair for group in groups for pair in group) == sorted(batch)
+    assert sum(len(collate(g, 0)[0][0]) * len(g) for g in groups) <= 2 * 12 + 2 * 4 + 5
+
+
+def test_qwen_records_selected_kernels_and_resume_position(monkeypatch):
+    from giwrvu.ml.adapters import record_training_path
+
+    def fallback():
+        pass
+
+    def bind(implementation):
+        def dispatch():
+            return implementation()
+
+        return dispatch
+
+    def chunk():
+        pass
+
+    chunk.__module__ = "fla.ops.gated_delta_rule.chunk"
+    rules = SimpleNamespace(
+        torch_chunk_gated_delta_rule=bind(chunk),
+        torch_recurrent_gated_delta_rule=bind(fallback),
+        causal_conv1d_fn=bind(fallback),
+    )
+    state = {}
+    monkeypatch.setattr("giwrvu.ml.adapters.version", lambda name: "0.6.1")
+    record_training_path(state, 2048, rules)
+    assert state["training_paths"] == [
+        {"offset": 2048, "chunk": "fla 0.6.1", "recurrent": "torch", "conv1d": "torch"}
+    ]
