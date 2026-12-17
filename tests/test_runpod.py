@@ -557,3 +557,22 @@ def test_gpu_gemma_placement_verified_for_both_phases(monkeypatch):
     weight.device = "cpu"
     with pytest.raises(ValueError):
         sweep.load_base(None, run, state, "training")
+
+
+def test_live_download_is_limited_to_published_artifacts():
+    from scripts.runpod import transfer
+
+    jobs = common.plan("20k")
+    names = common.artifacts(jobs[0])
+    info = {
+        "manifest": "ok",
+        "status": "running",
+        "jobs": {jobs[0].key: "finished", jobs[1].key: "running"},
+        "files": dict.fromkeys(names, "hash"),
+    }
+    with pytest.raises(ValueError):
+        transfer.result_files(info, "ok", jobs)
+    assert transfer.result_files(info, "ok", jobs, finished_only=True) == names
+    info["files"][jobs[1].key + "/record.json"] = "none"
+    with pytest.raises(ValueError):
+        transfer.result_files(info, "ok", jobs, finished_only=True)

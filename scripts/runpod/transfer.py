@@ -98,15 +98,20 @@ def connect(args, tmp):
     return exchange
 
 
-def result_files(info, digest, jobs):
-    if info.get("manifest") != digest or info["status"] not in {
-        "complete",
-        "failed_jobs",
-        "comparison_failed",
-        "paused",
-    }:
+def result_files(info, digest, jobs, *, finished_only=False):
+    live = finished_only and info["status"] == "running"
+    if info.get("manifest") != digest or (
+        not live
+        and info["status"]
+        not in {
+            "complete",
+            "failed_jobs",
+            "comparison_failed",
+            "paused",
+        }
+    ):
         raise ValueError("Wait for a closed queue record.")
-    expected = {"report.md"}
+    expected = set() if live else {"report.md"}
     if not info["jobs"].keys() <= {run.key for run in jobs}:
         raise ValueError("Unexpected job.")
     for job in jobs:
@@ -114,7 +119,7 @@ def result_files(info, digest, jobs):
             expected.update(common.artifacts(job))
         elif info["status"] == "complete":
             raise ValueError("Missing required adapter.")
-    if expected != info["files"].keys():
+    if not expected or expected != info["files"].keys():
         raise ValueError("Unexpected result manifest.")
     return expected
 
@@ -179,9 +184,9 @@ def save_verified(path, data):
         file.write(data)
 
 
-def pull(src, manifest, info, exchange, tmp):
+def pull(src, manifest, info, exchange, tmp, *, finished_only=False):
     jobs = common.plan(manifest["cycle"], manifest["winner"])
-    names = result_files(info, src.name, jobs)
+    names = result_files(info, src.name, jobs, finished_only=finished_only)
     unpack(exchange("pull", sorted(names)), tmp, info["files"])
     prompts, bases, valid = common.inputs(src)
     for job in jobs:
@@ -219,13 +224,12 @@ def pull(src, manifest, info, exchange, tmp):
         save_verified(dest / name, (tmp / name).read_bytes())
         if common.sha(common.safe(dest, name).read_bytes()) != info["files"][name]:
             raise ValueError("Local copy failed verification.")
-    save_verified(
-        out / "verified.json", json.dumps(info, indent=2, sort_keys=True).encode()
-    )
+    filename = "partial.json" if info["status"] == "running" else "verified.json"
+    save_verified(out / filename, json.dumps(info, indent=2, sort_keys=True).encode())
     print(
         info["status"],
         "verified receipt",
-        (out / "verified.json").relative_to(bundle.ROOT),
+        (out / filename).relative_to(bundle.ROOT),
     )
 
 
@@ -258,7 +262,14 @@ def run(args):
         else:
             info = json.loads(exchange("status"))
             if args.command == "pull":
-                pull(src, manifest, info, exchange, Path(directory))
+                pull(
+                    src,
+                    manifest,
+                    info,
+                    exchange,
+                    Path(directory),
+                    finished_only=args.finished_only,
+                )
             else:
                 if info.get("manifest", src.name) != src.name:
                     raise ValueError("Wrong queue.")

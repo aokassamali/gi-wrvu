@@ -164,6 +164,8 @@ def main():
             cmd.add_argument("--host", required=True)
             cmd.add_argument("--port", required=True, type=int)
             cmd.add_argument("--fingerprint", required=True)
+            if name == "pull":
+                cmd.add_argument("--finished-only", action="store_true")
             if name == "send":
                 cmd.add_argument("--deadline", required=True)
                 cmd.add_argument("--jobs", type=int, choices=(1, 2, 3), default=1)

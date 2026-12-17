@@ -111,6 +111,12 @@ For an unfinished queue, recheck actual spend, the same GPU and disk pricing. Ch
 
 After the plugin starts it, refresh the host fingerprint, port, address and deadline, rebuild `target` and repeat `send` with the original bundle. Completed jobs skip fitting. A failed comparison requires review before any retry. Never start without a new deadline.
 
+While a queue runs, the following optional copy collects only fully published jobs. It rechecks the weights, signatures and strict scores and saves a `partial.json` receipt. Leave the Pod and its disk intact.
+
+```bash
+"${m6pod[@]}" pull "${target[@]}" --finished-only
+```
+
 For retrieval alone, generate the 15-minute start request below and submit it with `pod-action`. Refresh `target`. Run `pull` immediately. Do not send a training message. The guard stops idle boots after ten minutes, or issue a stop through the plugin as soon as retrieval completes.
 
 ```bash
