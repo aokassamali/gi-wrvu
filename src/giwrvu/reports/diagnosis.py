@@ -23,6 +23,40 @@ THINK = re.compile(
 )
 
 
+def pilot_report(state, rows, ids):
+    """Show the first ten typed validation answers in the original seeded order."""
+    answers = state["answers"]["with_type"]
+    ordered = [answers[r["id"]] for r in rows]
+    valid = nonempty = recognized = 0
+    for raw in ordered:
+        reading, _ = parse_answer(raw, ids)
+        if not reading.abstained:
+            valid += 1
+            nonempty += bool(json.loads(raw)["done"])
+            recognized += bool(reading.actions)
+
+    def share(n, total):
+        return f"{n}/{total} ({n / total:.2%})" if total else "—"
+
+    exact = state["metrics"]["with_type"]["exact"]
+    lines = [
+        "# Qwen3.5-0.8B · 1,000-note pilot",
+        "",
+        f"- Training took {state['train_seconds']:.3f} s. Typed validation took {state['predict_seconds']:.3f} s.",
+        f"- Total recorded time was {state['seconds']:.3f} s. Peak allocation was {state['peak_mib']:,} MiB.",
+        f"- Strictly valid answers · {share(valid, len(rows))}",
+        f"- Valid answers with a nonempty done list · {share(nonempty, valid)}",
+        f"- Valid answers with a recognized done ID · {share(recognized, valid)}",
+        f"- Normalized exact matches · {share(exact, len(rows))}",
+        "",
+        "## First ten raw answers in validation order",
+        "",
+    ]
+    for row, raw in zip(rows[:10], ordered[:10], strict=True):
+        lines.extend([f"### {row['id']}", "", "~~~~", raw, "~~~~", ""])
+    return "\n".join(lines)
+
+
 def first_object(raw):
     decoder = json.JSONDecoder()
     for start, char in enumerate(raw):

@@ -1,6 +1,7 @@
 """Small scheduling and loss checks. No downloads, real models or test notes."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -130,3 +131,46 @@ def test_pressure_can_only_shorten_the_long_list():
     assert "".join(cropped[0][0]) == text.replace("b: y\nc: z\n", "")
     assert cropped[0][1] == [4, 5]
     assert shorten(Text(), cropped) == cropped
+
+
+def test_pilot_1k_uses_its_own_file_and_only_typed_validation(tmp_path, monkeypatch):
+    from giwrvu.ml import sweep
+
+    valid = [{"id": f"val-{i}"} for i in range(1000)]
+    monkeypatch.setattr(sweep, "offline", lambda root: None)
+    monkeypatch.setattr(sweep, "validation", lambda root: valid)
+    monkeypatch.setattr(sweep, "Prompts", lambda *args: SimpleNamespace(ids={"piece"}))
+    monkeypatch.setattr(sweep, "action_bases", lambda *args: {})
+    monkeypatch.setattr(sweep, "signature_for", lambda *args: "signature")
+    monkeypatch.setattr(sweep, "environment", dict)
+    folder = tmp_path / "bench/out"
+    folder.mkdir(parents=True)
+    (folder / "train-1000.jsonl").write_text(
+        "".join(json.dumps({"id": f"train-{i}"}) + "\n" for i in range(1000))
+    )
+    calls = []
+
+    def fake(root, run, rows, by_mode, prompts, bases, state, write):
+        assert run == sweep.Run(sweep.SMALL, 1000)
+        assert not run.quantized and not run.long
+        assert run.rate == plan("B")[0].rate
+        assert len(rows) == 1000 and rows[-1]["id"] == "train-999"
+        assert by_mode == {"with_type": valid[:200]}
+        calls.append(run.key)
+        state["answers"]["with_type"] = {
+            row["id"]: "bad" for row in by_mode["with_type"]
+        }
+        state["metrics"] = {"with_type": {"exact": 0}}
+        state["train_seconds"] = 1.0
+        state["predict_seconds"] = 2.0
+        state["complete"] = True
+        write()
+
+    monkeypatch.setattr(sweep, "fit", fake)
+    for _ in range(2):
+        sweep.sweep(tmp_path, None, "pilot-1k")
+    assert calls == ["qwen35_08b_ft1k"]
+    assert not sweep.output(tmp_path, "B", "selection").exists()
+    text = (folder / "m6b2/pilot-1k/summary.md").read_text()
+    assert text.count("\nbad\n") == 10
+    assert "0/200" in text

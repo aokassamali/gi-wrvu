@@ -49,7 +49,7 @@ def add_bench(commands):
     )
     sweep = operations.add_parser("sweep", help="Resume one offline M6b2 stage.")
     sweep.add_argument(
-        "--stage", choices=("pilot", "B", "C", "D", "test"), required=True
+        "--stage", choices=("pilot", "pilot-1k", "B", "C", "D", "test"), required=True
     )
     interim = operations.add_parser(
         "zero-report",

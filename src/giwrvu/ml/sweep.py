@@ -62,6 +62,8 @@ class Run:
 def plan(stage, prior=()):
     if stage == "pilot":
         return [Run(SMALL, 96)]
+    if stage == "pilot-1k":
+        return [Run(SMALL, 1000)]
     if stage == "B":
         return [Run(name, 5000) for name in CANDIDATES] + [
             Run(SMALL, 5000, control=c) for c in ("nf4", "long")
@@ -147,7 +149,7 @@ def resume(path, run, signature):
     return state
 
 
-def run_stage(root, stage, runs, inputs, execute, *, sample=None):
+def run_stage(root, stage, runs, inputs, execute, *, sample=None, modes=MODES):
     scores, missing, signatures = [], [], {}
     for run in runs:
         path = output(root, stage, run.key)
@@ -166,11 +168,13 @@ def run_stage(root, stage, runs, inputs, execute, *, sample=None):
             if not state.get("complete"):
                 missing.append(run.key)
                 continue
-        counts = [state["metrics"][m]["exact"] for m in MODES]
+        counts = [state["metrics"][m]["exact"] for m in modes]
         scores.append(counts)
         print(f"{run.key} validation exact counts {counts}", flush=True)
     if missing:
         raise BenchmarkError("Rerun this stage to finish " + ", ".join(missing))
+    if stage == "pilot-1k":
+        return
     ranking = select(runs, scores)
     save(
         output(root, stage, "selection"),
@@ -248,7 +252,7 @@ def evaluate(root, run, state, by_mode, prompts, bases, checkpoint):
     record()
 
 
-def fit(root, run, rows, valid, prompts, bases, state, write):
+def fit(root, run, rows, by_mode, prompts, bases, state, write):
     import torch
 
     checkpoint = timed(state, write)
@@ -271,9 +275,7 @@ def fit(root, run, rows, valid, prompts, bases, state, write):
         model = tokenizer = None
         gc.collect()
         torch.cuda.empty_cache()
-    evaluate(
-        root, run, state, {mode: valid for mode in MODES}, prompts, bases, checkpoint
-    )
+    evaluate(root, run, state, by_mode, prompts, bases, checkpoint)
 
 
 def sweep(root, catalog, stage):
@@ -286,11 +288,15 @@ def sweep(root, catalog, stage):
 
         return final(root, catalog, prompts, bases)
     prior = {"C": "B", "D": "C"}.get(stage)
-    valid = validation(root)[: 32 if stage == "pilot" else 500]
+    valid = validation(root)[: {"pilot": 32, "pilot-1k": 200}.get(stage, 500)]
+    modes = ("with_type",) if stage == "pilot-1k" else MODES
+    by_mode = {mode: valid for mode in modes}
     sample = digest([valid, bases])
     runs = plan(stage, frozen(root, prior, sample) if prior else ())
     size = runs[0].size
-    rows = _examples(root.resolve() / "bench/out", "train", max(size, 5000))[:size]
+    rows = _examples(
+        root.resolve() / "bench/out", "train", 5000 if stage == "pilot" else size
+    )[:size]
     inputs = digest(
         [
             signature_for(CANDIDATES[SMALL], environment(), valid, prompts),
@@ -305,6 +311,15 @@ def sweep(root, catalog, stage):
     )
 
     def execute(run, state, write):
-        fit(root, run, rows, valid, prompts, bases, state, write)
+        fit(root, run, rows, by_mode, prompts, bases, state, write)
 
-    run_stage(root, stage, runs, inputs, execute, sample=sample)
+    run_stage(root, stage, runs, inputs, execute, sample=sample, modes=modes)
+    if stage == "pilot-1k":
+        from giwrvu.reports.diagnosis import pilot_report
+
+        state = json.loads(output(root, stage, runs[0].key).read_text())
+        report = pilot_report(state, valid, prompts.ids)
+        local(root, "bench/out/m6b2/pilot-1k/summary.md").write_text(
+            report, encoding="utf-8"
+        )
+        print(report)

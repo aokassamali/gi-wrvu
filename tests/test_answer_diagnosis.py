@@ -58,3 +58,28 @@ def test_target_budget_counts_chat_end_and_all_labels():
 
     rows = [{"labels": json.loads(GOOD)}] * 2
     assert target_budget(tokenizer, rows) == (65, 1)
+
+
+def test_pilot_nonempty_done_uses_valid_denominator_and_counts_unknown_separately():
+    from giwrvu.reports.diagnosis import pilot_report
+
+    answers = {
+        "a": GOOD,
+        "b": GOOD.replace("piece", "absent"),
+        "c": GOOD.replace('["piece"]', "[]"),
+        "d": "broken",
+    }
+    state = {
+        "answers": {"with_type": answers},
+        "metrics": {"with_type": {"exact": 1}},
+        "train_seconds": 1,
+        "predict_seconds": 2,
+        "seconds": 4,
+        "peak_mib": 700,
+    }
+    text = pilot_report(state, [{"id": i} for i in reversed(answers)], IDS)
+    assert "3/4 (75.00%)" in text
+    assert "2/3 (66.67%)" in text
+    assert "1/3 (33.33%)" in text
+    assert "1/4 (25.00%)" in text
+    assert text.index("broken") < text.index(GOOD)
