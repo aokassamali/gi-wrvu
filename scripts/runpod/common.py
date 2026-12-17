@@ -9,6 +9,9 @@ from giwrvu.ml.language import CANDIDATES, Prompts
 from giwrvu.ml.training import _examples
 
 GATE = sweep.Run(sweep.SMALL, 5000, control="long")
+NF4_GATE = sweep.Run("minicpm5_2b", 5000, control="long")
+GATES = {GATE: 864, NF4_GATE: 894}
+NF4_SIGNATURE = "088803f80f2cfe38a23cc9a9760f8faf6a9c05d9650181bd0f2941232d50980c"
 GATE_SIGNATURE = "18e81719e88cdd48cad6d85734e84ade3f8d1e6ab46b499b443e8e99c6f4876e"
 SAMPLE = "f4679db41119e0dc2f96cc71b016d4bbfd477a5a669e86701ebafd88532f4ebf"
 MODULES = (
@@ -34,7 +37,7 @@ def plan(cycle, winner=None):
     ]
     jobs.append(sweep.Run("qwen35_4b", 20000))
     if cycle == "20k" and winner is None:
-        return [GATE, *jobs]
+        return [*GATES, *jobs]
     if cycle == "50k":
         for job in jobs:
             if job.key == winner:
@@ -42,12 +45,12 @@ def plan(cycle, winner=None):
     raise ValueError("Choose 20k or one separately approved 20k winner for 50k.")
 
 
-def comparable(counts):
-    # 448 + 416 strict exact matches across the two 500-note passes.
+def comparable(counts, job=GATE):
+    # Each reader has a separate two-mode baseline and a four-point margin.
     return (
         len(counts) == 2
         and all(0 <= n <= 500 for n in counts)
-        and abs(sum(counts) - 864) <= 40
+        and abs(sum(counts) - GATES[job]) <= 40
     )
 
 
@@ -140,7 +143,10 @@ def training(root, run, prompts, valid):
         ]
     )
     signature = sweep.run_signature(digest, run)
-    if run == GATE and signature != GATE_SIGNATURE:
+    if (
+        run in GATES
+        and signature != {GATE: GATE_SIGNATURE, NF4_GATE: NF4_SIGNATURE}[run]
+    ):
         raise ValueError("The gate no longer matches the local 5k run.")
     return rows, signature
 
@@ -162,6 +168,11 @@ def counts(run, record, bundle):
         and record["accumulation_steps"] == 4
     ):
         raise ValueError("Wrong training configuration or incomplete run.")
+    if run.name == "gemma4_e2b" and record.get("per_layer_embedding") != {
+        "training": "cuda:0",
+        "validation": "cuda:0",
+    }:
+        raise ValueError("Unverified Gemma table location.")
     result = []
     for mode in stage_a.MODES:
         m = record["metrics"][mode]

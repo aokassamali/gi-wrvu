@@ -22,7 +22,8 @@ def can_start(job, running, limit, total, free, host_free):
         and all(j.name != job.name for j in running)
         and total >= 10240 * (1 + len(running)) + 6144
         and free >= 10240 + 6144
-        and host_free >= 14000 * (1 + len(running))
+        and host_free >= 14000 + 4096 * len(running)
+        and (len(running) < 2 or (total - free + 12288) * 2**20 < 40_000_000_000)
     )
 
 
@@ -49,7 +50,14 @@ def capacity():
 
 
 def schedule(
-    jobs, limit, launch, finish, pausing, resources=capacity, sleep=time.sleep
+    jobs,
+    limit,
+    launch,
+    finish,
+    pausing,
+    resources=capacity,
+    sleep=time.sleep,
+    ready=lambda job: True,
 ):
     if not 1 <= limit <= 3:
         raise ValueError("Choose 1 to 3 jobs.")
@@ -57,25 +65,48 @@ def schedule(
     running = {}
     failures = []
     stopping = False
+    rejected = False
+    deferred = None
     while pending or running:
         if pausing() and not stopping:
             stopping = True
             pending.clear()
             for process in running.values():
                 process.send_signal(signal.SIGINT)
+        if len(running) == 3 and deferred is None and not stopping:
+            total, free, _ = resources()
+            if (total - free) * 2**20 >= 36_000_000_000:
+                deferred = next(reversed(running))
+                running[deferred].send_signal(signal.SIGINT)
+                limit = 2
         for job, process in list(running.items()):
             code = process.poll()
             if code is None:
                 continue
             del running[job]
             result = finish(job, code)
-            if job == common.GATE and (result is None or not common.comparable(result)):
-                return "paused" if stopping else "comparison_failed"
+            if job == deferred:
+                deferred = None
+                if not stopping and result is None:
+                    pending.insert(0, job)
+                continue
+            if (
+                job in common.GATES
+                and (result is None or not common.comparable(result, job))
+                and not stopping
+            ):
+                stopping = rejected = True
+                pending.clear()
+                for peer in running.values():
+                    peer.send_signal(signal.SIGINT)
             if result is None:
                 failures.append(job.key)
         while pending and len(running) < limit:
             job = pending[0]
-            if common.GATE in running:
+            if job not in common.GATES and (
+                any(j in common.GATES for j in running)
+                or not all(ready(j) for j in running)
+            ):
                 break
             if running:
                 try:
@@ -88,14 +119,18 @@ def schedule(
                 running[job] = launch(job)
             except OSError:
                 finish(job, 127)
-                if job == common.GATE:
-                    return "comparison_failed"
+                if job in common.GATES:
+                    for peer in running.values():
+                        peer.send_signal(signal.SIGINT)
+                    stopping = rejected = True
+                    pending.clear()
+                    break
                 failures.append(job.key)
                 continue
-            if job == common.GATE:
-                break
         if running:
             sleep(2)
+    if rejected:
+        return "comparison_failed"
     return "paused" if stopping else ("failed_jobs" if failures else "complete")
 
 
@@ -161,8 +196,30 @@ def supervise(root, bundle, limit):
         event(job, "finished")
         return counts
 
+    def ready(job):
+        # Let an earlier 20k fit complete its first update before starting another.
+        record = out / job.key / "record.json"
+        return (
+            record.is_file()
+            and json.loads(record.read_bytes()).get("trained_notes", 0) > 0
+        )
+
+    def measure():
+        total, free, host = capacity()
+        used = total - free
+        if used > info.get("gpu_peak_mib", 0):
+            info["gpu_peak_mib"] = used
+            stage_a.save(out / "status.json", info)
+        return total, free, host
+
     info["status"] = schedule(
-        jobs, limit, launch, finish, lambda: Path("/tmp/m6b2.pause").exists()
+        jobs,
+        limit,
+        launch,
+        finish,
+        lambda: Path("/tmp/m6b2.pause").exists(),
+        resources=measure,
+        ready=ready,
     )
     report = make_report(out, jobs, info)
     (out / "report.md").write_text(report)

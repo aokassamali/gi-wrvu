@@ -1,6 +1,6 @@
 # M6b2 · Synthetic validation on one Runpod GPU
 
-**Prepared locally. Deployment awaits approval.** These commands create local files. Only the authenticated Runpod plugin creates, starts, stops or deletes a Pod. A separate approval and a specific winning configuration are required for 50k. Keep the app, all case data and the held-out benchmark local.
+**Approved for two 5k gates and five 20k fits on one A40, with RTX A6000 as the sole fallback.** A 4090 and any 50k cycle need separate approval. The authenticated Runpod plugin handles provisioning and lifecycle. Keep all case data and the held-out benchmark local.
 
 ## Experiment
 
@@ -8,16 +8,17 @@ Train from the original public snapshots with `sweep.fit`. Preserve seed 7, feed
 
 | Order | Reader | Prompt | Notes | Method |
 | ---: | --- | --- | ---: | --- |
-| Gate | Qwen3.5-0.8B | Long | 5,000 | bf16 LoRA |
+| Gate 1 | Qwen3.5-0.8B | Long | 5,000 | bf16 LoRA |
+| Gate 2 | MiniCPM5-2B | Long | 5,000 | 4-bit QLoRA |
 | 1 | Qwen3.5-0.8B | Long | 20,000 | bf16 LoRA |
 | 2 | Qwen3.5-4B | Long | 20,000 | 4-bit QLoRA |
 | 3 | Gemma 4 E2B | Long | 20,000 | 4-bit QLoRA |
 | 4 | MiniCPM5-2B | Long | 20,000 | 4-bit QLoRA |
 | 5 | Qwen3.5-4B | Short | 20,000 | 4-bit QLoRA |
 
-The gate trains a new adapter on the Pod. The original scored 448 and 416 out of 500. Require 824–904 total correct out of 1,000 inclusive. An incomplete gate or an out-of-range result blocks every 20k fit and stops the Pod. Report the counts from the Pod logs. After the gate, a failed job is recorded and the queue continues. The original seven-run Stage C plan stays untouched.
+Train both gates concurrently using fresh adapters. Qwen originally scored 448 and 416 out of 500. Accept 824–904 total correct across both modes. MiniCPM5 originally scored 447 and 447. Accept 854–934. Both intervals include their endpoints. Failure of either gate interrupts its peer, blocks all 20k work and triggers Pod stop. A later individual failure is recorded and the queue continues. The seven-run Stage C plan remains separate.
 
-Run sequentially. Each worker has its own process, RNG, checkpoint, answer file and adapter. The optional `--jobs` cap is three. The supervisor checks device and host memory, isolates the gate and excludes simultaneous runs of the same base. Available memory influences the existing validation batch limits. Keep `--jobs 1` for this experiment unless identical results under overlap are established first. No savings from overlap enter the budget.
+Run sequentially. Each worker has its own process, RNG, checkpoint, answer file and adapter. The optional `--jobs` cap is three. The supervisor checks device and host memory, isolates the gate and excludes simultaneous runs of the same base. Available memory influences the existing validation batch limits. Keep `--jobs 3` for this experiment unless identical results under overlap are established first. No savings from overlap enter the budget.
 
 ## Budget and placement
 
@@ -33,11 +34,11 @@ The December 17 inventory changed between queries. The following are planning ra
 | RTX A6000 | 0.69 | 0.705 | 16.92 | 11.28 |
 | RTX 4090 | 0.89 | 0.905 | 21.72 | 14.48 |
 
-The [RTX 3070 measurements](M6b2.md#wall-clock-estimates-on-the-8-gib-rtx-3070) imply about 21.32 hours including the gate, and 15.70 hours for one later Qwen3.5-4B long 50k fit. The latter is a budgeting assumption. Add one hour per cycle for startup, the environment and downloads. At 1.5–2× local throughput on a 4090, estimate 11.7–15.2 hours for the first cycle and 8.8–11.5 for the second, about $18.56–24.14 together. At local throughput an A40 would cost about $23.61 together, with the 50k fit potentially requiring a resume. These scenarios are unmeasured. Recalculate from the gate and the first 20k timings.
+The [RTX 3070 measurements](M6b2.md#wall-clock-estimates-on-the-8-gib-rtx-3070) imply about 22.45 sequential hours including both gates, plus setup. Use elapsed Pod time for cost. Adding concurrent workers’ durations double counts overlap. Recalculate from the two gates and the first 512 notes of the first 20k fit.
 
-Enforce $0.95/hour including disks. Count prior actual charges for both cycles, restarts and storage in `--spent` each time. Reserve $15 for the second cycle and $3 for retrieval and stopped storage. At 4090 rates two full deadlines cost $36.20. Two 15-minute recovery boots and 96 combined stopped hours add at most about $2.19. That gives a planning ceiling of $38.39. The workflow rejects a fresh training plan exceeding the available allocation.
+Enforce $0.95/hour including disks. Count prior actual charges across cycles, restarts and storage in `--spent`. Reserve $15 for a separately approved second cycle and $3 for retrieval and stopped storage. The A40 costs up to $14.52 for the 24-hour first window, or $16.92 for the approved A6000 fallback. Keep the combined cost below $40.
 
-**Stopping releases compute and keeps charging for storage.** The 60 GB ordinary volume costs $12/month stopped, about $0.40/day. Retrieve promptly, ideally the same day. The 96 hours are a budget assumption, not a deletion timer. Watch the remaining budget if recovery takes longer. The plugin has no per-experiment spending cap and the workflow never discards unverified work. The ordinary disk is tied to the host and a GPU may be unavailable on restart. See [Runpod pricing](https://docs.runpod.io/pods/pricing) and [Pod lifecycle](https://docs.runpod.io/pods/manage-pods).
+**Stopping releases compute and keeps charging for storage.** The 60 GB ordinary volume costs $12/month stopped, about $0.40/day. Retrieve promptly, ideally the same day. Watch the remaining budget if recovery takes longer. The plugin has no per-experiment spending cap and the workflow never discards unverified work. The ordinary disk is tied to the host and a GPU may be unavailable on restart. See [Runpod pricing](https://docs.runpod.io/pods/pricing) and [Pod lifecycle](https://docs.runpod.io/pods/manage-pods).
 
 ## Exact outbound manifest
 
@@ -55,7 +56,7 @@ Set `BUNDLE` to the printed manifest directory name. The 20k archive has 23 file
 | `pyproject.toml`, `uv.lock` | Project metadata and locked package sources |
 | `bench/out/train-5000.jsonl`, `bench/out/train-20000.jsonl`, `bench/out/validation-500.jsonl` | Two frozen synthetic training files and only the 500 selected validation rows, with original row bytes |
 | `prompts.json` | Action IDs, already rendered action lists and normalization map |
-| `src/giwrvu/ml/{adapters,inference,language,pause,restart,snapshots,stage_a,sweep,training}.py` | Nine unchanged repository modules |
+| `src/giwrvu/ml/{adapters,inference,language,pause,restart,snapshots,stage_a,sweep,training}.py` | Nine repository modules, including the Gemma placement option |
 | `src/giwrvu/{catalog,extract/benchmark,extract/reader,reports/benchmark}.py` | Four generated minimal definitions for context names, errors, readings and normalization |
 | `scripts/runpod/{common.py,worker.py,runner.py,setup.sh}` | Validation-only queue and setup |
 | `manifest.json` | Checksums, byte count, cycle, validation fingerprint and bootstrap hashes |
@@ -68,7 +69,7 @@ Two small scripts travel separately. `guard.py` is the container command in the 
 | 20k | `7c9ee4b42c83b009f1884a1895a11ecce99faaa34d4a3251b29699639094b50c` |
 | B2 validation, 500 rows | `ee9b5ab1bc73881294f1e6c1bcd92d99414352ab490c4de6a90846a647c20f0a` |
 
-The packer checks the frozen original inputs, the scoring fingerprint and the original gate signature. The receiver checks each file before writing, the supervisor rechecks before setup, and the workers recheck before training. A mismatch blocks training.
+The packer checks the frozen original inputs, the scoring fingerprint and both original gate signatures. The receiver checks each file before writing, the supervisor rechecks before setup, and the workers recheck before training. A mismatch blocks training.
 
 ## After explicit approval
 
@@ -79,12 +80,12 @@ The packer checks the frozen original inputs, the scoring fingerprint and the or
 ```
 
 2. Submit the resulting local JSON once through the official `create-pod` tool. Retry a lost response with the same idempotency key after checking existing Pods. The request overrides the official image entry point, uses 40 GB container storage and 60 GB persistent storage at `/workspace` and exposes only SSH. No Jupyter, web service, global networking or network volume. The provider hard stop includes boot and transfer time.
-3. Read the provisioned Pod with the plugin. Capture its ID, public IP, mapped SSH port and UTC `stopAt` as `POD`, `HOST`, `PORT` and `DEADLINE`. Use authenticated `exec-pod` to get just the host fingerprint via `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256`. Store the SHA256 field in `FINGERPRINT`. SSH checks it before authentication. No agent forwarding. The registered public key is injected by Runpod. The private key stays local.
+3. Read the provisioned Pod with the plugin. Capture its ID, public IP, mapped SSH port and UTC `stopAt` as `POD`, `HOST`, `PORT` and `DEADLINE`. Use authenticated `exec-pod` to get just the host fingerprint via `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256`. Store the SHA256 field in `FINGERPRINT`. SSH checks it before authentication. No agent forwarding. The registered public key is injected by Runpod. The private key stays local. The guard sends an authenticated read-only GET for its own ID using the same Pod-scoped token as self-stop. It checks the identity and deadline and writes only these two fields to `/tmp/m6b2.verified`. Read that file with `exec-pod` and compare it to `get-pod` before sending the payload. The guard also checks the launch deadline against the verified time.
 4. Send the verified payload within ten minutes of container startup. The Pod waits for an explicit start message every boot. An idle boot stops automatically.
 
 ```bash
 target=(--bundle "$BUNDLE" --pod "$POD" --host "$HOST" --port "$PORT" --fingerprint "$FINGERPRINT")
-"${m6pod[@]}" send "${target[@]}" --deadline "$DEADLINE" --jobs 1
+"${m6pod[@]}" send "${target[@]}" --deadline "$DEADLINE" --jobs 3
 "${m6pod[@]}" status "${target[@]}"
 ```
 

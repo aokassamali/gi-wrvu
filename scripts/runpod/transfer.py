@@ -204,8 +204,8 @@ def pull(src, manifest, info, exchange, tmp):
             ):
                 raise ValueError("Strict validation mismatch.")
         if (
-            job == common.GATE
-            and not common.comparable(counts)
+            job in common.GATES
+            and not common.comparable(counts, job)
             and info["status"] != "comparison_failed"
         ):
             raise ValueError("Invalid comparison outcome.")

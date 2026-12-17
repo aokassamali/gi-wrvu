@@ -319,8 +319,19 @@ def timed(state, write):
     return checkpoint
 
 
+def load_base(root, run, state, phase):
+    if run.name != "gemma4_e2b" or not state.get("gemma_gpu_table"):
+        return load(root, run.name, state["quantized"])
+    model, tokenizer = load(root, run.name, state["quantized"], gemma_gpu_table=True)
+    device = str(model.model.embed_tokens_per_layer.weight.device)
+    state.setdefault("per_layer_embedding", {})[phase] = device
+    if device != "cuda:0":
+        raise BenchmarkError("Expected the per-layer embedding table on GPU 0.")
+    return model, tokenizer
+
+
 def inference(root, run, state):
-    model, tokenizer = load(root, run.name, state["quantized"])
+    model, tokenizer = load_base(root, run, state, "validation")
     if run.size:
         model = adapters.attach(model, run.adapter(root))
     return model.eval(), tokenizer
@@ -368,7 +379,7 @@ def fit(root, run, rows, by_mode, prompts, bases, state, write):
     path = run.adapter(root)
     if not state.get("trained"):
         torch.manual_seed(SEED)
-        model, tokenizer = load(root, run.name, state["quantized"])
+        model, tokenizer = load_base(root, run, state, "training")
         adapters.train(model, tokenizer, run, rows, prompts, path, state, checkpoint)
         del model, tokenizer
         gc.collect()

@@ -49,7 +49,7 @@ def keep_table_on_cpu(table):
     )
 
 
-def load(root, name, quantized, *, cpu=False):
+def load(root, name, quantized, *, cpu=False, gemma_gpu_table=False):
     import torch
     from transformers import (
         AutoModelForCausalLM,
@@ -81,7 +81,7 @@ def load(root, name, quantized, *, cpu=False):
     if cls is Gemma4ForCausalLM:
         options["key_mapping"] = GEMMA_TEXT_KEYS
         device_map = {
-            "model.embed_tokens_per_layer": "cpu",
+            "model.embed_tokens_per_layer": 0 if gemma_gpu_table else "cpu",
             "model.embed_tokens": 0,
             "model.layers": 0,
             "model.rotary_emb": 0,
@@ -93,7 +93,8 @@ def load(root, name, quantized, *, cpu=False):
     if quantized:
         options["quantization_config"] = BitsAndBytesConfig(
             load_in_4bit=True,
-            llm_int8_enable_fp32_cpu_offload=cls is Gemma4ForCausalLM,
+            llm_int8_enable_fp32_cpu_offload=cls is Gemma4ForCausalLM
+            and not gemma_gpu_table,
             bnb_4bit_quant_type="nf4",
             bnb_4bit_use_double_quant=True,
             bnb_4bit_compute_dtype=torch.bfloat16,
@@ -108,7 +109,7 @@ def load(root, name, quantized, *, cpu=False):
     )
     if info["missing_keys"] or info["mismatched_keys"]:
         raise BenchmarkError(f"Incomplete text weights for {name}.")
-    if cls is Gemma4ForCausalLM and not cpu:
+    if cls is Gemma4ForCausalLM and not cpu and not gemma_gpu_table:
         keep_table_on_cpu(model.model.embed_tokens_per_layer)
     model.generation_config = GenerationConfig(
         do_sample=False,

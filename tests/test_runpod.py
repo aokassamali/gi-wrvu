@@ -12,6 +12,7 @@ def test_only_five_after_comparison_and_separate_50k():
     jobs = common.plan("20k")
     assert [r.key for r in jobs] == [
         "qwen35_08b_ft5k_long",
+        "minicpm5_2b_ft5k_long",
         "qwen35_08b_ft20k_long",
         "qwen35_4b_ft20k_long",
         "gemma4_e2b_ft20k_long",
@@ -19,10 +20,10 @@ def test_only_five_after_comparison_and_separate_50k():
         "qwen35_4b_ft20k",
     ]
     assert all(r.rate == 0.0002 for r in jobs)
-    assert [r.quantized for r in jobs] == [False, False, True, True, True, True]
+    assert [r.quantized for r in jobs] == [False, True, False, True, True, True, True]
     with pytest.raises(ValueError):
         common.plan("50k")
-    assert common.plan("50k", jobs[2].key)[0].key == "qwen35_4b_ft50k_long"
+    assert common.plan("50k", jobs[3].key)[0].key == "qwen35_4b_ft50k_long"
     with pytest.raises(ValueError):
         common.plan("50k", jobs[0].key)
 
@@ -105,7 +106,7 @@ def test_strict_approved_plan(tmp_path):
 
 def test_isolated_process_limit_and_shared_base():
     jobs = common.plan("20k")
-    assert not runner.can_start(jobs[5], [jobs[2]], 3, 48000, 40000, 100000)
+    assert not runner.can_start(jobs[6], [jobs[3]], 3, 48000, 40000, 100000)
     assert not runner.can_start(jobs[3], [jobs[2]], 3, 16000, 15000, 80000)
     assert not runner.can_start(jobs[3], [jobs[2]], 1, 48000, 35000, 100000)
     assert runner.can_start(jobs[3], [jobs[2]], 2, 48000, 35000, 100000)
@@ -118,7 +119,7 @@ def test_watchdog_stops_on_failure_and_keeps_secrets_out_of_children(monkeypatch
     monkeypatch.setenv("RUNPOD_POD_ID", "podabc123")
     monkeypatch.setenv("HF_TOKEN", "synthetic")
 
-    def fail():
+    def fail(pod, key):
         assert "RUNPOD_API_KEY" not in guard.child_env()
         assert "HF_TOKEN" not in guard.child_env()
         raise ValueError
@@ -182,7 +183,13 @@ def test_queue_gate_and_failure_policy():
     assert queue({jobs[0]: (410, 413)}) == "comparison_failed"
     assert attempts == jobs[:1]
     attempts.clear()
-    assert queue({jobs[0]: (448, 416), jobs[2]: None}) == "failed_jobs"
+    assert queue({jobs[0]: (448, 416), jobs[1]: (427, 426)}) == "comparison_failed"
+    assert attempts == jobs[:2]
+    attempts.clear()
+    assert (
+        queue({jobs[0]: (448, 416), jobs[1]: (447, 447), jobs[2]: None})
+        == "failed_jobs"
+    )
     assert attempts == jobs
 
 
@@ -330,10 +337,11 @@ def test_job_pause_stops_new_launches():
             lambda *_: None,
             lambda: next(pauses),
             sleep=lambda _: None,
+            resources=lambda: (48000, 44000, 50000),
         )
         == "paused"
     )
-    assert signals == [signal.SIGINT]
+    assert signals == [signal.SIGINT, signal.SIGINT]
 
 
 def test_result_round_trip_with_fake_tensors(tmp_path, monkeypatch):
@@ -439,3 +447,113 @@ def test_deadline_signals_pause_then_stops_own_queue(tmp_path, monkeypatch):
     monkeypatch.setattr(guard.os, "killpg", lambda pid, sig: events.append((pid, sig)))
     guard.watch(Process(), 280)
     assert events == [False, True, (123, signal.SIGKILL)]
+
+
+@pytest.mark.parametrize(
+    "score,passed", [(853, False), (854, True), (894, True), (934, True), (935, False)]
+)
+def test_second_gate(score, passed):
+    assert (
+        common.comparable((score // 2, score - score // 2), common.NF4_GATE) is passed
+    )
+
+
+def test_two_parallel_gates_then_three_jobs_in_order():
+    jobs = common.plan("20k")
+    active = set()
+    starts = []
+    peaks = []
+
+    class Job:
+        def __init__(self, job):
+            self.job = job
+            self.remaining = 3 if job == common.NF4_GATE else 1
+
+        def poll(self):
+            self.remaining -= 1
+            return 0 if self.remaining <= 0 else None
+
+    def launch(job):
+        if job.size == 20000:
+            assert not active.intersection(common.GATES)
+        starts.append(job)
+        active.add(job)
+        peaks.append(len(active))
+        return Job(job)
+
+    def finish(job, code):
+        active.remove(job)
+        return (447, 447) if job == common.NF4_GATE else (448, 416)
+
+    outcome = runner.schedule(
+        jobs,
+        3,
+        launch,
+        finish,
+        lambda: False,
+        resources=lambda: (48000, 35000, 60000),
+        sleep=lambda _: None,
+    )
+    assert starts == jobs and outcome == "complete" and max(peaks) == 3
+    assert not runner.can_start(jobs[4], jobs[2:4], 3, 48000, 21000, 60000)
+
+
+def test_own_pod_deadline_check_uses_stop_identity(monkeypatch):
+    response = {"id": "self", "stopAt": control.utc(1900003600)}
+    seen = []
+
+    class Request:
+        status = 200
+
+        def request(self, method, url, headers):
+            assert headers["Authorization"] == "Bearer synthetic"
+            seen.append((method, url))
+
+        def getresponse(self):
+            return self
+
+        def read(self):
+            return json.dumps(response).encode()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        guard.http.client, "HTTPSConnection", lambda *args, **kw: Request()
+    )
+    assert guard.authenticate("self", "synthetic", 1900000000, 3600) == 1900003600
+    assert seen == [("GET", "/v2/pods/self")]
+    for field, value in [
+        ("id", "other"),
+        ("stopAt", None),
+        ("stopAt", control.utc(1900003601)),
+        ("stopAt", control.utc(1899999900)),
+    ]:
+        with pytest.raises(ValueError), monkeypatch.context() as patch:
+            patch.setitem(response, field, value)
+            guard.authenticate("self", "synthetic", 1900000000, 3600)
+
+
+def test_gpu_gemma_placement_verified_for_both_phases(monkeypatch):
+    from types import SimpleNamespace
+
+    from giwrvu.ml import sweep
+
+    run = next(j for j in common.plan("20k") if j.name == "gemma4_e2b")
+    state = {"quantized": True, "gemma_gpu_table": True}
+    weight = SimpleNamespace(device="cuda:0")
+    model = SimpleNamespace(
+        model=SimpleNamespace(embed_tokens_per_layer=SimpleNamespace(weight=weight))
+    )
+
+    def load(root, name, quantized, *, gemma_gpu_table):
+        assert quantized and gemma_gpu_table
+        return model, None
+
+    monkeypatch.setattr(sweep, "load", load)
+    for phase in ["training", "validation"]:
+        sweep.load_base(None, run, state, phase)
+        assert state["per_layer_embedding"][phase] == "cuda:0"
+    weight.device = "cpu"
+    with pytest.raises(ValueError):
+        sweep.load_base(None, run, state, "training")

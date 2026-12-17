@@ -8,6 +8,7 @@ import re
 import signal
 import subprocess
 import time
+from datetime import datetime
 from pathlib import Path
 
 GO = Path("/tmp/m6b2.go")
@@ -31,6 +32,27 @@ def child_env():
 
 def seconds_left(deadline, now, cap):
     return min(cap, deadline - now)
+
+
+def authenticate(pod, key, now, cap):
+    # Exercise exactly the identity and origin used for self-stop. Do not log a response body.
+    conn = http.client.HTTPSConnection("api.runpod.io", timeout=10)
+    try:
+        conn.request(
+            "GET", f"/v2/pods/{pod}", headers={"Authorization": "Bearer " + key}
+        )
+        response = conn.getresponse()
+        if response.status != 200:
+            raise ValueError(f"Pod authentication failed, HTTP {response.status}.")
+        data = json.loads(response.read())
+    finally:
+        conn.close()
+    if data.get("id") != pod or not data.get("stopAt"):
+        raise ValueError("Pod identity or stopAt not verified.")
+    end = datetime.fromisoformat(data["stopAt"])
+    if end.tzinfo is None or not now < end.timestamp() <= now + cap:
+        raise ValueError("Invalid provider deadline.")
+    return int(end.timestamp())
 
 
 def stop(pod, key):
@@ -115,14 +137,23 @@ def watch(proc, end):
         time.sleep(2)
 
 
-def serve():
+def serve(pod, key):
     started = time.monotonic()
     cap = int(os.environ["M6B2_SECONDS"])
     digest = os.environ["M6B2_MANIFEST"]
     if not re.fullmatch("[a-f0-9]{64}", digest) or not 0 < cap <= 86400:
         raise ValueError("Invalid deployment.")
     root = Path("/workspace/m6b2") / digest
-    pod = os.environ["RUNPOD_POD_ID"]
+    for retry in range(3):
+        try:
+            deadline = authenticate(pod, key, time.time(), cap)
+            break
+        except (OSError, http.client.HTTPException, ValueError):
+            if retry == 2:
+                raise
+            time.sleep(3)
+    print("Verified Pod-scoped GET", pod, "and stopAt", deadline, flush=True)
+    Path("/tmp/m6b2.verified").write_text(json.dumps({"pod": pod, "stopAt": deadline}))
     # Every boot, even after a crash, waits for fresh authorization to train.
     for path in (GO, PAUSE):
         path.unlink(missing_ok=True)
@@ -144,6 +175,8 @@ def serve():
     jobs = msg["jobs"]
     if msg["pod"] != pod or msg["bundle"] != digest or jobs not in (1, 2, 3):
         raise ValueError("Wrong launch request.")
+    if msg["deadline"] != deadline:
+        raise ValueError("Launch does not match verified provider deadline.")
     end = time.monotonic() + seconds_left(
         msg["deadline"], time.time(), cap - (time.monotonic() - started)
     )
@@ -184,7 +217,7 @@ def main():
     if not key or not re.fullmatch("[a-zA-Z0-9_-]+", pod):
         raise ValueError("Missing Pod credentials.")
     try:
-        serve()
+        serve(pod, key)
     finally:
         stop(pod, key)
 

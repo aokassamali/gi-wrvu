@@ -69,9 +69,13 @@ def execute(root, bundle, job):
         validation_sample=common.SAMPLE,
         hashes=manifest["files"],
         device=info["gpu"],
+        gemma_gpu_table=run.name == "gemma4_e2b",
     )
 
     def write():
+        if state.get("trained_notes") == 512 and "first_512_seconds" not in state:
+            state["first_512_seconds"] = state["train_seconds"]
+            print(job, "first 512 training seconds", state["train_seconds"], flush=True)
         stage_a.save(path, state)
 
     write()
