@@ -9,7 +9,7 @@ from importlib.metadata import version
 from time import perf_counter
 
 from giwrvu.extract.benchmark import BenchmarkError
-from giwrvu.ml import adapters
+from giwrvu.ml import adapters, pause
 from giwrvu.ml.inference import load, offline
 from giwrvu.ml.language import CANDIDATES, Prompts
 from giwrvu.ml.snapshots import local
@@ -230,7 +230,9 @@ def inference(root, run, state):
     return model.eval(), tokenizer
 
 
-def evaluate(root, run, state, by_mode, prompts, bases, checkpoint):
+def evaluate(
+    root, run, state, by_mode, prompts, bases, checkpoint, *, phase="validation"
+):
     import torch
 
     apply_limits(state, run.name, available_mib())
@@ -239,17 +241,28 @@ def evaluate(root, run, state, by_mode, prompts, bases, checkpoint):
     start = perf_counter()
     previous = state.get("predict_seconds", 0)
 
-    def record():
+    def record(mode):
         state["predict_seconds"] = round(previous + perf_counter() - start, 3)
-        checkpoint()
+        pause.boundary(state, phase, len(state["answers"][mode]), checkpoint, mode=mode)
 
     for mode, rows in by_mode.items():
-        _predict(model, tokenizer, rows, prompts, mode, state, record, long=run.long)
+        if pause.requested():
+            record(mode)
+        _predict(
+            model,
+            tokenizer,
+            rows,
+            prompts,
+            mode,
+            state,
+            partial(record, mode),
+            long=run.long,
+        )
         state["metrics"][mode] = summarize(
             rows, state["answers"][mode], bases, prompts.ids
         )
     state["complete"] = True
-    record()
+    record(mode)
 
 
 def fit(root, run, rows, by_mode, prompts, bases, state, write):
@@ -279,6 +292,14 @@ def fit(root, run, rows, by_mode, prompts, bases, state, write):
 
 
 def sweep(root, catalog, stage):
+    try:
+        with pause.interruptible():
+            _sweep(root, catalog, stage)
+    except pause.Paused as stop:
+        print(stop, flush=True)
+
+
+def _sweep(root, catalog, stage):
     offline(root)
     sets = root / "bench/action_sets.csv"
     prompts = Prompts(catalog, sets)

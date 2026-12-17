@@ -1,7 +1,9 @@
 """Only this last stage can open test notes. Never feed its scores back to training."""
 
 import json
+from dataclasses import asdict
 from functools import partial
+from hashlib import file_digest
 from pathlib import Path
 from random import Random
 from tempfile import NamedTemporaryFile
@@ -9,7 +11,8 @@ from time import perf_counter
 
 from giwrvu.catalog import SPECIAL
 from giwrvu.extract.benchmark import BenchmarkError
-from giwrvu.extract.reader import MatcherReader
+from giwrvu.extract.reader import MatcherReader, Reading
+from giwrvu.ml import pause
 from giwrvu.ml.language import CANDIDATES
 from giwrvu.ml.snapshots import local
 from giwrvu.ml.stage_a import MODES, SEED, save, signature_for, validation
@@ -97,29 +100,78 @@ def predictions(root, stage, run, source, full, sample, gold, prompts, bases):
     else:
         state["quantized"] = source["quantized"]
         checkpoint = timed(state, partial(save, path, state))
-        evaluate(root, run, state, jobs, prompts, bases, checkpoint)
+        evaluate(root, run, state, jobs, prompts, bases, checkpoint, phase="test")
     return state
+
+
+def baseline_answers(path, name, signature, rows, predict):
+    """Cache both modes of each CPU reader, including flags used for agreement."""
+    state = {
+        "signature": signature,
+        "reader": name,
+        "seconds": 0,
+        "answers": {m: {} for m in MODES},
+    }
+    if path.exists():
+        state = json.loads(path.read_text())
+        if signature != state["signature"]:
+            raise BenchmarkError(f"Check saved test inputs for {name}.")
+    write = partial(save, path, state)
+    for mode in MODES:
+        answers = state["answers"][mode]
+        todo = [r for r in rows if r["id"] not in answers]
+        for start in range(0, len(todo), 512):
+            batch = todo[start : start + 512]
+            pairs = [
+                (r["text"], r["context"] if mode == "with_type" else None)
+                for r in batch
+            ]
+            before = perf_counter()
+            values = list(predict(pairs))
+            state["seconds"] += perf_counter() - before
+            for row, value in zip(batch, values, strict=True):
+                answers[row["id"]] = {
+                    k: sorted(v) if isinstance(v, frozenset) else v
+                    for k, v in asdict(value).items()
+                }
+            pause.boundary(state, "test", len(answers), write, mode=mode)
+
+    def decode(values):
+        return Reading(
+            **{k: frozenset(v) if isinstance(v, list) else v for k, v in values.items()}
+        )
+
+    return {
+        m: {k: decode(v) for k, v in answers.items()}
+        for m, answers in state["answers"].items()
+    }, state["seconds"]
 
 
 def baselines(root, catalog, report, rows):
     from giwrvu.ml.tfidf import TfidfReader
 
     matcher = MatcherReader(catalog)
-    tfidf = TfidfReader.load(local(root, "private/models/m6b1/tfidf-50000.npz"))
-    for name, reader in (("matcher", matcher), ("tfidf 50000", tfidf)):
-        answers = {}
-        start = perf_counter()
-        for mode in MODES:
-            pairs = [
-                (r["text"], r["context"] if mode == "with_type" else None) for r in rows
-            ]
-            values = (
-                reader.predict(pairs)
-                if reader is tfidf
-                else (reader.read(*p) for p in pairs)
-            )
-            answers[mode] = {r["id"]: v for r, v in zip(rows, values, strict=True)}
-        report.baseline(name, answers, perf_counter() - start)
+    path = local(root, "private/models/m6b1/tfidf-50000.npz")
+    tfidf = TfidfReader.load(path)
+    with path.open("rb") as file:
+        weights = file_digest(file, "sha256").hexdigest()
+    catalog_files = {p.name: p.read_text() for p in (root / "catalog").glob("*.csv")}
+    for name, source, predict in (
+        (
+            "matcher",
+            catalog_files,
+            lambda pairs: (matcher.read(*pair) for pair in pairs),
+        ),
+        ("tfidf 50000", weights, tfidf.predict),
+    ):
+        answers, seconds = baseline_answers(
+            output(root, "test", name.replace(" ", "-")),
+            name,
+            digest([source, rows]),
+            rows,
+            predict,
+        )
+        report.baseline(name, answers, seconds)
 
 
 def final(root, catalog, prompts, bases):

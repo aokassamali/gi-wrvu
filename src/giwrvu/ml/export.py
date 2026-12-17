@@ -5,6 +5,7 @@ import json
 from time import perf_counter
 
 from giwrvu.extract.benchmark import BenchmarkError
+from giwrvu.ml import pause
 from giwrvu.ml.adapters import attach
 from giwrvu.ml.inference import encode, generate, load
 from giwrvu.ml.language import parse_answer
@@ -85,7 +86,9 @@ def cpu_check(root, run, state, rows, prompts):
             result["differences"].append(
                 {"id": i, "reading_changed": changed, "gpu": reference[i]}
             )
-        save(path, result)
+        pause.boundary(
+            result, "CPU scoring", result["count"], lambda: save(path, result)
+        )
         if result["count"] % 10 == 0:
             print(f"CPU check {result['count']}/{len(rows)}", flush=True)
     return result

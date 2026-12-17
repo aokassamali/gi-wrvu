@@ -8,6 +8,7 @@ from random import Random
 from time import perf_counter
 
 from giwrvu.extract.benchmark import BenchmarkError
+from giwrvu.ml import pause, restart
 from giwrvu.ml.inference import encode
 from giwrvu.ml.language import FIELDS
 from giwrvu.ml.stage_a import SEED
@@ -36,9 +37,15 @@ def attach(base, path):
     return model.eval()
 
 
-def examples(rows, prompts, tokenizer, end, long):
-    order = list(range(len(rows)))
+def note_order(n):
+    order = list(range(n))
     Random(SEED).shuffle(order)
+    return order
+
+
+def examples(rows, prompts, tokenizer, end, long, *, order=None):
+    if order is None:
+        order = note_order(len(rows))
     inputs, answers = [], []
     for i, at in enumerate(order):
         row = rows[at]
@@ -91,7 +98,9 @@ def backward(model, batch, pad, denominator):
     tokens, mask, labels = (
         torch.tensor(values, device=model.device) for values in collate(batch, pad)
     )
-    with torch.autocast("cuda", dtype=torch.bfloat16):
+    with torch.autocast(
+        "cuda", dtype=torch.bfloat16, enabled=model.device.type == "cuda"
+    ):
         logits = model(
             input_ids=tokens,
             attention_mask=mask,
@@ -100,22 +109,9 @@ def backward(model, batch, pad, denominator):
             logits_to_keep=labels.size(1),
         ).logits
         loss = cross_entropy(logits.flatten(0, 1), labels.flatten(), reduction="sum")
-    (loss / denominator).backward()
-
-
-def _resume(path, params, optimizer, signature, quantized):
-    import torch
-
-    if not path.exists():
-        return 0
-    saved = torch.load(path, map_location="cpu", weights_only=True)
-    if saved["signature"] != signature or saved["quantized"] != quantized:
-        raise BenchmarkError("Adapter restart does not match the current run.")
-    with torch.no_grad():
-        for name, p in params.items():
-            p.copy_(saved["params"][name])
-    optimizer.load_state_dict(saved["optimizer"])
-    return saved["offset"]
+    normalized = loss / denominator
+    normalized.backward()
+    return normalized.detach()
 
 
 def shorten(tokenizer, batch):
@@ -167,13 +163,15 @@ def _step(model, tokenizer, batch, params, optimizer, state):
         micro = state["micro"]
         optimizer.zero_grad(set_to_none=True)
         try:
-            for group in microbatches(batch, micro):
+            loss = sum(
                 backward(model, group, tokenizer.pad_token_id, denominator)
+                for group in microbatches(batch, micro)
+            )
             torch.nn.utils.clip_grad_norm_(
                 params.values(), 1.0, error_if_nonfinite=True
             )
             optimizer.step()
-            return
+            return loss
         except torch.cuda.OutOfMemoryError:
             if micro > 1:
                 state["micro"] = micro // 2
@@ -217,7 +215,11 @@ def train(base, tokenizer, run, rows, prompts, path, state, checkpoint):
     from peft import LoraConfig, get_peft_model
 
     end = turn_end(tokenizer, base.generation_config.eos_token_id)
-    data = examples(rows, prompts, tokenizer, end, run.long)
+    path.mkdir(parents=True, exist_ok=True)
+    resume = path / "resume.pt"
+    saved = restart.load(resume, state)
+    order = saved["order"] if "order" in saved else note_order(len(rows))
+    data = examples(rows, prompts, tokenizer, end, run.long, order=order)
     base.requires_grad_(False)
     base.gradient_checkpointing_enable(
         gradient_checkpointing_kwargs={"use_reentrant": False}
@@ -233,9 +235,9 @@ def train(base, tokenizer, run, rows, prompts, path, state, checkpoint):
     model = get_peft_model(base, config).train()
     params = {name: p for name, p in model.named_parameters() if p.requires_grad}
     optimizer = torch.optim.AdamW(params.values(), lr=run.rate, weight_decay=0.0)
-    path.mkdir(parents=True, exist_ok=True)
-    resume = path / "resume.pt"
-    start = _resume(resume, params, optimizer, state["signature"], state["quantized"])
+    # The protocol uses a constant rate. Keep its step position explicit.
+    scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: 1.0)
+    start = saved.get("offset", 0)
     if run.name.startswith("qwen"):
         from transformers.models.qwen3_5 import modeling_qwen3_5
 
@@ -244,34 +246,53 @@ def train(base, tokenizer, run, rows, prompts, path, state, checkpoint):
     state.setdefault("micro", 2 if run.long or state["quantized"] else BATCH)
     state["parameters"] = sum(p.numel() for p in params.values())
     state["mean_tokens"] = sum(len(p) + len(a) for p, a in data) / len(data)
-    torch.cuda.synchronize()
+    cuda = model.device.type == "cuda"
+    restart.restore(saved, params, optimizer, scheduler, state)
+    del saved
+    offset = start
+    elapsed = state.get("train_seconds", 0)
+    loss = None
+
+    def persist():
+        restart.save(resume, state, params, optimizer, scheduler, order, cuda)
+        checkpoint()
+
+    if cuda:
+        torch.cuda.synchronize()
     before = perf_counter()
-    previous = state.get("train_seconds", 0)
-    for i in range(start, len(data), BATCH):
-        _step(model, tokenizer, data[i : i + BATCH], params, optimizer, state)
-        offset = min(i + BATCH, len(data))
-        if offset % 512 == 0 or offset == len(data) or i == start:
-            torch.cuda.synchronize()
-            state["train_seconds"] = round(previous + perf_counter() - before, 3)
-            if offset < len(data):
-                tmp = resume.with_suffix(".tmp")
-                torch.save(
-                    {
-                        "params": params,
-                        "optimizer": optimizer.state_dict(),
-                        "offset": offset,
-                        "signature": state["signature"],
-                        "quantized": state["quantized"],
-                    },
-                    tmp,
-                )
-                tmp.replace(resume)
-            checkpoint()
+    while offset < len(data):
+        if not pause.requested():
+            batch = data[offset : offset + BATCH]
+            loss = _step(model, tokenizer, batch, params, optimizer, state)
+            scheduler.step()
+            offset += len(batch)
+        if (
+            offset % 512 == 0
+            or offset == len(data)
+            or offset == start + BATCH
+            or pause.requested()
+        ):
+            if cuda:
+                torch.cuda.synchronize()
+            elapsed += perf_counter() - before
+            state.update(
+                train_seconds=round(elapsed, 6),
+                trained_notes=offset,
+                steps=scheduler.last_epoch,
+            )
+            if loss is not None:
+                state["loss"] = loss.item()
+            pause.boundary(state, "training", offset, persist)
             print(
-                f"{run.key} trained {offset}/{len(data)} · {state['train_seconds']} s · {state['peak_mib']} MiB",
+                f"{run.key} trained {offset}/{len(data)} · {elapsed:.3f} s · {state['peak_mib']} MiB",
                 flush=True,
             )
+            before = perf_counter()
     model.save_pretrained(path, save_embedding_layers=False)
     state["trained"] = True
-    checkpoint()
-    resume.unlink(missing_ok=True)
+
+    def finish():
+        checkpoint()
+        resume.unlink(missing_ok=True)
+
+    pause.boundary(state, "training", offset, finish)
