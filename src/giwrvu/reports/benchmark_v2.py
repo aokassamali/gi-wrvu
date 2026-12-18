@@ -36,6 +36,10 @@ class Counts:
             key = "diagnosis read as a procedure"
             self.opportunities[key] += 1
             self.errors[key] += bool(done - set(BASE.values()))
+            if target := row.get("confusable_with"):
+                specific = "named confusable procedure"
+                self.opportunities[specific] += 1
+                self.errors[specific] += target in done
 
     def row(self):
         return [rate(self.exact, self.total), rate(self.coded, self.total)]
@@ -55,8 +59,9 @@ class Validation:
         sections = [
             "# Matcher · benchmark v2 validation",
             self.headline(),
+            "Earlier synthetic reports use benchmark v1. The style mixture and reading conventions changed for benchmark v2.",
             "Exact match uses displayed Done, before coding defaults. The secondary column counts retained incomplete exams. Bare and exam_only_bare require a supplied type.",
-            "A diagnosis read as a procedure means any non-base action displayed as Done on an exam_only style, including normal findings. The three other error rates count individual distractor actions displayed as Done.",
+            "A diagnosis read as a procedure means any non-base action displayed as Done on an exam_only style, including normal findings. This can include a distractor. The narrower rate counts only the action named in confusable_with among exam-only rows where that field is populated. History, not_done and planned count individual distractor actions displayed as Done.",
         ]
         for mode, values in self.modes.items():
             main = values["Overall"]

@@ -5,7 +5,6 @@ from typing import Protocol
 
 from giwrvu.catalog import SPECIAL, Catalog
 from giwrvu.extract.matcher import Matcher
-from giwrvu.extract.phrases import BASE
 
 
 @dataclass(frozen=True)
@@ -38,6 +37,8 @@ class Reader(Protocol):
 
 
 class MatcherReader:
+    """Keep the raw and flag-aware benchmark v1 views. V2 uses display.groups."""
+
     def __init__(self, catalog: Catalog):
         self.matcher = Matcher(catalog)
 
@@ -53,8 +54,7 @@ class MatcherReader:
                 done.add(action.action_id)
         flags = set(result.flags)
         return Reading(
-            actions=frozenset(done | (flagged & set(BASE.values()))),
-            not_done=frozenset(flagged - set(BASE.values())),
+            actions=frozenset(done | flagged),
             history=frozenset(a for span in result.history for a in span.action_ids),
             planned=frozenset(a for span in result.planned for a in span.action_ids),
             abstained=bool(flags & {"needs:unmapped", "needs:procedure_type"}),
