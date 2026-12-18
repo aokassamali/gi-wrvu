@@ -1,6 +1,6 @@
 # M6b2 · Synthetic validation on one Runpod GPU
 
-**Approved for two 5k gates and five 20k fits on one A40, with RTX A6000 as the sole fallback.** A 4090 and any 50k cycle need separate approval. The authenticated Runpod plugin handles provisioning and lifecycle. Keep all case data and the held-out benchmark local.
+**The two 5k gates and five 20k results are complete.** See the [validation results](M6b2.md#verified-20k-results). Keep the original Pod stopped with its disk intact. The replacement was deleted after verification. A 4090 and any 50k cycle need separate approval. The authenticated Runpod plugin handles provisioning and lifecycle. Keep all case data and the held-out benchmark local.
 
 ## Experiment
 
