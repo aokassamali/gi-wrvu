@@ -576,3 +576,30 @@ def test_live_download_is_limited_to_published_artifacts():
     info["files"][jobs[1].key + "/record.json"] = "none"
     with pytest.raises(ValueError):
         transfer.result_files(info, "ok", jobs, finished_only=True)
+
+
+def test_progress_separates_gates_training_and_validation():
+    from scripts.runpod import progress
+
+    jobs = common.plan("20k")
+    info = {
+        "manifest": "example",
+        "status": "running",
+        "jobs": {r.key: "finished" for r in jobs[:3]},
+        "progress": {r.key: [r.size, 500, 500] for r in jobs[:3]},
+    }
+    info["jobs"].update({r.key: "running" for r in jobs[3:6]})
+    info["progress"][jobs[3].key] = [20000, 500, 125]
+    info["progress"][jobs[4].key] = [10240, 0, 0]
+    info["progress"][jobs[5].key] = [0, 0, 0]
+    markdown, html = progress.render(jobs, info, "example", "12:34 PST")
+    for doc in (markdown, html):
+        assert "50,240 / 100,000" in doc and "50.2%" in doc
+        assert "625 / 1,000" in doc and "Waiting" in doc
+        assert "MiniCPM5" in doc and "12:34 PST" in doc
+        assert "86.4%" not in doc
+    assert 'http-equiv="refresh"' in html
+    with pytest.raises(ValueError):
+        progress.render(jobs, info, "different", "12:34 PST")
+    stale, _ = progress.render(jobs, info, "example", "12:34 PST", offline=True)
+    assert "Last known" in stale

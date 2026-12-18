@@ -93,6 +93,16 @@ The official image is `runpod/pytorch:3.1.0-cu1320-torch2150-ubuntu2404`. The te
 
 Use the existing publisher checks and pinned revisions. All four model repositories allowed anonymous access at inspection. Model weights total about 26.35 GB and download on the Pod. If access changes, pause before deployment and tell the maintainer. Use a Runpod secret only after that review. The current downloader explicitly requests anonymous access. Training runs offline with tracking disabled. The uv tools, Python, environment, model files, kernels, checkpoints, logs and results are under `/workspace`.
 
+## Watch the checkpoint counts
+
+The local, read-only viewer uses the same pinned SSH channel. Use the current Pod creation time for `STARTED` in UTC and its all-in running rate for `HOURLY`. In the example below, `target` is the array above. Each boot needs fresh connection details.
+
+```bash
+tmux new-session -d -s m6b2-progress -c "$PWD" .venv/bin/python -m scripts.runpod.progress "${target[@]}" --deadline "$DEADLINE" --started "$STARTED" --hourly "$HOURLY"
+```
+
+Open `bench/out/m6b2/runpod/progress.md` in the editor for the text bars, or open `bench/out/m6b2/runpod/progress.html` in a browser. The files refresh approximately every minute until the Pod stops or the deadline passes. The percentages use saved training counts. Scores and validation answers never go into the display. A disconnection leaves the last timestamp and counts visible. The running-cost estimate covers this boot only.
+
 ## Pause, resume and recover
 
 The supervisor runs independently of SSH. Use the following while the Pod is running to request a pause.
