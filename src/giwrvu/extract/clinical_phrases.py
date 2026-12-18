@@ -3,8 +3,8 @@
 import re
 
 from giwrvu.catalog import SPECIAL, Alias
-from giwrvu.engine.models import ActionInstance
-from giwrvu.extract.phrases import BASE, SEGMENT_END, Hit
+from giwrvu.engine.models import ActionInstance, HistorySpan
+from giwrvu.extract.phrases import BASE, SEGMENT_END, Hit, Phrase
 
 SIZE = r"\d+(?:\.\d+)?\s*(?:mm|cm|fr)\b"
 DUCT = r"(?:duct|cbd|pd|biliary)"
@@ -179,3 +179,114 @@ def adjacent_balloon(text, phrases):
                         break
                 if a not in p.actions:
                     break
+
+
+OUTCOME = {"bleed", "bleeding", "pancreatitis", "perforation"}
+BLEED = re.compile(r"\bbleed(?:ing)?\b", re.IGNORECASE)
+TREATMENT = re.compile(
+    r"\b(?:clips?|epinephrine|cautery|hemospray|banding|coagulation|controlled|hemostasis)\b",
+    re.IGNORECASE,
+)
+STENT_PLACEMENT = {"ercp_stent_place", "upper_stent", "colon_stent", "sig_stent"}
+
+
+def diagnosis_hits(text, phrase, hits, index, history):
+    """Give local diagnostic wording priority over overlapping procedure aliases."""
+    tokens = phrase.tokens
+
+    def indication(start, end):
+        hits[:] = [h for h in hits if h.end <= start or h.start >= end]
+        hits.append(
+            Hit(
+                Alias(phrase.context, text[start:end], "_indication", {}, "", ""),
+                start,
+                end,
+                False,
+            )
+        )
+
+    for i, token in enumerate(tokens):
+        if not i or token.word not in OUTCOME:
+            continue
+        # A longer alias can swallow the procedure, e.g. post X bleed.
+        prefix = index.hits(Phrase(tokens[:i], phrase.context), phrase.context)
+        if not prefix or prefix[-1].end != tokens[i - 1].end:
+            continue
+        hit = prefix[-1]
+        if hit.alias.action_id in SPECIAL or hit.alias.action_id in BASE.values():
+            continue
+        post = re.search(
+            r"\bpost[\s-]*$", text[phrase.start : hit.start], re.IGNORECASE
+        )
+        if not post and token.word not in {"bleed", "bleeding"}:
+            continue
+        start = phrase.start + post.start() if post else hit.start
+        history.append(
+            HistorySpan(text[start : hit.end], (start, hit.end), [hit.alias.action_id])
+        )
+        # A treatment alias can begin at the outcome word itself.
+        overlaps = any(
+            h.start == token.start
+            and h.end > token.end
+            and h.alias.action_id not in SPECIAL
+            for h in hits
+        )
+        indication(start, hit.end if overlaps else token.end)
+
+    for hit in hits.copy():
+        name = hit.alias.action_id
+        if name in SPECIAL or name in BASE.values():
+            continue
+        after = text[hit.end : phrase.end]
+        if re.match(r"\s+site\b", after, re.IGNORECASE) or (
+            text[hit.start : hit.end].casefold() == "peg"
+            and re.match(r"\s+fistula\b", after, re.IGNORECASE)
+        ):
+            indication(hit.start, hit.end)
+        elif name in STENT_PLACEMENT:
+            left = text[: hit.start]
+            paren = left.rfind("(")
+            if (
+                re.search(
+                    r"\bindwelling\s+(?:\w+\s+)*$",
+                    text[phrase.start : hit.start],
+                    re.IGNORECASE,
+                )
+                or re.match(r"\s+in place\b", after, re.IGNORECASE)
+                or (
+                    paren > left.rfind(")")
+                    and not SEGMENT_END.search(left)
+                    and ")" in text[hit.end :]
+                )
+            ):
+                indication(hit.start, hit.end)
+
+    # Reuse the catalog's hemostasis mapping only when the note names treatment.
+    if BLEED.search(text):
+        treatment = TREATMENT.search(text, phrase.start, phrase.end)
+        if treatment and not any(
+            (
+                h.alias.action_id not in SPECIAL
+                or h.start < treatment.start()
+                or h.end > treatment.end()
+            )
+            and h.start < treatment.end()
+            and h.end > treatment.start()
+            for h in hits
+        ):
+            alias = next(
+                (
+                    a
+                    for words, a in index.patterns[phrase.context]
+                    if words == ["hemostasis"]
+                ),
+                None,
+            )
+            if alias:
+                hits = [
+                    h
+                    for h in hits
+                    if h.end <= treatment.start() or h.start >= treatment.end()
+                ]
+                hits.append(Hit(alias, *treatment.span(), False))
+    return sorted(hits, key=lambda h: h.start)

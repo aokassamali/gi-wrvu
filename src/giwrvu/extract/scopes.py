@@ -5,7 +5,7 @@ from dataclasses import replace
 
 from giwrvu.catalog import SPECIAL
 from giwrvu.engine.models import Reason, Unmapped
-from giwrvu.extract.clinical_phrases import contextual_hits
+from giwrvu.extract.clinical_phrases import contextual_hits, diagnosis_hits
 from giwrvu.extract.phrases import BASE, SEGMENT_END, STOP, split_phrases
 
 SP = re.compile(r"\b(?:s/p|sp|status[ \t]+post)\b", re.IGNORECASE)
@@ -65,7 +65,13 @@ def plan_spans(text):
     return spans
 
 
-def timing(reader, original, text, context):
+def year(value):
+    """Use a recorded four-digit year only. Never default to today's year."""
+    token = str(value).strip()
+    return int(token) if re.fullmatch(r"[0-9]{4}", token) else None
+
+
+def timing(reader, original, text, context, case_year=None):
     # First read outside all tentative spans so an earlier word cannot switch
     # procedure type for the rest of the case.
     text = COLUMN.sub(lambda m: " " * len(m[0]), text)
@@ -80,20 +86,34 @@ def timing(reader, original, text, context):
     if not spans:
         return active, [], planned, []
     earlier = list(reader._history(original, active, spans, phrases, start))
-    outside_ids = {
-        h.alias.action_id
-        for p in phrases
-        for h in contextual_hits(
-            outside, p, reader.index.hits(p, p.context or start), reader.catalog
+    # A diagnosis cannot be evidence of a separate procedure done today.
+    outside_ids = set()
+    for phrase in phrases:
+        if not phrase.context:
+            phrase.context = start
+        hits = contextual_hits(
+            outside, phrase, reader.index.hits(phrase, phrase.context), reader.catalog
         )
-        if h.alias.action_id not in SPECIAL and h.alias.action_id not in BASE.values()
-    }
+        if phrase.context:
+            hits = diagnosis_hits(outside, phrase, hits, reader.index, [])
+        outside_ids.update(
+            h.alias.action_id
+            for h in hits
+            if h.alias.action_id not in SPECIAL
+            and h.alias.action_id not in BASE.values()
+        )
     history = []
     today = []
     for past in earlier:
         if (
             not SP.match(past.text)
             or PAST.search(past.text)
+            or (
+                case_year is not None
+                and any(
+                    int(y) < case_year for y in re.findall(r"\b[0-9]{4}\b", past.text)
+                )
+            )
             or SURVEILLANCE.search(text)
         ):
             history.append(past)

@@ -305,7 +305,7 @@ def save_case(
     return case_id
 
 
-def _read_cases(matcher, text, context, findings, *, split=True):
+def _read_cases(matcher, text, context, findings, *, split=True, case_year=None):
     """An accepted date or long number is context, never a procedure count."""
     remaining = iter(findings)
     finding = next(remaining, None)
@@ -323,7 +323,7 @@ def _read_cases(matcher, text, context, findings, *, split=True):
         offset += len(line)
         if not raw.strip():
             continue
-        match = matcher.match("".join(masked), context)
+        match = matcher.match("".join(masked), context, case_year=case_year)
         if split:
             exams = [
                 (a.span[0], a.context)
@@ -342,7 +342,9 @@ def _read_cases(matcher, text, context, findings, *, split=True):
                 ):
                     part = raw[left:right]
                     local = identifiers(part)
-                    yield from _read_cases(matcher, part, c, local, split=False)
+                    yield from _read_cases(
+                        matcher, part, c, local, split=False, case_year=case_year
+                    )
                 continue
         notes = [
             note
@@ -402,7 +404,9 @@ def intake(
         reviewed = reviewed_rows(db)
         comparisons = comparison_answers(db)
         agreed = read_agreements(db)
-        for raw, match in _read_cases(matcher, text, context, findings):
+        for raw, match in _read_cases(
+            matcher, text, context, findings, case_year=service_date.year
+        ):
             case = code_match(
                 match,
                 catalog,

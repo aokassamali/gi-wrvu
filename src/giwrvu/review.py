@@ -285,6 +285,7 @@ class Review:
                 state.get("context", row["family"]),
                 identifiers(raw),
                 split=False,
+                case_year=int(row["service_date"][:4]),
             )
         )
         decisions.apply(match, raw)

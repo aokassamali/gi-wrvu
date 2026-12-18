@@ -13,6 +13,7 @@ from tempfile import NamedTemporaryFile
 from giwrvu.catalog import Catalog, load_catalog
 from giwrvu.engine.models import MatchResult
 from giwrvu.extract.matcher import Matcher
+from giwrvu.extract.scopes import year
 from giwrvu.privacy import identifiers
 from giwrvu.reports.coverage import context_for_sheet
 from giwrvu.settings import DEFAULT_SHEET_CONTEXTS, load_settings
@@ -145,7 +146,7 @@ def review_sheet(root: Path, source: Path, out: Path, hard: int, clean: int, see
             continue
         sheet = row["sheet"].strip().casefold()
         context = context_for_sheet(sheet, text, mapping)
-        result = matcher.match(text, context)
+        result = matcher.match(text, context, case_year=year(row.get("year")))
         flags = HARD_FLAGS.intersection(result.flags)
         # The engine normally turns approximate action matches into this check.
         if any(a.fuzzy and a.action_id in catalog.actions for a in result.actions):

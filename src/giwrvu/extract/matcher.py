@@ -14,7 +14,12 @@ from giwrvu.engine.models import (
     Unmapped,
 )
 from giwrvu.extract import scopes
-from giwrvu.extract.clinical_phrases import adjacent_balloon, contextual_hits, emr_lift
+from giwrvu.extract.clinical_phrases import (
+    adjacent_balloon,
+    contextual_hits,
+    diagnosis_hits,
+    emr_lift,
+)
 from giwrvu.extract.phrases import (
     BASE,
     DATE_MASK,
@@ -334,6 +339,7 @@ class Matcher:
             )
         ]
         hits = contextual_hits(text, phrase, hits, self.catalog, diagnosis=diagnosis)
+        hits = diagnosis_hits(text, phrase, hits, self.index, result.history)
         phrase.covered.extend((h.start, h.end) for h in hits)
         for i, hit in enumerate(hits):
             left = hits[i - 1].end if i else phrase.start
@@ -449,10 +455,14 @@ class Matcher:
                         action, cleared_flags=(*action.cleared_flags, "check:variant")
                     )
 
-    def match(self, text: str, context: str | None = None) -> MatchResult:
+    def match(
+        self, text: str, context: str | None = None, *, case_year: int | None = None
+    ) -> MatchResult:
         original = text
         masked = DATE_MASK.sub(lambda m: " " * len(m[0]), text)
-        text, history, planned, sp_done = scopes.timing(self, original, masked, context)
+        text, history, planned, sp_done = scopes.timing(
+            self, original, masked, context, case_year
+        )
         phrases = split_phrases(text, context, self.index.vocabulary)
         evidence = phrases
         if not context and not phrases and (history or planned):

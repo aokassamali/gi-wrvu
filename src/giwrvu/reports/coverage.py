@@ -12,6 +12,7 @@ from giwrvu.agreements import saved_agreements
 from giwrvu.catalog import Catalog
 from giwrvu.engine.coding import code_match
 from giwrvu.extract.matcher import Matcher
+from giwrvu.extract.scopes import year
 from giwrvu.preferences import saved_coding_defaults, saved_comparisons, saved_reviews
 from giwrvu.refdata.fee_schedule import DEFAULT_RELEASE, loaded_releases
 from giwrvu.refdata.ncci import latest_edits
@@ -172,7 +173,7 @@ def measure(
         if None in row or None in row.values():
             raise ValueError("Malformed coverage row.")
         context = context_for_sheet(row["sheet"], row["text"], sheet_contexts)
-        result = matcher.match(row["text"], context)
+        result = matcher.match(row["text"], context, case_year=year(row["year"]))
         case = code_match(
             result,
             catalog,
