@@ -2,6 +2,7 @@
 
 import csv
 import json
+import re
 from collections import defaultdict
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -9,7 +10,18 @@ from random import Random
 from typing import TextIO
 
 from giwrvu.catalog import CONTEXTS, SPECIAL, Catalog
-from giwrvu.extract.phrases import HISTORY_MARKER, MARKER, WORD
+from giwrvu.extract.phrases import WORD
+
+# Frozen v1 typo protection. Changes to the production matcher must not
+# change a generated v1 split.
+HISTORY_MARKER = re.compile(
+    r"\b(?:sp|s/p|status[ \t]+post|hx(?:[ \t]+of)?|history[ \t]+of|prior|previous(?:ly)?)\b",
+    re.IGNORECASE,
+)
+MARKER = re.compile(
+    r"\b(?:no|neg|negative|not|unable|failed|attempted|attempt|aborted)\b",
+    re.IGNORECASE,
+)
 
 PROBABILITIES = {
     "history": 0.15,
@@ -109,13 +121,19 @@ def _validation_phrases(sources, owners, contexts, frames, seed):
     return held
 
 
-def _learning_phrases(bank, catalog, aliases, seed, frames):
+def _bank_rows(bank, name, v2):
+    yield from _rows(bank / f"{name}.csv")
+    if v2:
+        yield from _rows(bank / f"{name}_add.csv")
+
+
+def _learning_phrases(bank, catalog, aliases, seed, frames, *, v2=False):
     """Choose whole phrases once, across all contexts and both learning splits."""
     sources = defaultdict(lambda: defaultdict(dict))
     owners = defaultdict(set)
     test = _held_out(bank)
     contexts = defaultdict(set)
-    for row in _rows(bank / "action_sets.csv"):
+    for row in _bank_rows(bank, "action_sets", v2):
         for name in row["actions"].split(";"):
             contexts[name.strip()].add(row["context"])
 
@@ -130,8 +148,12 @@ def _learning_phrases(bank, catalog, aliases, seed, frames):
         if alias.action_id not in SPECIAL:
             add(alias.action_id, alias.context, alias.pattern, "alias")
     path = bank / "phrases_train.csv"
+    if v2 and not path.exists():
+        raise BenchmarkError(
+            "Supply the maintainer's local bench/phrases_train.csv for v2 learning splits."
+        )
     if path.exists():
-        for row in _rows(path):
+        for row in _bank_rows(bank, "phrases_train", v2):
             add(row["action_id"], row["context"], row["phrase"], "train")
     for name, rows in catalog.actions.items():
         # Preserve the supplied context for unlisted actions too.
@@ -155,13 +177,13 @@ def _learning_phrases(bank, catalog, aliases, seed, frames):
     return pools, held
 
 
-def _phrases(bank, catalog, split, seed, frames):
+def _phrases(bank, catalog, split, seed, frames, *, v2=False):
     aliases = defaultdict(list)
     for alias in catalog.aliases:
         aliases[alias.action_id].append(_words(alias.pattern))
 
     if split != "test":
-        pools, held = _learning_phrases(bank, catalog, aliases, seed, frames)
+        pools, held = _learning_phrases(bank, catalog, aliases, seed, frames, v2=v2)
         return pools[split], held
 
     phrases = defaultdict(lambda: defaultdict(list))
@@ -320,7 +342,11 @@ def build_notes(
         raise BenchmarkError("Use a positive count and probabilities from 0 to 1.")
     check_aliases(bank, catalog)
     rng = Random(seed if split == "test" else f"{split}:{seed}")
-    frames = _frames(bank / "frames.csv")
+    frames = _frames(
+        bank / "v1/frames.csv"
+        if (bank / "v1/frames.csv").exists()
+        else bank / "frames.csv"
+    )
     bank_phrases, validation = _phrases(bank, catalog, split, seed, frames)
     forbidden = set(_held_out(bank)) if split != "test" else set()
     if split == "train":

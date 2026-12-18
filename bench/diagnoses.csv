@@ -1,0 +1,126 @@
+context,phrase,split,confusable_with
+ercp,choledocholithiasis,train,ercp_stone_removal
+ercp,CBD stone,train,ercp_stone_removal
+ercp,hx of choledocholithiasis,train,ercp_stone_removal
+ercp,distal biliary stricture,train,ercp_stent_place
+ercp,hilar stricture,train,ercp_stent_place
+ercp,chronic pancreatitis with a PD stricture,train,ercp_stent_place
+ercp,chronic pancreatitis,train,
+ercp,cholangiocarcinoma,train,
+ercp,bile leak after cholecystectomy,train,ercp_stent_place
+ercp,pancreatic head mass with jaundice,train,
+ercp,recurrent cholangitis,train,
+ercp,post-transplant anastomotic stricture,train,ercp_dilation
+ercp,biliary dilation,train,ercp_dilation
+ercp,dilated CBD,train,ercp_dilation
+ercp,dilated duct on imaging,train,ercp_dilation
+ercp,pancreas divisum,train,
+ercp,biliary obstruction,train,ercp_stent_place
+ercp,stent in place,train,ercp_stent_removal
+ercp,ampullary adenoma,train,ampullectomy
+ercp,PD stones,train,ercp_stone_removal
+ercp,post-sphincterotomy bleed,train,ercp_sphincterotomy
+ercp,gallstone pancreatitis,train,ercp_stone_removal
+ercp,sludge on ultrasound,test,ercp_stone_removal
+ercp,benign biliary stricture after surgery,test,ercp_dilation
+ercp,indwelling biliary stent,test,ercp_stent_removal
+ercp,obstructive jaundice,test,
+ercp,dilated pancreatic duct,test,ercp_dilation
+ercp,suspected sphincter dysfunction,test,ercp_sphincterotomy
+eus,pancreatic head mass,train,eus_fna
+eus,pancreatic cyst,train,eus_cyst_drainage
+eus,pseudocyst,train,eus_cyst_drainage
+eus,walled-off necrosis,train,necrosectomy
+eus,fluid collection,train,eus_cyst_drainage
+eus,dilated common bile duct,train,
+eus,dilated CBD on narcotics,train,
+eus,subepithelial gastric lesion,train,eus_fna
+eus,mediastinal lymphadenopathy,train,eus_fna
+eus,abnormal liver enzymes,train,
+eus,chronic abdominal pain,train,
+eus,ampullary mass,train,eus_fna
+eus,gallbladder mass,train,eus_fna
+eus,pancreatobiliary cancer invading the duodenal wall,train,
+eus,family hx of pancreatic cancer,train,
+eus,IPMN,train,eus_fna
+eus,chronic pancreatitis,train,
+eus,liver mass,train,eus_fna
+eus,rectal mass,train,eus_lower_fna
+eus,biliary stricture,train,
+eus,gastric outlet obstruction,train,eus_gastrojejunostomy
+eus,celiac axis pain,train,eus_injection
+eus,cystic lesion in the tail,test,eus_cyst_drainage
+eus,peripancreatic collection,test,eus_cyst_drainage
+eus,enlarged periportal node,test,eus_fna
+eus,elevated bilirubin,test,
+eus,thickened gastric wall,test,eus_fna
+eus,possible bile duct stone,test,
+egd,dysphagia,train,
+egd,esophageal stricture,train,upper_dilation_balloon
+egd,benign stricture,train,upper_dilation_balloon
+egd,pyloric stenosis,train,upper_dilation_gastroduodenal
+egd,anastomotic stricture,train,upper_dilation_balloon
+egd,Barrett esophagus,train,upper_ablation
+egd,Barrett esophagus with a nodule,train,upper_emr
+egd,upper GI bleed,train,upper_bleeding_control
+egd,GI bleed,train,upper_bleeding_control
+egd,bleeding at the ampulla,train,upper_bleeding_control
+egd,melena,train,upper_bleeding_control
+egd,gastric outlet obstruction,train,upper_stent
+egd,esophageal cancer,train,upper_stent
+egd,gastric cancer,train,
+egd,anastomotic leak after sleeve,train,endovac
+egd,esophageal perforation,train,upper_stent
+egd,gastroparesis,train,gpoem
+egd,iron deficiency anemia,train,
+egd,achalasia,train,poem
+egd,Zenker diverticulum,train,zenker_septotomy
+egd,gastrocutaneous fistula,train,fistula_closure
+egd,duodenal polyp,train,upper_emr
+egd,duodenal adenoma,train,upper_emr
+egd,gastric polyp,train,upper_snare
+egd,esophageal varices,train,upper_variceal_banding
+egd,watermelon stomach,train,upper_ablation
+egd,PEG tube in place,train,upper_peg
+egd,stent in place,train,upper_foreign_body
+egd,food impaction history,train,upper_foreign_body
+egd,sleeve stenosis,train,upper_dilation_balloon
+egd,hx of esophageal cancer,train,
+egd,GERD,train,
+egd,radiation stricture,test,upper_dilation_wire
+egd,recurrent bleeding ulcer,test,upper_bleeding_control
+egd,esophageal nodule,test,upper_emr
+egd,leak at the staple line,test,endoscopic_suturing
+egd,weight regain after bypass,test,endoscopic_suturing
+egd,malignant duodenal obstruction,test,upper_stent
+egd,gastric antral vascular ectasia,test,upper_ablation
+egd,dislodged feeding tube,test,peg_replacement
+colon,screening,train,
+colon,surveillance after prior polyps,train,colon_snare
+colon,large ascending colon polyp,train,colon_emr
+colon,rectal polyp,train,colon_snare
+colon,iron deficiency anemia,train,
+colon,rectal bleeding,train,colon_bleeding_control
+colon,GI bleed,train,colon_bleeding_control
+colon,LGIB,train,colon_bleeding_control
+colon,hematochezia,train,colon_bleeding_control
+colon,chronic diarrhea,train,colon_biopsy
+colon,obstructing sigmoid tumor,train,colon_stent
+colon,positive stool test,train,
+colon,colonic stricture,train,colon_dilation
+colon,sigmoid volvulus,train,colon_decompression
+colon,radiation proctitis,train,colon_ablation
+colon,hx of colon cancer,train,
+colon,inflammatory bowel disease,train,colon_biopsy
+colon,second opinion for a polyp,train,colon_emr
+colon,diverticular bleed,test,colon_bleeding_control
+colon,anastomotic narrowing,test,colon_dilation
+colon,laterally spreading lesion,test,colon_emr
+colon,change in bowel habits,test,
+colon,internal hemorrhoids,test,colon_banding
+sig,rectal bleeding,train,sig_bleeding_control
+sig,follow-up of proctitis,train,sig_biopsy
+sig,rectal mass,train,sig_ablation
+sig,pouchitis,train,sig_biopsy
+sig,rectal stricture,test,sig_dilation
+sig,rectal polyp,test,sig_snare

@@ -145,6 +145,8 @@ def test_tiny_training_and_comparison_commands(tmp_path):
                 [
                     "bench",
                     "score",
+                    "--bench-version",
+                    "1",
                     "--reader",
                     reader,
                     "--data",

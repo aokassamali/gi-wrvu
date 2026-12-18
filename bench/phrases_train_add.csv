@@ -1,0 +1,66 @@
+action_id,context,phrase
+ercp_stent_place,ercp,Placement
+ercp_stent_exchange,ercp,Exchange
+ercp_stent_removal,ercp,Removal
+ercp_stone_removal,ercp,Sweep
+ercp_stone_removal,ercp,sweep with sludge
+ercp_cholangioscopy,ercp,SpyGlass
+ercp_cholangioscopy,ercp,spy glass of the stricture
+ercp_stent_place,ercp,FCSEMS across the stricture
+ercp_stent_place,ercp,plastic stent 10 Fr
+eus_cyst_drainage,eus,cystgastro
+eus_cyst_drainage,eus,cystgastrostomy with AXIOS
+eus_cyst_drainage,eus,LAMS into the collection
+eus_gastrojejunostomy,eus,EUS-GJ with LAMS
+eus_gastrojejunostomy,eus,GJ created under EUS
+eus_hepaticogastrostomy,eus,HGS
+eus_choledochoduodenostomy,eus,CDS with LAMS
+eus_pd_drainage,eus,EUS-PD rendezvous
+edge_access,eus,EDGE stage 1
+transmural_stent_removal,egd,AXIOS removal
+transmural_stent_removal,egd,removal of cystgastro stent
+transmural_stent_removal,egd,LAMS taken out
+transmural_stent_exchange,egd,GJ stent exchange
+transmural_stent_exchange,egd,exchanged LAMS
+upper_stent,egd,WallFlex covered stent
+upper_stent,egd,Agile esophageal stent
+upper_stent,egd,uncovered duodenal stent
+upper_stent,egd,FCSEMS across the stricture
+upper_stent,egd,AXIOS across the duodenal stricture
+upper_ablation,egd,Barrx 360 RFA
+upper_ablation,egd,Barrx-90
+upper_ablation,egd,spray cryotherapy with liquid nitrogen
+upper_ablation,egd,hybrid APC
+upper_ablation,egd,cryoablation
+upper_bleeding_control,egd,Hemospray
+upper_emr,egd,lift with EMR
+upper_emr,egd,underwater EMR
+full_thickness_resection,egd,FTRD
+gpoem,egd,Gpoem
+endovac,egd,wound vac placement
+endoflip,egd,endoflip done
+esophageal_manometry,egd,manometry
+esophageal_manometry,egd,high-resolution esophageal manometry
+pegj,egd,PEG-J conversion
+pegj_reposition,egd,repositioning of the J arm
+fistula_closure,egd,fistula closure stitched
+upper_dilation_gastroduodenal,egd,pyloric dilation
+upper_dilation_wire,egd,Savary dilation to 18 mm
+colon_emr,colon,piecemeal EMR
+colon_emr,colon,underwater EMR
+colon_ablation,colon,hybrid APC of the margin
+colon_hot_biopsy,colon,hot avulsion
+full_thickness_resection,colon,FTRD of the scarred polyp
+sig_ablation,sig,APC of the mass
+eus_choledochogastrostomy,eus,choledochogastrostomy with a covered stent
+eus_choledochogastrostomy,eus,bile duct drained into the stomach under EUS
+ercp_stone_removal,ercp,Balloon
+endoflip,egd,flip
+endoflip,egd,e-flip
+ercp_cholangioscopy,ercp,Dragonfly
+ercp_cholangioscopy,ercp,spy
+eus_fna,eus,FNB with an Acquire needle
+eus_fna,eus,SharkCore pass x3
+eus_fna,eus,Easyshot biopsy
+ercp_stent_place,ercp,ppx PD stent
+ercp_stent_place,ercp,double PGT placed

@@ -1,0 +1,374 @@
+pattern,kind,site
+esophagus,anatomy,esophagus
+esophageal,anatomy,esophagus
+esoph,anatomy,esophagus
+distal esophagus,anatomy,esophagus
+mid esophagus,anatomy,esophagus
+proximal esophagus,anatomy,esophagus
+ge junction,anatomy,esophagus
+gej,anatomy,esophagus
+les,anatomy,esophagus
+ues,anatomy,esophagus
+cricopharyngeus,anatomy,esophagus
+stomach,anatomy,stomach
+gastric,anatomy,stomach
+antrum,anatomy,stomach
+antral,anatomy,stomach
+fundus,anatomy,stomach
+cardia,anatomy,stomach
+pylorus,anatomy,stomach
+pyloric,anatomy,stomach
+lesser curvature,anatomy,stomach
+greater curvature,anatomy,stomach
+incisura,anatomy,stomach
+sleeve,anatomy,stomach
+gastric pouch,anatomy,stomach
+pouch,anatomy,stomach
+remnant stomach,anatomy,stomach
+gj,anatomy,stomach
+gj anastomosis,anatomy,stomach
+gastrojejunal,anatomy,stomach
+peg site,anatomy,stomach
+duodenum,anatomy,small_intestine
+duodenal,anatomy,small_intestine
+duodenal bulb,anatomy,small_intestine
+bulb,anatomy,small_intestine
+d1,anatomy,small_intestine
+d2,anatomy,small_intestine
+d3,anatomy,small_intestine
+d4,anatomy,small_intestine
+jejunum,anatomy,small_intestine
+jejunal,anatomy,small_intestine
+ileum,anatomy,small_intestine
+ileal,anatomy,small_intestine
+terminal ileum,anatomy,small_intestine
+ti,anatomy,small_intestine
+small bowel,anatomy,small_intestine
+smallbowel,anatomy,small_intestine
+small intestine,anatomy,small_intestine
+colon,anatomy,colon
+colonic,anatomy,colon
+cecum,anatomy,colon
+cecal,anatomy,colon
+ascending,anatomy,colon
+ascending colon,anatomy,colon
+hepatic flexure,anatomy,colon
+transverse,anatomy,colon
+transverse colon,anatomy,colon
+splenic flexure,anatomy,colon
+descending,anatomy,colon
+descending colon,anatomy,colon
+sigmoid,anatomy,colon
+sigmoid colon,anatomy,colon
+rectosigmoid,anatomy,colon
+appendiceal orifice,anatomy,colon
+ao,anatomy,colon
+ileocecal valve,anatomy,colon
+icv,anatomy,colon
+rectum,anatomy,rectum
+rectal,anatomy,rectum
+liver,anatomy,liver
+left lobe,anatomy,liver
+right lobe,anatomy,liver
+hepatic lobe,anatomy,liver
+bile duct,anatomy,biliary
+bile ducts,anatomy,biliary
+common bile duct,anatomy,biliary
+cbd,anatomy,biliary
+common hepatic duct,anatomy,biliary
+chd,anatomy,biliary
+hepatic duct,anatomy,biliary
+hepatic ducts,anatomy,biliary
+right hepatic duct,anatomy,biliary
+left hepatic duct,anatomy,biliary
+right and left hepatic ducts,anatomy,biliary
+rhd,anatomy,biliary
+lhd,anatomy,biliary
+hilum,anatomy,biliary
+hilar,anatomy,biliary
+bifurcation,anatomy,biliary
+cystic duct,anatomy,biliary
+gallbladder,anatomy,biliary
+gb,anatomy,biliary
+biliary,anatomy,biliary
+intrahepatic,anatomy,biliary
+intrahepatic ducts,anatomy,biliary
+pancreas,anatomy,pancreas
+pancreatic,anatomy,pancreas
+panc,anatomy,pancreas
+pancreatic duct,anatomy,pancreas
+pd,anatomy,pancreas
+main duct,anatomy,pancreas
+pancreatic head,anatomy,pancreas
+head of pancreas,anatomy,pancreas
+hop,anatomy,pancreas
+pancreatic neck,anatomy,pancreas
+pancreatic body,anatomy,pancreas
+pancreatic tail,anatomy,pancreas
+uncinate,anatomy,pancreas
+genu,anatomy,pancreas
+ampulla,anatomy,
+ampullary,anatomy,
+papilla,anatomy,
+major papilla,anatomy,
+minor papilla,anatomy,
+periampullary,anatomy,
+anastomosis,anatomy,
+anastomotic,anatomy,
+lymph node,anatomy,
+lymph nodes,anatomy,
+ln,anatomy,
+celiac,anatomy,
+mediastinal,anatomy,
+mediastinum,anatomy,
+perigastric,anatomy,
+peripancreatic,anatomy,
+perihepatic,anatomy,
+mesenteric,anatomy,
+adrenal,anatomy,
+spleen,anatomy,
+splenic,anatomy,
+kidney,anatomy,
+portal vein,anatomy,
+pv,anatomy,
+wall,anatomy,
+lumen,anatomy,
+mucosa,anatomy,
+mucosal,anatomy,
+submucosa,anatomy,
+submucosal,anatomy,
+head,anatomy,
+neck,anatomy,
+body,anatomy,
+tail,anatomy,
+hepatic,anatomy,
+right,anatomy,
+left,anatomy,
+proximal,anatomy,
+distal,anatomy,
+mid,anatomy,
+upper,anatomy,
+lower,anatomy,
+anterior,anatomy,
+posterior,anatomy,
+polyp,finding,
+polyps,finding,
+mass,finding,
+masses,finding,
+lesion,finding,
+lesions,finding,
+nodule,finding,
+nodules,finding,
+ulcer,finding,
+ulcers,finding,
+stricture,finding,
+strictures,finding,
+stenosis,finding,
+stone,finding,
+stones,finding,
+sludge,finding,
+debris,finding,
+cyst,finding,
+cysts,finding,
+tumor,finding,
+tumour,finding,
+adenoma,finding,
+carcinoma,finding,
+adenocarcinoma,finding,
+cancer,finding,
+bleeding,finding,
+bleed,finding,
+varices,finding,
+erosion,finding,
+erosions,finding,
+erythema,finding,
+inflammation,finding,
+thickening,finding,
+fistula,finding,
+leak,finding,
+perforation,finding,
+collection,finding,
+necrosis,finding,
+obstruction,finding,
+diverticulum,finding,
+hernia,finding,
+hiatal hernia,finding,
+lymphadenopathy,finding,
+dysplasia,finding,
+scar,finding,
+scarring,finding,
+fragment,finding,
+fragments,finding,
+tissue,finding,
+large,descriptor,
+small,descriptor,
+tiny,descriptor,
+multiple,descriptor,
+several,descriptor,
+single,descriptor,
+two,descriptor,
+three,descriptor,
+flat,descriptor,
+sessile,descriptor,
+pedunculated,descriptor,
+benign,descriptor,
+malignant,descriptor,
+known,descriptor,
+new,descriptor,
+residual,descriptor,
+recurrent,descriptor,
+successful,descriptor,
+successfully,descriptor,
+complete,descriptor,
+completely,descriptor,
+partial,descriptor,
+partially,descriptor,
+piecemeal,descriptor,
+en bloc,descriptor,
+using,descriptor,
+used,descriptor,
+use,descriptor,
+via,descriptor,
+through,descriptor,
+performed,descriptor,
+done,descriptor,
+treated,descriptor,
+showing,descriptor,
+shows,descriptor,
+showed,descriptor,
+seen,descriptor,
+noted,descriptor,
+found,descriptor,
+taken,descriptor,
+obtained,descriptor,
+sent,descriptor,
+prophylactic,descriptor,
+then,descriptor,
+also,descriptor,
+during,descriptor,
+after,descriptor,
+before,descriptor,
+under,descriptor,
+into,descriptor,
+within,descriptor,
+near,descriptor,
+across,descriptor,
+both,descriptor,
+each,descriptor,
+total,descriptor,
+area,descriptor,
+region,descriptor,
+site,descriptor,
+sites,descriptor,
+technique,descriptor,
+effect,descriptor,
+good,descriptor,
+adequate,descriptor,
+sampling,descriptor,
+sample,descriptor,
+samples,descriptor,
+specimen,descriptor,
+specimens,descriptor,
+pathology,descriptor,
+path,descriptor,
+cytology,descriptor,
+follow up,descriptor,
+follow-up,descriptor,
+forceps,device,
+cold forceps,device,
+wire,device,
+guidewire,device,
+long wire,device,
+needle,device,
+19g,device,
+20g,device,
+22g,device,
+25g,device,
+scope,device,
+duodenoscope,device,
+gastroscope,device,
+colonoscope,device,
+echoendoscope,device,
+linear,device,
+radial,device,
+cap,device,
+catheter,device,
+sphincterotome,device,
+fluoro,device,
+fluoroscopy,device,
+hanaro,device,
+wallflex,device,
+viabil,device,
+erbe,device,
+erbe jet,device,
+methylene blue,device,
+contrast,device,
+saline,device,
+epinephrine,device,
+epi,device,
+gastrocutaneous,anatomy,stomach
+gc fistula,anatomy,stomach
+peg,anatomy,stomach
+peg tube,anatomy,stomach
+gastrostomy,anatomy,stomach
+tracheoesophageal,anatomy,esophagus
+bronchoesophageal,anatomy,esophagus
+paraesophageal,anatomy,esophagus
+ileocolonic,anatomy,
+bileducts,anatomy,
+adventitia,anatomy,
+layer,anatomy,
+apical,anatomy,
+schwannoma,finding,
+cystadenoma,finding,
+serous cystadenoma,finding,
+lymphoma,finding,
+follicular lymphoma,finding,
+thrombus,finding,
+invasion,finding,
+esophagitis,finding,
+gastritis,finding,
+lichen planus,finding,
+inlet patch,finding,
+intestinal metaplasia,finding,
+gim,finding,
+pseudopolyp,finding,
+pseudopolyps,finding,
+polyposis,finding,
+pseudobstruction,finding,
+sma syndrome,finding,
+hyperplastic,finding,
+squamous,finding,
+glandular,finding,
+adeno,finding,
+breast ca,finding,
+ibd,finding,
+uc,finding,
+heartburn,finding,
+abdominal pain,finding,
+abd pain,finding,
+pain,finding,
+t1,finding,
+t2,finding,
+t3,finding,
+t4,finding,
+n0,finding,
+n1,finding,
+n2,finding,
+family,descriptor,
+family history,descriptor,
+genetic,descriptor,
+genetic dispo,descriptor,
+genetic predisposition,descriptor,
+abnormal,descriptor,
+imaging,descriptor,
+pet,descriptor,
+surrounding,descriptor,
+mild,descriptor,
+chronic,descriptor,
+compatible,descriptor,
+difficult,descriptor,
+when,descriptor,
+out,descriptor,
+type,descriptor,
+life,descriptor,

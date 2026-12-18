@@ -1,5 +1,6 @@
 """Local commands for the synthetic benchmark and the private log count."""
 
+import argparse
 import csv
 import sqlite3
 import sys
@@ -24,7 +25,18 @@ def add_bench(commands):
     build.add_argument("--n", type=int, default=5000)
     build.add_argument("--seed", type=int, default=7)
     build.add_argument("--out", type=Path, required=True)
-    for name, default in PROBABILITIES.items():
+    from giwrvu.extract.benchmark_v2 import RATES
+
+    freeze = operations.add_parser(
+        "freeze", help="Build and hash all benchmark v2 splits in bench/out/v2/."
+    )
+    freeze.add_argument("--seed", type=int, default=7)
+    for command in (build, freeze):
+        command.add_argument("--sp-only", choices=("done", "history"), default="done")
+        command.add_argument(
+            "--keep-exam", action=argparse.BooleanOptionalAction, default=True
+        )
+    for name, default in RATES.items():
         option = name.replace("_", "-")
         build.add_argument(
             f"--{option}",
@@ -88,8 +100,20 @@ def add_bench(commands):
         action="store_true",
         help="Compare all sizes, matcher, fallback and agreement.",
     )
+    for command in (build, scoring):
+        command.add_argument("--bench-version", choices=(1, 2), type=int, default=2)
     scoring.add_argument("--data", type=Path, required=True)
     scoring.add_argument("--out", type=Path, required=True)
+    real = operations.add_parser(
+        "real-notes", help="Score the physician-reviewed workbook locally."
+    )
+    real.add_argument(
+        "--before",
+        action="store_true",
+        help="Use frozen pre-M6b-3 readings and keep NEW labels unreachable.",
+    )
+    real.add_argument("--reader", default="matcher")
+    real.add_argument("--input", type=Path)
     agree = operations.add_parser(
         "agree", help="Count log cases with confirmed answers."
     )
@@ -138,14 +162,24 @@ def _bench_path(root, path):
 
 
 def _generate(args, root, catalog, tmp):
-    dropped = build_notes(
+    generate = build_notes
+    options = {}
+    rates = PROBABILITIES
+    if args.bench_version == 2:
+        from giwrvu.extract.benchmark_v2 import RATES, build_v2
+
+        generate = build_v2
+        rates = RATES
+        options = {"sp_only": args.sp_only, "keep_exam": args.keep_exam}
+    dropped = generate(
         root / "bench",
         catalog,
         tmp,
         split=args.split,
         n=args.n,
         seed=args.seed,
-        probabilities={name: getattr(args, name) for name in PROBABILITIES},
+        probabilities={name: getattr(args, name) for name in rates},
+        **options,
     )
     return (
         f"Dropped {dropped} sets with missing phrases.\n"
@@ -187,7 +221,43 @@ def run_bench(args, root):
         print(f"Cases: {cases}\nConfirmed: {confirmed}")
         return 0
     try:
-        catalog = load_catalog(root / "catalog")
+        if args.operation == "real-notes" and args.input is not None:
+            from giwrvu.reports.real_notes import _reviewed
+
+            _reviewed(root, args.input)
+        archive = root / "bench/v1/catalog"
+        legacy = getattr(args, "bench_version", None) == 1 or args.operation in {
+            "zero",
+            "zero-report",
+            "sweep",
+            "diagnose",
+            "train",
+        }
+        catalog = load_catalog(
+            archive if legacy and archive.is_dir() else root / "catalog"
+        )
+        if args.operation == "freeze":
+            from giwrvu.extract.benchmark_v2 import freeze
+
+            freeze(
+                root,
+                catalog,
+                _bench_path(root, Path("bench/out/v2")),
+                args.seed,
+                args.sp_only,
+                args.keep_exam,
+            )
+            print(
+                "Benchmark v2 splits and SHA-256 manifest written under bench/out/v2/."
+            )
+            return 0
+        if args.operation == "real-notes":
+            from giwrvu.reports.real_notes import score_review
+
+            print(
+                score_review(root, catalog, args.reader, args.input, before=args.before)
+            )
+            return 0
         if args.operation == "sweep":
             from giwrvu.ml.sweep import sweep
 
@@ -209,6 +279,26 @@ def run_bench(args, root):
             train(root, catalog, args.sizes, args.seed)
             return 0
         out = _bench_path(root, args.out)
+        if (
+            getattr(args, "bench_version", None) == 2
+            and out.exists()
+            and out.parent == root.resolve() / "bench/out"
+            and (
+                out.name
+                in (
+                    "test.jsonl",
+                    "val.jsonl",
+                    "report-matcher.md",
+                    "report-m6b1.md",
+                    "report-m6b2.md",
+                    "report-m6b2-20k.md",
+                )
+                or out.name.startswith("train-")
+            )
+        ):
+            raise BenchmarkError(
+                "Keep benchmark v1 files. Choose a path inside bench/out/v2/."
+            )
         out.parent.mkdir(parents=True, exist_ok=True)
         with NamedTemporaryFile(
             mode="w",
@@ -220,17 +310,30 @@ def run_bench(args, root):
             if args.operation == "zero-report":
                 from giwrvu.reports.stage_a import validation_report
 
-                tmp.write(validation_report(root, catalog))
+                tmp.write("**Benchmark v1**\n\n" + validation_report(root, catalog))
                 summary = "M6b2 validation report written."
             elif args.operation == "build":
                 summary = _generate(args, root, catalog, tmp)
             else:
                 data = _bench_path(root, args.data)
+                if (
+                    args.bench_version == 1
+                    and root.resolve() / "bench/out/v2" in data.parents
+                ):
+                    raise BenchmarkError("Use --bench-version 2 for v2 validation.")
                 if data == out:
                     raise BenchmarkError(
                         "Choose a report path separate from the notes."
                     )
-                if args.reader == "matcher":
+                if args.bench_version == 2:
+                    from giwrvu.reports.benchmark_v2 import validate
+
+                    if args.reader != "matcher" or args.size or args.all_sizes:
+                        raise BenchmarkError(
+                            "Benchmark v2 permits matcher validation only."
+                        )
+                    report = validate(data, catalog)
+                elif args.reader == "matcher":
                     if args.size or args.all_sizes:
                         raise BenchmarkError(
                             "Choose tfidf for a training-size comparison."
@@ -247,6 +350,8 @@ def run_bench(args, root):
                     report = evaluate(
                         root, catalog, data, args.reader, args.size, args.all_sizes
                     )
+                if args.bench_version == 1:
+                    tmp.write("**Benchmark v1**\n\n")
                 tmp.write(report.markdown())
                 summary = report.headline()
             tmp.close()

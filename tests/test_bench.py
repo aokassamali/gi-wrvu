@@ -55,6 +55,8 @@ def build(root, *flags, seed=7, split="test", out=TEST, n=80):
         [
             "bench",
             "build",
+            "--bench-version",
+            "1",
             "--split",
             split,
             "--n",
@@ -307,7 +309,18 @@ def test_score_command_includes_golden_and_examples_across_styles(root, capsys):
     )
     assert build(root, n=160) == 0
     out = "bench/out/report-matcher.md"
-    args = ["bench", "score", "--reader", "matcher", "--data", TEST, "--out", out]
+    args = [
+        "bench",
+        "score",
+        "--bench-version",
+        "1",
+        "--reader",
+        "matcher",
+        "--data",
+        TEST,
+        "--out",
+        out,
+    ]
     assert main(args, root=root) == 0
     stdout = capsys.readouterr().out
     assert "Golden" in stdout and "1/1" in stdout

@@ -1,0 +1,11 @@
+context,dx,phrase,action_id
+eus,pancreatic pseudocyst,LAMS,eus_cyst_drainage
+eus,walled-off necrosis,AXIOS,eus_cyst_drainage
+eus,peripancreatic fluid collection,AXIOS 15 x 10,eus_cyst_drainage
+eus,hx of RYGB with a CBD stone,LAMS,edge_access
+eus,"gastric bypass, needs ERCP",AXIOS,edge_access
+egd,gastric outlet obstruction,LAMS,upper_stent
+egd,GOO,15 x 15 LAMS,upper_stent
+egd,duodenal stricture,AXIOS,upper_stent
+egd,pyloric stenosis,LAMS,upper_stent
+egd,anastomotic stricture,LAMS,upper_stent
