@@ -26,7 +26,7 @@ ORIGINAL = {
 }
 
 
-def generated():
+def generated(cycle="20k"):
     # Keep these source definitions intact without transitively importing the app,
     # its settings loader, fee schedule, web layer or the rule matcher on the Pod.
     support = {
@@ -46,18 +46,11 @@ def generated():
     sets = ROOT / "bench/action_sets.csv"
     prompts = Prompts(catalog, sets)
     bases = action_bases(catalog, sets)
-    raw = common.safe(ROOT, "bench/out/val.jsonl").read_bytes()
-    if common.sha(raw) != ORIGINAL["val.jsonl"]:
-        raise ValueError("Validation source changed.")
-    selected = stage_a.validation(ROOT)[:500]
-    if sweep.digest([selected, bases]) != common.SAMPLE:
-        raise ValueError("Not the frozen B2 sample.")
-    lines = {json.loads(line)["id"]: line for line in raw.splitlines(keepends=True)}
     return {
         **{
             f"src/giwrvu/{name}.py": source.encode() for name, source in support.items()
         },
-        common.VALID: b"".join(lines[r["id"]] for r in selected),
+        common.VALID: validation(cycle, bases),
         "prompts.json": json.dumps(
             {
                 "ids": sorted(prompts.ids),
@@ -67,6 +60,19 @@ def generated():
             sort_keys=True,
         ).encode(),
     }
+
+
+def validation(cycle, bases):
+    if cycle == "v21":
+        return common.safe(ROOT, "bench/out/v2/val-500.jsonl").read_bytes()
+    raw = common.safe(ROOT, "bench/out/val.jsonl").read_bytes()
+    if common.sha(raw) != ORIGINAL["val.jsonl"]:
+        raise ValueError("Validation source changed.")
+    selected = stage_a.validation(ROOT)[:500]
+    if sweep.digest([selected, bases]) != common.SAMPLE:
+        raise ValueError("Not the frozen B2 sample.")
+    lines = {json.loads(line)["id"]: line for line in raw.splitlines(keepends=True)}
+    return b"".join(lines[r["id"]] for r in selected)
 
 
 def verify_bootstrap(manifest):
@@ -84,7 +90,24 @@ def prepare(cycle="20k", winner=None):
     if output.resolve() != output:
         raise ValueError("Refusing redirected paths.")
     output.mkdir(mode=0o700, parents=True, exist_ok=True)
-    parts = generated()
+    parts = generated(cycle)
+    if cycle == "v21":
+        source = "bench/out/v2.1/"
+        meta = json.loads(common.safe(ROOT, source + "manifest.json").read_bytes())
+        for path in (
+            "catalog/actions.csv",
+            "catalog/aliases.csv",
+            "bench/action_sets.csv",
+        ):
+            if common.sha(common.safe(ROOT, path).read_bytes()) != meta["inputs"][path]:
+                raise ValueError("Prompt source changed.")
+        train = common.safe(ROOT, source + "train-20000.jsonl").read_bytes()
+        if (
+            common.sha(train) != common.V21_TRAIN
+            or common.sha(parts[common.VALID]) != common.V21_VAL
+        ):
+            raise ValueError("Expected frozen v2.1 train and v2 validation.")
+        parts["bench/out/train-20000.jsonl"] = train
     for name in sorted(common.names(cycle) - parts.keys()):
         data = common.safe(ROOT, name).read_bytes()
         digest = ORIGINAL.get(Path(name).name)
@@ -96,7 +119,7 @@ def prepare(cycle="20k", winner=None):
         "winner": winner,
         "files": {k: common.sha(v) for k, v in sorted(parts.items())},
         "bytes": sum(map(len, parts.values())),
-        "sample": common.SAMPLE,
+        "sample": common.V21_VAL if cycle == "v21" else common.SAMPLE,
         "bootstrap": {
             name: common.sha(common.safe(ROOT, "scripts/runpod/" + name).read_bytes())
             for name in ("guard.py", "channel.py")

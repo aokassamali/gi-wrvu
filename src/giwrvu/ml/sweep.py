@@ -338,7 +338,16 @@ def inference(root, run, state):
 
 
 def evaluate(
-    root, run, state, by_mode, prompts, bases, checkpoint, *, phase="validation"
+    root,
+    run,
+    state,
+    by_mode,
+    prompts,
+    bases,
+    checkpoint,
+    *,
+    phase="validation",
+    score=None,
 ):
     import torch
 
@@ -365,14 +374,17 @@ def evaluate(
             partial(record, mode),
             long=run.long,
         )
-        state["metrics"][mode] = summarize(
-            rows, state["answers"][mode], bases, prompts.ids
+        answers = state["answers"][mode]
+        state["metrics"][mode] = (
+            score(mode, rows, answers)
+            if score
+            else summarize(rows, answers, bases, prompts.ids)
         )
     state["complete"] = True
     record(mode)
 
 
-def fit(root, run, rows, by_mode, prompts, bases, state, write):
+def fit(root, run, rows, by_mode, prompts, bases, state, write, *, score=None):
     import torch
 
     checkpoint = timed(state, write)
@@ -384,7 +396,7 @@ def fit(root, run, rows, by_mode, prompts, bases, state, write):
         del model, tokenizer
         gc.collect()
         torch.cuda.empty_cache()
-    evaluate(root, run, state, by_mode, prompts, bases, checkpoint)
+    evaluate(root, run, state, by_mode, prompts, bases, checkpoint, score=score)
 
 
 def b2_fit(run, state, write, execute):

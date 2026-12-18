@@ -225,7 +225,14 @@ def serve(pod, key):
                     int(state["metrics"][mode]["exact"])
                     for mode in ("with_type", "without_type")
                 ]
-                print(record.parent.name, a, b, f"{(a + b) / 10:.1f}%", flush=True)
+                without = state["metrics"]["without_type"]["cases"]
+                print(
+                    record.parent.name,
+                    a,
+                    b,
+                    f"{(a / 500 + b / without) / 2:.1%}",
+                    flush=True,
+                )
         if proc.returncode in (0, 21) and not PAUSE.exists():
             print(
                 "Local verification acknowledged",

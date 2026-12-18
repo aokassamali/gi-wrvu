@@ -14,7 +14,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from giwrvu.ml import adapters, stage_a
+from giwrvu.ml import adapters
 from scripts.runpod import bundle, common
 from scripts.runpod.control import LIMITS
 
@@ -199,15 +199,14 @@ def pull(src, manifest, info, exchange, tmp, *, finished_only=False):
         _, signature = common.training(src, job, prompts, valid)
         if (
             record["signature"] != signature
-            or record["validation_sample"] != common.SAMPLE
+            or record["validation_sample"] != manifest.get("sample", common.SAMPLE)
             or record["hashes"] != manifest["files"]
             or not record["hardware"]["gpu"]
         ):
             raise ValueError("Training provenance differs.")
-        for mode in stage_a.MODES:
-            if record["metrics"][mode] != stage_a.summarize(
-                valid, record["answers"][mode], bases, prompts.ids
-            ):
+        score = common.scorer(job, prompts, bases)
+        for mode, rows in common.by_mode(job, valid).items():
+            if record["metrics"][mode] != score(mode, rows, record["answers"][mode]):
                 raise ValueError("Strict validation mismatch.")
         if (
             job in common.GATES

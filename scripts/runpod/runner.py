@@ -224,7 +224,8 @@ def supervise(root, bundle, limit):
 
 
 def make_report(out, jobs, info):
-    lines = ["# M6b2 synthetic validation", "", f"Queue outcome — {info['status']}", ""]
+    without = 452 if common.V21 in jobs else 500
+    lines = ["# Synthetic validation", "", f"Queue outcome — {info['status']}", ""]
     for job in jobs:
         state = info["jobs"].get(job.key, "skipped")
         if state != "finished":
@@ -238,7 +239,7 @@ def make_report(out, jobs, info):
         lines.extend(
             [
                 "",
-                f"| Run | With type /500 | Without /500 | Mean | Train s ({device}) | Total s ({device}) |",
+                f"| Run | With type /500 | Without /{without} | Mean | Train s ({device}) | Total s ({device}) |",
                 "| --- | ---: | ---: | ---: | ---: | ---: |",
             ]
         )
@@ -247,7 +248,7 @@ def make_report(out, jobs, info):
                 continue
             a, b = [record["metrics"][m]["exact"] for m in stage_a.MODES]
             lines.append(
-                f"| {record['reader']} | {a} | {b} | {(a + b) / 10:.1f}% | "
+                f"| {record['reader']} | {a} | {b} | {(a / 500 + b / without) / 2:.1%} | "
                 f"{record['train_seconds']:.1f} | {record['seconds']:.1f} |"
             )
     return "\n".join(lines) + "\n"

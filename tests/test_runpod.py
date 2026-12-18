@@ -736,3 +736,70 @@ def test_replacement_display_separates_retry_from_main_queue():
     for view in progress.render(jobs, info, "new", "06:30 PST"):
         assert "512 / 20,000" in view and "Replacement" in view
         assert "100,000" not in view
+
+
+def test_v21_is_one_isolated_bf16_long_run_with_a_six_hour_five_dollar_ceiling():
+    (run,) = common.plan("v21")
+    assert (run.name, run.long, run.size, run.quantized, run.rate) == (
+        "qwen35_08b",
+        True,
+        20000,
+        False,
+        0.0002,
+    )
+    assert run.key not in {other.key for other in common.plan("20k")}
+    assert {n for n in common.names("v21") if n.endswith(".jsonl")} == {
+        common.VALID,
+        "bench/out/train-20000.jsonl",
+    }
+    assert not any("private" in n or "test" in n for n in common.names("v21"))
+
+    def ask(hours, price, gpu="NVIDIA A40"):
+        return control.request(
+            "v21", gpu, "EU-SE-1", Decimal(price), hours, 1000, "a" * 64, Decimal(9)
+        )["body"]
+
+    assert ask(6, "0.59")["env"]["M6B2_SECONDS"] == "21600"
+    with pytest.raises(ValueError):
+        ask(7, "0.59")
+    with pytest.raises(ValueError):
+        ask(6, "0.83")
+    with pytest.raises(ValueError):
+        ask(5, "0.70", "NVIDIA GeForce RTX 4090")
+
+
+def test_v21_validation_uses_display_and_the_pilot_denominators():
+    from types import SimpleNamespace
+
+    (run,) = common.plan("v21")
+    base = "ercp_diagnostic"
+    prompts = SimpleNamespace(
+        ids={base, "blue", "green"}, lists={"ercp": "blue: Blue\ngreen: Green"}
+    )
+    row = {
+        "id": "a",
+        "style": "bar",
+        "context": "ercp",
+        "gold_actions": ["blue"],
+        "history_actions": ["green"],
+        "planned_actions": [],
+        "not_done_actions": [],
+        "phrases": [{"role": "gold", "alias_overlap": True}],
+    }
+    validation = [row, dict(row, id="b", style="exam_only_bare", gold_actions=[])]
+    split = common.by_mode(run, validation)
+    assert [len(v) for v in split.values()] == [2, 1]
+    raw = json.dumps(
+        {
+            "done": [base, "green", "blue"],
+            "history": ["green"],
+            "not_done": [],
+            "planned": [],
+        }
+    )
+    metrics = common.scorer(run, prompts, {})(
+        "with_type", validation, {"a": raw, "b": "invalid"}
+    )
+    assert (metrics["cases"], metrics["exact"], metrics["invalid"]) == (2, 1, 1)
+    assert metrics["groups"]["Overall"]["errors"]["history"] == 0
+    assert metrics["groups"]["alias_overlap all"]["exact"] == 1

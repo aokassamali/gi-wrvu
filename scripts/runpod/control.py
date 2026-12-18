@@ -20,7 +20,7 @@ GPUS = (
     "NVIDIA GeForce RTX 4090",
 )
 DISK = Decimal("0.015")  # $10/month, rounded up even for a 28-day month
-LIMITS = {"20k": 24, "50k": 16, "short": 2}
+LIMITS = {"20k": 24, "50k": 16, "short": 2, "v21": 6}
 
 
 def utc(stamp):
@@ -54,6 +54,10 @@ def request(cycle, gpu, dc, price, hours, now, digest, spent=Decimal(0)):
         or not re.fullmatch("[a-f0-9]{64}", digest)
     ):
         raise ValueError("Unexpected GPU, location or payload.")
+    if cycle == "v21" and (
+        gpu not in ("NVIDIA A40", "NVIDIA RTX A6000") or hourly(price) * hours > 5
+    ):
+        raise ValueError("The v2.1 fit needs an approved GPU within $5.")
     if cycle == "short" and (
         gpu != "NVIDIA A40" or dc != "CA-MTL-1" or hourly(price) > Decimal("0.605")
     ):
@@ -145,6 +149,7 @@ def main():
     prep = commands.add_parser("prepare")
     choice = prep.add_mutually_exclusive_group()
     choice.add_argument("--approved-50k-winner")
+    choice.add_argument("--v21", action="store_true")
     choice.add_argument("--short-only", action="store_true")
     for name in (
         "plan",
@@ -183,7 +188,14 @@ def main():
     if args.command == "prepare":
         winner = args.approved_50k_winner
         src = bundle.prepare(
-            "short" if args.short_only else "50k" if winner else "20k", winner
+            "v21"
+            if args.v21
+            else "short"
+            if args.short_only
+            else "50k"
+            if winner
+            else "20k",
+            winner,
         )
         manifest = common.verify(src, src.name)
         print("Local manifest", (src / "manifest.json").relative_to(bundle.ROOT))

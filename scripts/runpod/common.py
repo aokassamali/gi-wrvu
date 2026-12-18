@@ -30,7 +30,46 @@ RESULTS = Path("bench/out/pod")
 VALID = "bench/out/validation-500.jsonl"
 
 
+V21_TRAIN = "8c880b85aa6fc4165f99c819658714591f6d34950b6ba78817031c83f03f30f2"
+V21_VAL = "fb3ce3097a0dd501dc8d6a4b54d92c491b99da33d58354b067227525f60186c1"
+
+
+class V21Run(sweep.Run):
+    @property
+    def key(self):
+        return "qwen35_08b_v21_ft20k_long"
+
+    def adapter(self, root):
+        return sweep.local(root, f"private/models/m6b5/{self.key}")
+
+
+V21 = V21Run(sweep.SMALL, 20000, control="long")
+
+
+def by_mode(run, valid):
+    if run != V21:
+        return {mode: valid for mode in stage_a.MODES}
+    from giwrvu.reports.v2_metrics import eligible
+
+    return {
+        mode: [r for r in valid if eligible(r, mode == "with_type")]
+        for mode in stage_a.MODES
+    }
+
+
+def scorer(run, prompts, bases):
+    if run == V21:
+        from giwrvu.reports.v2_metrics import summary
+
+        return lambda mode, rows, answers: summary(mode, rows, answers, prompts)
+    return lambda mode, rows, answers: stage_a.summarize(
+        rows, answers, bases, prompts.ids
+    )
+
+
 def plan(cycle, winner=None):
+    if cycle == "v21" and winner is None:
+        return [V21]
     jobs = [
         sweep.Run(name, 20000, control="long")
         for name in (sweep.SMALL, "qwen35_4b", "gemma4_e2b", "minicpm5_2b")
@@ -57,16 +96,22 @@ def comparable(counts, job=GATE):
 
 
 def names(cycle):
-    if cycle not in ("20k", "50k", "short"):
+    if cycle not in ("20k", "50k", "short", "v21"):
         raise ValueError("Unexpected cycle.")
     return {
         "pyproject.toml",
         "uv.lock",
         "prompts.json",
+        *({"src/giwrvu/reports/v2_metrics.py"} if cycle == "v21" else set()),
         VALID,
         *(
             f"bench/out/train-{n}.jsonl"
-            for n in {"20k": (5000, 20000), "short": (20000,), "50k": (50000,)}[cycle]
+            for n in {
+                "20k": (5000, 20000),
+                "short": (20000,),
+                "v21": (20000,),
+                "50k": (50000,),
+            }[cycle]
         ),
         *(f"src/giwrvu/ml/{m}.py" for m in MODULES),
         *(f"src/giwrvu/{m}.py" for m in SUPPORT),
@@ -138,14 +183,31 @@ def inputs(root):
     prompts.ids = frozenset(data["ids"])
     prompts.lists = dict(data["lists"])
     bases = data["bases"]
-    rows = [json.loads(line) for line in (root / VALID).read_bytes().splitlines()]
-    if len(rows) != 500 or sweep.digest([rows, bases]) != SAMPLE:
+    raw = safe(root, VALID).read_bytes()
+    rows = [json.loads(line) for line in raw.splitlines()]
+    if json.loads((root / "manifest.json").read_bytes())["cycle"] == "v21":
+        if sha(raw) != V21_VAL or [len(v) for v in by_mode(V21, rows).values()] != [
+            500,
+            452,
+        ]:
+            raise ValueError("Wrong v2 validation sample.")
+    elif len(rows) != 500 or sweep.digest([rows, bases]) != SAMPLE:
         raise ValueError("B2 validation sample mismatch.")
     return prompts, bases, rows
 
 
 def training(root, run, prompts, valid):
     rows = _examples(root / "bench/out", "train", run.size)
+    if run == V21 and (
+        sha(safe(root, "bench/out/train-20000.jsonl").read_bytes()) != V21_TRAIN
+        or any(
+            a not in prompts.ids
+            for row in rows
+            for ids in row["labels"].values()
+            for a in ids
+        )
+    ):
+        raise ValueError("Wrong v2.1 training input or unknown label.")
     # Match the existing local sweep signature, including the exact prompt order.
     digest = sweep.digest(
         [
@@ -195,10 +257,11 @@ def counts(run, record, bundle):
     result = []
     for mode in stage_a.MODES:
         m = record["metrics"][mode]
+        expected = 452 if run == V21 and mode == "without_type" else 500
         if (
-            m["cases"] != 500
-            or len(record["answers"][mode]) != 500
-            or not 0 <= m["exact"] <= 500
+            m["cases"] != expected
+            or len(record["answers"][mode]) != expected
+            or not 0 <= m["exact"] <= expected
         ):
             raise ValueError("Incomplete validation.")
         result.append(m["exact"])

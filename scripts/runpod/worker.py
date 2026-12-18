@@ -66,7 +66,7 @@ def execute(root, bundle, job):
     state.update(
         hardware=info,
         manifest=bundle,
-        validation_sample=common.SAMPLE,
+        validation_sample=manifest["sample"],
         hashes=manifest["files"],
         device=info["gpu"],
         gemma_gpu_table=run.name == "gemma4_e2b",
@@ -105,14 +105,15 @@ def execute(root, bundle, job):
             root,
             run,
             train,
-            {mode: valid for mode in stage_a.MODES},
+            common.by_mode(run, valid),
             prompts,
             bases,
             state,
             write,
+            score=common.scorer(run, prompts, bases),
         )
     counts = common.counts(run, state, bundle)
-    print(job, info["gpu"], "strict exact /500", counts, flush=True)
+    print(job, info["gpu"], "strict exact counts", counts, flush=True)
 
 
 def main():
