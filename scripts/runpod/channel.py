@@ -49,6 +49,9 @@ def status(out):
         record = file_at(out, name + "/record.json")
         if state in ("running", "finished", "paused") and record.is_file():
             data = json.loads(record.read_bytes())
+            ready = file_at(out, name + "/ready.json")
+            if ready.exists():
+                result.setdefault("ready", {})[name] = json.loads(ready.read_bytes())
             progress[name] = [
                 data.get("trained_notes", 0),
                 *(len(data["answers"][m]) for m in ("with_type", "without_type")),
@@ -75,6 +78,20 @@ def main(action, pod, digest, options):
         Path("/tmp/m6b2.pause").touch()
     elif action == "status":
         print(json.dumps(status(out)))
+    elif action == "attach":
+        msg = json.loads(Path("/tmp/m6b2.go").read_bytes())
+        if msg["bundle"] != digest or msg["pod"] != pod:
+            raise ValueError("Wrong collector.")
+        Path("/tmp/m6b2.collector").touch()
+    elif action == "received":
+        data = status(out)
+        if (
+            data.get("manifest") != digest
+            or data["status"] not in {"complete", "failed_jobs"}
+            or data["files"] != options
+        ):
+            raise ValueError("Unverified result set.")
+        Path("/tmp/m6b2.received").touch()
     elif action == "pull":
         with tarfile.open(mode="w|", fileobj=sys.stdout.buffer) as tar:
             for name in options:

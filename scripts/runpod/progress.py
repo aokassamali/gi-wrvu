@@ -57,7 +57,8 @@ def render(jobs, info, digest, stamp, *, offline=False, cost=""):
         else info["status"].replace("_", " ").capitalize()
     )
     title = f"{100 * done / total:.1f}% · {done:,} / {total:,} notes"
-    caption = f"{status} · {stamp} {cost}"
+    scope = "Replacement · " if jobs == common.plan("short") else ""
+    caption = f"{scope}{status} · {stamp} {cost}"
     md = ["# M6b2 training", caption, "", f"## {title}", ""]
     refresh = '<meta http-equiv="refresh" content="45">' if status != "Complete" else ""
     page = [
@@ -124,6 +125,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("bundle", "host", "fingerprint", "pod", "deadline", "started"):
         parser.add_argument("--" + name, required=True)
+    parser.add_argument("--cycle", choices=control.LIMITS, default="20k")
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--hourly", type=Decimal, required=True)
     args = parser.parse_args()
@@ -132,7 +134,7 @@ def main():
     end = datetime.fromisoformat(args.deadline).timestamp()
     if not 0 < end - start <= 86400 or not 0 < args.hourly <= Decimal("0.95"):
         raise ValueError("Invalid reporting window.")
-    src = bundle.OUT / "20k" / args.bundle
+    src = bundle.OUT / args.cycle / args.bundle
     manifest = common.verify(src, args.bundle)
     jobs = common.plan(manifest["cycle"], manifest["winner"])
     misses = 0
@@ -142,6 +144,8 @@ def main():
             with tempfile.TemporaryDirectory() as tmp:
                 exchange = transfer.connect(args, Path(tmp))
                 info = json.loads(exchange("status"))
+            if info.get("status") == "waiting_for_queue":
+                info = {"status": "starting", "jobs": {}, "manifest": args.bundle}
             now = datetime.now(ZoneInfo("America/Los_Angeles"))
             stamp = now.strftime("%b %d · %I:%M:%S %p %Z")
             cost = args.hourly * Decimal(int(now.timestamp() - start)) / 3600
@@ -149,7 +153,7 @@ def main():
             publish(jobs, info, args.bundle, stamp, cost=label)
             last = (info, stamp, label)
             misses = 0
-            if info["status"] != "running":
+            if info["status"] not in ("running", "starting"):
                 return
         except (OSError, subprocess.SubprocessError, RuntimeError, ValueError):
             misses += 1

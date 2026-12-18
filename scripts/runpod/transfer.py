@@ -7,6 +7,7 @@ import json
 import re
 import shlex
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -233,11 +234,93 @@ def pull(src, manifest, info, exchange, tmp, *, finished_only=False):
     )
 
 
+def early_copy(src, manifest, info, exchange, tmp):
+    if info["manifest"] != src.name:
+        raise ValueError("Wrong bundle.")
+    for job in common.plan(manifest["cycle"], manifest["winner"]):
+        hashes = info["ready"].get(job.key)
+        if not hashes:
+            continue
+        expected = common.artifacts(job) - {job.key + "/record.json"}
+        if set(hashes) != expected:
+            raise ValueError("Unexpected adapter files.")
+        base = bundle.ROOT / "private/models/m6b2/runpod" / src.name / "early"
+        receipt = src.parent / "results" / src.name / "early" / (job.key + ".json")
+        if receipt.exists():
+            if json.loads(receipt.read_bytes()) != hashes:
+                raise ValueError("Published adapter changed.")
+            continue
+        unpack(exchange("pull", sorted(expected)), tmp, hashes)
+        check_adapter(tmp / job.key)
+        for name in expected:
+            save_verified(base / name, (tmp / name).read_bytes())
+        common.verify_files(base, hashes, expected)
+        save_verified(receipt, json.dumps(hashes, sort_keys=True).encode())
+        print(job.key, "local adapter hashes and tensors verified", flush=True)
+
+
+def collect_once(src, manifest, exchange, tmp):
+    info = json.loads(exchange("status"))
+    if info["status"] in ("complete", "failed_jobs"):
+        pull(src, manifest, info, exchange, tmp)
+        exchange("received", info["files"])
+        print("Verified results acknowledged", flush=True)
+        return True
+    if info["status"] in ("comparison_failed", "paused"):
+        return True
+    if info.get("ready"):
+        early_copy(src, manifest, info, exchange, tmp)
+    return False
+
+
+def collect(args, src, manifest):
+    deadline = datetime.fromisoformat(args.deadline).timestamp()
+    attached = False
+    while time.time() < deadline:
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                tmp = Path(directory)
+                exchange = connect(args, tmp)
+                if not attached:
+                    exchange("attach")
+                    attached = True
+                    print("Collector attached", flush=True)
+                if collect_once(src, manifest, exchange, tmp):
+                    return
+        except (
+            OSError,
+            RuntimeError,
+            subprocess.SubprocessError,
+            ValueError,
+            KeyError,
+        ) as exc:
+            print("Retrying collection", type(exc).__name__, flush=True)
+        time.sleep(20 if attached else 5)
+
+
+def detach_collector(args, src):
+    command = [sys.executable, "-u", "-m", "scripts.runpod.control", "collect"]
+    for option in ("cycle", "bundle", "pod", "host", "port", "fingerprint", "deadline"):
+        command.extend(["--" + option, str(getattr(args, option))])
+    with (src.parent / (src.name + ".collector.log")).open("ab") as log:
+        subprocess.Popen(
+            command,
+            cwd=bundle.ROOT,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+
+
 def run(args):
     src = bundle.OUT / args.cycle / args.bundle
     manifest = common.verify(src, args.bundle)
     if manifest["cycle"] != args.cycle:
         raise ValueError("Wrong cycle.")
+    if args.command == "collect":
+        collect(args, src, manifest)
+        return
     with tempfile.TemporaryDirectory() as directory:
         exchange = connect(args, Path(directory))
         if args.command == "send":
@@ -255,7 +338,8 @@ def run(args):
             )
             if response.decode().strip() != src.name:
                 raise ValueError("Missing upload acknowledgement.")
-            print("Verified payload. Pod supervisor owns the queue.")
+            detach_collector(args, src)
+            print("Payload verified. Training waits for the detached collector.")
         elif args.command == "pause":
             exchange("pause")
             print("Checkpoint and stop requested.")

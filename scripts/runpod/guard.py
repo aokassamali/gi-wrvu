@@ -123,6 +123,15 @@ def verify(root, digest):
             raise ValueError("Payload hash mismatch.")
 
 
+def wait_for_copy(receipt, end):
+    # Keep SSH available briefly for verification. Neither network nor the
+    # collector can extend this timeout, even when the laptop disconnects.
+    cutoff = min(end - 60, time.monotonic() + 600)
+    while time.monotonic() < cutoff and not receipt.is_file():
+        time.sleep(1)
+    return receipt.is_file()
+
+
 def watch(proc, end):
     # Only the setup process and its descendants share this new process group.
     while proc.poll() is None:
@@ -155,7 +164,9 @@ def serve(pod, key):
     print("Verified Pod-scoped GET", pod, "and stopAt", deadline, flush=True)
     Path("/tmp/m6b2.verified").write_text(json.dumps({"pod": pod, "stopAt": deadline}))
     # Every boot, even after a crash, waits for fresh authorization to train.
-    for path in (GO, PAUSE):
+    receipt = Path("/tmp/m6b2.received")
+    attached = Path("/tmp/m6b2.collector")
+    for path in (GO, PAUSE, receipt, attached):
         path.unlink(missing_ok=True)
     Path("/tmp/m6b2.id").write_text(pod)
     server = ssh()
@@ -183,6 +194,13 @@ def serve(pod, key):
     if end - time.monotonic() < 240:
         return
     verify(root, digest)
+    until = time.monotonic() + 90
+    while not attached.is_file():
+        if time.monotonic() >= until or PAUSE.exists():
+            print("Collector did not attach. Stopping without training.", flush=True)
+            return
+        time.sleep(1)
+    print("Local collector attached", flush=True)
     with (root / "queue.log").open("ab") as log:
         proc = subprocess.Popen(
             ["bash", "scripts/runpod/setup.sh", digest, str(jobs)],
@@ -208,6 +226,12 @@ def serve(pod, key):
                     for mode in ("with_type", "without_type")
                 ]
                 print(record.parent.name, a, b, f"{(a + b) / 10:.1f}%", flush=True)
+        if proc.returncode in (0, 21) and not PAUSE.exists():
+            print(
+                "Local verification acknowledged",
+                wait_for_copy(receipt, end),
+                flush=True,
+            )
 
 
 def main():

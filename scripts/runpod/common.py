@@ -38,6 +38,8 @@ def plan(cycle, winner=None):
     jobs.append(sweep.Run("qwen35_4b", 20000))
     if cycle == "20k" and winner is None:
         return [*GATES, *jobs]
+    if cycle == "short" and winner is None:
+        return [jobs[-1]]
     if cycle == "50k":
         for job in jobs:
             if job.key == winner:
@@ -55,7 +57,7 @@ def comparable(counts, job=GATE):
 
 
 def names(cycle):
-    if cycle not in ("20k", "50k"):
+    if cycle not in ("20k", "50k", "short"):
         raise ValueError("Unexpected cycle.")
     return {
         "pyproject.toml",
@@ -64,7 +66,7 @@ def names(cycle):
         VALID,
         *(
             f"bench/out/train-{n}.jsonl"
-            for n in ((5000, 20000) if cycle == "20k" else (50000,))
+            for n in {"20k": (5000, 20000), "short": (20000,), "50k": (50000,)}[cycle]
         ),
         *(f"src/giwrvu/ml/{m}.py" for m in MODULES),
         *(f"src/giwrvu/{m}.py" for m in SUPPORT),
@@ -73,6 +75,23 @@ def names(cycle):
             for m in ("common.py", "worker.py", "runner.py", "setup.sh")
         ),
     }
+
+
+def publish_adapter(root, job):
+    out = root / RESULTS
+    folder = out / job.key
+    folder.mkdir(parents=True, exist_ok=True)
+    hashes = {}
+    for name in ("adapter_config.json", "adapter_model.safetensors"):
+        data = safe(job.adapter(root), name).read_bytes()
+        if not data:
+            raise ValueError("Empty adapter.")
+        path = folder / name
+        temp = folder / (name + ".tmp")
+        temp.write_bytes(data)
+        temp.replace(path)
+        hashes[f"{job.key}/{name}"] = sha(data)
+    stage_a.save(folder / "ready.json", hashes)
 
 
 def artifacts(run):

@@ -410,8 +410,10 @@ def test_result_round_trip_with_fake_tensors(tmp_path, monkeypatch):
     monkeypatch.setattr(common, "training", lambda *_: ([], "signature"))
     monkeypatch.setattr(stage_a, "summarize", lambda *_: {"cases": 500, "exact": 432})
 
+    early = {n: digest for n, digest in info["files"].items() if "/adapter_" in n}
+
     def exchange(action, requested):
-        assert action == "pull" and set(requested) == names
+        assert action == "pull" and set(requested) in (names, early.keys())
         blob = io.BytesIO()
         with tarfile.open(mode="w:", fileobj=blob) as tar:
             for name in requested:
@@ -421,6 +423,10 @@ def test_result_round_trip_with_fake_tensors(tmp_path, monkeypatch):
     receive = tmp_path / "receive"
     receive.mkdir()
     manifest = {"cycle": "20k", "winner": None, "files": {}}
+    partial = {"manifest": payload.name, "ready": {job.key: early}}
+    transfer.early_copy(payload, manifest, partial, exchange, tmp_path / "early")
+    assert len(list((tmp_path / "results").rglob(job.key + ".json"))) == 1
+    assert not list((tmp_path / "results").rglob("verified.json"))
     transfer.pull(payload, manifest, info, exchange, receive)
     assert len(list((tmp_path / "results").rglob("verified.json"))) == 1
     (output / "report.md").write_text("Corrupt")
@@ -603,3 +609,130 @@ def test_progress_separates_gates_training_and_validation():
         progress.render(jobs, info, "different", "12:34 PST")
     stale, _ = progress.render(jobs, info, "example", "12:34 PST", offline=True)
     assert "Last known" in stale
+
+
+def test_recovery_only_boot_cannot_start_training():
+    from scripts.runpod import recovery
+
+    patch = recovery.request("example")
+    assert patch["id"] == "example" and set(patch["body"]) == {"entrypoint", "cmd"}
+    command = patch["body"]["cmd"][0]
+    compile(command, "retrieve", "exec")
+    assert "m6b2.go" not in command and "setup.sh" not in command
+    assert "stop(pod, key)" in command
+    assert "sshd" in command and "subprocess.Popen" in command
+    assert "terminate" not in command and "time.monotonic" in command
+
+
+def test_completion_waits_for_verified_download_with_bounded_grace(
+    monkeypatch, tmp_path
+):
+    seen = []
+    path = tmp_path / "done"
+    monkeypatch.setattr(guard.time, "monotonic", lambda: len(seen))
+    monkeypatch.setattr(guard.time, "sleep", lambda _: seen.append(1))
+    assert not guard.wait_for_copy(path, 65)
+    assert len(seen) == 5
+    path.touch()
+    assert guard.wait_for_copy(path, 100)
+    assert len(seen) == 5
+
+
+def test_acknowledge_only_after_verified_local_copy(tmp_path, monkeypatch):
+    from scripts.runpod import transfer
+
+    attempts = []
+    info = {"status": "complete", "files": {"report.md": "a"}}
+
+    def exchange(action, options=None):
+        attempts.append(action)
+        return json.dumps(info).encode()
+
+    def fail(*_):
+        raise ValueError
+
+    monkeypatch.setattr(transfer, "pull", fail)
+    with pytest.raises(ValueError):
+        transfer.collect_once(tmp_path, {}, exchange, tmp_path)
+    assert attempts == ["status"]
+    monkeypatch.setattr(transfer, "pull", lambda *_: attempts.append("verified"))
+    assert transfer.collect_once(tmp_path, {}, exchange, tmp_path)
+    assert attempts[-3:] == ["status", "verified", "received"]
+    info["status"] = "running"
+    assert not transfer.collect_once(tmp_path, {}, exchange, tmp_path)
+    assert attempts[-1] == "status"
+
+
+def test_short_replacement_is_only_preapproved_fit():
+    runs = common.plan("short")
+    assert len(runs) == 1
+    run = runs[0]
+    assert run.key == "qwen35_4b_ft20k" and run.quantized and not run.long
+    assert sorted(x for x in common.names("short") if x.endswith(".jsonl")) == [
+        "bench/out/train-20000.jsonl",
+        "bench/out/validation-500.jsonl",
+    ]
+    control.request(
+        "short",
+        "NVIDIA A40",
+        "CA-MTL-1",
+        Decimal("0.59"),
+        2,
+        1900000000,
+        "a" * 64,
+        Decimal(8),
+    )
+    for h, price, gpu in (
+        (3, "0.59", "NVIDIA A40"),
+        (2, "0.61", "NVIDIA A40"),
+        (2, "0.59", "NVIDIA RTX A6000"),
+    ):
+        with pytest.raises(ValueError):
+            control.request(
+                "short",
+                gpu,
+                "CA-MTL-1",
+                Decimal(price),
+                h,
+                1900000000,
+                "a" * 64,
+                Decimal(8),
+            )
+
+
+def test_publish_adapter_during_validation(tmp_path):
+    from giwrvu.ml import stage_a
+    from scripts.runpod import channel
+
+    job = common.plan("short")[0]
+    folder = job.adapter(tmp_path)
+    folder.mkdir(parents=True)
+    for name in ("adapter_config.json", "adapter_model.safetensors"):
+        (folder / name).write_bytes(b"safe")
+    out = tmp_path / common.RESULTS
+    stage_a.save(out / "status.json", {"jobs": {job.key: "running"}})
+    stage_a.save(
+        out / job.key / "record.json",
+        {"answers": {"with_type": {}, "without_type": {}}},
+    )
+    assert not channel.status(out).get("ready")
+    common.publish_adapter(tmp_path, job)
+    assert channel.status(out)["ready"][job.key] == {
+        f"{job.key}/{name}": common.sha(b"safe")
+        for name in ("adapter_config.json", "adapter_model.safetensors")
+    }
+
+
+def test_replacement_display_separates_retry_from_main_queue():
+    from scripts.runpod import progress
+
+    jobs = common.plan("short")
+    info = {
+        "manifest": "new",
+        "status": "running",
+        "jobs": {jobs[0].key: "running"},
+        "progress": {jobs[0].key: [512, 0, 0]},
+    }
+    for view in progress.render(jobs, info, "new", "06:30 PST"):
+        assert "512 / 20,000" in view and "Replacement" in view
+        assert "100,000" not in view

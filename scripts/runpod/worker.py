@@ -72,7 +72,13 @@ def execute(root, bundle, job):
         gemma_gpu_table=run.name == "gemma4_e2b",
     )
 
+    published = False
+
     def write():
+        nonlocal published
+        if state.get("trained") and not published:
+            common.publish_adapter(root, run)
+            published = True
         if state.get("trained_notes") == 512 and "first_512_seconds" not in state:
             state["first_512_seconds"] = state["train_seconds"]
             print(job, "first 512 training seconds", state["train_seconds"], flush=True)

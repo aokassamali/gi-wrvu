@@ -81,7 +81,7 @@ The packer checks the frozen original inputs, the scoring fingerprint and both o
 
 2. Submit the resulting local JSON once through the official `create-pod` tool. Retry a lost response with the same idempotency key after checking existing Pods. The request overrides the official image entry point, uses 40 GB container storage and 60 GB persistent storage at `/workspace` and exposes only SSH. No Jupyter, web service, global networking or network volume. The provider hard stop includes boot and transfer time.
 3. Read the provisioned Pod with the plugin. Capture its ID, public IP, mapped SSH port and UTC `stopAt` as `POD`, `HOST`, `PORT` and `DEADLINE`. Use authenticated `exec-pod` to get just the host fingerprint via `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256`. Store the SHA256 field in `FINGERPRINT`. SSH checks it before authentication. No agent forwarding. The registered public key is injected by Runpod. The private key stays local. The guard sends an authenticated read-only GET for its own ID using the same Pod-scoped token as self-stop. It checks the identity and deadline and writes only these two fields to `/tmp/m6b2.verified`. Read that file with `exec-pod` and compare it to `get-pod` before sending the payload. The guard also checks the launch deadline against the verified time.
-4. Send the verified payload within ten minutes of container startup. The Pod waits for an explicit start message every boot. An idle boot stops automatically.
+4. Send the verified payload within ten minutes of container startup. The Pod waits for an explicit start message every boot. An idle boot stops automatically. The local sender launches a detached collector. A missing collector acknowledgement at startup cancels the queue after 90 seconds.
 
 ```bash
 target=(--bundle "$BUNDLE" --pod "$POD" --host "$HOST" --port "$PORT" --fingerprint "$FINGERPRINT")
@@ -92,6 +92,22 @@ target=(--bundle "$BUNDLE" --pod "$POD" --host "$HOST" --port "$PORT" --fingerpr
 The official image is `runpod/pytorch:3.1.0-cu1320-torch2150-ubuntu2404`. The template listing identifies PyTorch 2.15.0, while its readme mentions 2.13.0. The bundled setup installs pinned uv 0.12.1 and managed Python 3.12.13 with `uv sync --locked --only-group ml --no-install-project`. A local isolated installation reproduced torch 2.15.0+cu132. Before fitting, verify an actual single CUDA 13.2 GPU and a bf16 forward and backward pass. Record device, driver, CUDA and package versions for each job. The report groups timings by GPU.
 
 Use the existing publisher checks and pinned revisions. All four model repositories allowed anonymous access at inspection. Model weights total about 26.35 GB and download on the Pod. If access changes, pause before deployment and tell the maintainer. Use a Runpod secret only after that review. The current downloader explicitly requests anonymous access. Training runs offline with tracking disabled. The uv tools, Python, environment, model files, kernels, checkpoints, logs and results are under `/workspace`.
+
+## Copy before stop
+
+A stopped ordinary volume stays on the original host. An available GPU elsewhere in the data center cannot reopen it. The [Runpod migration guide](https://docs.runpod.io/pods/troubleshooting/pod-migration) explains console-only CPU recovery and automatic migration. The authenticated plugin can retry the original host. Avoid relying on that retry for normal collection.
+
+The local collector polls about every 20 seconds. During validation it copies each published adapter configuration and SafeTensors file over pinned SSH. It checks hashes, parameter names, shape, rank and finite tensor values. Once the queue closes, the collector checks the full results against the original inputs, verifies local scores and writes a receipt. Only then does it acknowledge the matching result hashes to the guard.
+
+The guard waits for that acknowledgement for up to ten minutes, ending at least one minute before the hard deadline. If the laptop is offline, the Pod still stops. Check the local receipt before any volume deletion. An outage lasting through the grace period can still require recovery. If a normal restart fails for lack of capacity, surface the CPU-only, migration and replacement options immediately. Avoid open-ended restart polling.
+
+To reconnect an interrupted downloader while the Pod is running, reuse the same target and deadline. Check the local collector log under `bench/out/m6b2/runpod/<cycle>/<bundle>.collector.log` before reconnecting.
+
+```bash
+"${m6pod[@]}" collect "${target[@]}" --deadline "$DEADLINE"
+```
+
+The separate approved replacement uses `prepare --short-only` and `--cycle short` on all subsequent commands. It only fits Qwen3.5-4B short on the frozen 20k training file. Its two-hour ceiling includes installation, scoring and collection on a Montréal A40 at up to $0.605/hour. The operator must explicitly approve any use of a replacement as a substitute for an unavailable original before deleting that original.
 
 ## Watch the checkpoint counts
 
@@ -112,6 +128,8 @@ The supervisor runs independently of SSH. Use the following while the Pod is run
 ```
 
 Training preserves the existing 512-note checkpoint cadence and saves at a requested boundary. Validation saves answers by mode and ID. Three minutes before the deadline, the guard requests a pause. One minute before it, any remaining queue processes are stopped. On success, errors, an idle boot, pause or timeout, the guard asks Runpod to stop its own Pod using the [injected Pod-scoped key](https://docs.runpod.io/pods/templates/environment-variables). The provider `stopAt` also protects against a failed startup or lost session. Verify the stopped state through the plugin.
+
+For a retained disk with no free host GPU, the console can offer a CPU-only boot. A normal training entry point checks for a provider deadline, which can be absent on a manual CPU-only boot. The optional `scripts.runpod.recovery.request(pod_id)` helper builds a retrieval-only command patch locally. It leaves disk, mount and image settings unchanged. It has no training path and stops the Pod within ten minutes. A patch and manual boot require the maintainer’s direction. The original stopped Pod has not been patched.
 
 For an unfinished queue, recheck actual spend, the same GPU and disk pricing. Choose `HOURS` within the remaining budget. Generate a fresh, time-limited `pod-action` start request.
 

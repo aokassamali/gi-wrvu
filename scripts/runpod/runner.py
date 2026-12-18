@@ -3,7 +3,6 @@
 import fcntl
 import json
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -179,12 +178,7 @@ def supervise(root, bundle, limit):
         try:
             record = json.loads((out / job.key / "record.json").read_bytes())
             counts = common.counts(job, record, bundle)
-            for name in ("adapter_config.json", "adapter_model.safetensors"):
-                source = common.safe(job.adapter(root), name)
-                target = out / job.key / name
-                if source.stat().st_size == 0:
-                    raise ValueError("Empty adapter.")
-                shutil.copyfile(source, target)
+            common.publish_adapter(root, job)
             files = {
                 n: common.sha(common.safe(out, n).read_bytes())
                 for n in common.artifacts(job)

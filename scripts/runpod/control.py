@@ -20,7 +20,7 @@ GPUS = (
     "NVIDIA GeForce RTX 4090",
 )
 DISK = Decimal("0.015")  # $10/month, rounded up even for a 28-day month
-LIMITS = {"20k": 24, "50k": 16}
+LIMITS = {"20k": 24, "50k": 16, "short": 2}
 
 
 def utc(stamp):
@@ -54,8 +54,14 @@ def request(cycle, gpu, dc, price, hours, now, digest, spent=Decimal(0)):
         or not re.fullmatch("[a-f0-9]{64}", digest)
     ):
         raise ValueError("Unexpected GPU, location or payload.")
+    if cycle == "short" and (
+        gpu != "NVIDIA A40" or dc != "CA-MTL-1" or hourly(price) > Decimal("0.605")
+    ):
+        raise ValueError(
+            "Replacement approval covers only the Montréal A40 at up to $0.605/h."
+        )
     reserve = Decimal(
-        18 if cycle == "20k" else 3
+        18 if cycle != "50k" else 3
     )  # $15 for later, $3 for retention/retrieval
     if (
         not 0 < hours <= LIMITS[cycle]
@@ -137,7 +143,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     prep = commands.add_parser("prepare")
-    prep.add_argument("--approved-50k-winner")
+    choice = prep.add_mutually_exclusive_group()
+    choice.add_argument("--approved-50k-winner")
+    choice.add_argument("--short-only", action="store_true")
     for name in (
         "plan",
         "resume-plan",
@@ -146,6 +154,7 @@ def main():
         "status",
         "pause",
         "pull",
+        "collect",
     ):
         cmd = commands.add_parser(name)
         cmd.add_argument("--cycle", choices=LIMITS, default="20k")
@@ -166,13 +175,16 @@ def main():
             cmd.add_argument("--fingerprint", required=True)
             if name == "pull":
                 cmd.add_argument("--finished-only", action="store_true")
-            if name == "send":
+            if name in ("send", "collect"):
                 cmd.add_argument("--deadline", required=True)
+            if name == "send":
                 cmd.add_argument("--jobs", type=int, choices=(1, 2, 3), default=1)
     args = parser.parse_args()
     if args.command == "prepare":
         winner = args.approved_50k_winner
-        src = bundle.prepare("50k" if winner else "20k", winner)
+        src = bundle.prepare(
+            "short" if args.short_only else "50k" if winner else "20k", winner
+        )
         manifest = common.verify(src, src.name)
         print("Local manifest", (src / "manifest.json").relative_to(bundle.ROOT))
         print(
