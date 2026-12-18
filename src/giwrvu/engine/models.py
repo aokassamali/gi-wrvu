@@ -33,6 +33,7 @@ class ActionInstance:
     size_notes: list[SizeNote] = field(default_factory=list)
     review_id: str = ""
     alias_note: str = ""
+    not_done: bool = False
 
     @property
     def reference(self) -> str:
@@ -75,15 +76,25 @@ class MatchResult:
     extra: list[Unmapped] = field(default_factory=list)
     size_notes: list[SizeNote] = field(default_factory=list)
     context_site: str | None = None
+    planned: list[HistorySpan] = field(default_factory=list)
+    sp_done: list[HistorySpan] = field(default_factory=list)
+    prior_ercp: bool = False
+    has_sweep: bool = False
+    interrupted: bool = False
 
     def infer_sites(self, catalog):
         """Use the same evidence for named actions and a later manual pick."""
         if not self.context_site:
             return
         for i, action in enumerate(self.actions):
-            if not action.attrs.get("site") and any(
-                row.variant_attr == "site" and row.variant_value == self.context_site
-                for row in catalog.actions.get(action.action_id, ())
+            if (
+                not action.not_done
+                and not action.attrs.get("site")
+                and any(
+                    row.variant_attr == "site"
+                    and row.variant_value == self.context_site
+                    for row in catalog.actions.get(action.action_id, ())
+                )
             ):
                 self.actions[i] = replace(
                     action,
@@ -180,6 +191,8 @@ class CodedCase:
     reasons: list[Reason] = field(default_factory=list)
     valuation: CaseValue | None = None
     dropped: list[DroppedLine] = field(default_factory=list)
+    reading: dict[str, list[str]] = field(default_factory=dict)
+    planned: list[HistorySpan] = field(default_factory=list)
     not_coded: list[Unmapped] = field(default_factory=list)
     history: list[HistorySpan] = field(default_factory=list)
     extra: list[Unmapped] = field(default_factory=list)

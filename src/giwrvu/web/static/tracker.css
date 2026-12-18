@@ -579,3 +579,9 @@ dialog h2 { margin: 0; font-size: 18px; }
   .credentials .reference td:nth-child(5) { grid-area: 3/2; }
   .credentials .reference td:nth-child(n+4) { text-align: right; }
 }
+
+.reading { margin: 0.75rem 0; font-size: 0.9rem; }
+.reading div { display: grid; grid-template-columns: 6rem 1fr; margin: 0.25rem 0; }
+.reading dt { font-weight: 600; }
+.reading dd { margin: 0; }
+.sp.planned, .sp.not_done { border-bottom: 1px dashed currentColor; }

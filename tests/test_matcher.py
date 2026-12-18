@@ -158,9 +158,7 @@ def test_eus_holds_across_egd_then_switches_for_ercp(matcher):
         ("colonscopy", "colon", "colon_diagnostic"),
         ("sigmodoscopy", "sig", "sig_diagnostic"),
         ("ECRP", "ercp", "ercp_diagnostic"),
-        ("EGDD", "egd", "upper_diagnostic"),
-        ("EUSS", "eus", "eus_exam"),
-        ("flx sig", "sig", "sig_diagnostic"),
+        ("flxe sig", "sig", "sig_diagnostic"),
     ],
 )
 def test_procedure_typos_keep_the_original_span(matcher, word, context, base):
@@ -169,6 +167,15 @@ def test_procedure_typos_keep_the_original_span(matcher, word, context, base):
     last = result.actions[-1]
     assert (last.context, last.action_id, last.fuzzy) == (context, base, True)
     assert text[slice(*last.span)] == word
+
+
+@pytest.mark.parametrize("word", ["EGDD", "EUSS", "flx sig", "UES"])
+def test_short_tokens_must_match_exactly(matcher, word):
+    result = matcher.match("EGD | " + word)
+    assert not any(a.fuzzy for a in result.actions)
+    assert not any(
+        a.action_id in {"eus_exam", "sig_diagnostic"} for a in result.actions
+    )
 
 
 def test_separators_stopwords_and_counts_are_not_gaps(matcher):
@@ -195,12 +202,11 @@ def test_count_between_exam_and_action_applies_to_action(matcher):
 @pytest.mark.parametrize(
     "text", ["sweep stone | no stone", "sweep | notes | no stones"]
 )
-def test_negative_material_attaches_to_previous_action_despite_context(matcher, text):
+def test_negative_material_never_crosses_a_bar(matcher, text):
     result = matcher.match(text, "ercp")
     sweep = result.actions[0]
-    assert {"needs:nothing_removed", "check:negated_or_attempted"} <= set(sweep.flags)
-    assert "debris_found" not in sweep.attrs
-    assert [p.text for p in result.not_coded] == (["notes"] if "notes" in text else [])
+    assert "needs:nothing_removed" not in sweep.flags
+    assert not sweep.not_done and not sweep.markers
     assert not matcher.match("sweep | pin | no stone", "ercp").actions[0].markers
 
 
@@ -226,22 +232,25 @@ def test_long_general_typo_and_longest_pattern_across_contexts(matcher):
         "aborted",
     ],
 )
-def test_markers_local_and_following_phrase(matcher, marker):
-    local = matcher.match(f"{marker} cannulation", "ercp")
-    assert "check:negated_or_attempted" in local.actions[0].flags
+def test_markers_only_reach_their_target(matcher, marker):
+    local = matcher.match(f"{marker} pin", "ercp")
+    assert local.actions[0].not_done
+    assert ("check:attempted" in local.actions[0].flags) == (
+        marker in {"failed", "attempted", "attempt", "aborted"}
+    )
     assert not local.unmapped
     previous = matcher.match(f"pin | {marker}", "ercp").actions[0]
-    assert {"check:negated_or_attempted", "check:count_and_duct"} <= set(previous.flags)
+    assert not previous.not_done and "check:count_and_duct" in previous.flags
 
 
 @pytest.mark.parametrize("word", ["stone", "stones", "sludge", "debris"])
 def test_sweep_retains_negative_action_and_clears_only_on_positive_evidence(
     matcher, word
 ):
-    negative = matcher.match(f"sweep | no {word}", "ercp")
+    negative = matcher.match(f"sweep, no {word}", "ercp")
     action = negative.actions[0]
     assert action.action_id == "ercp_stone_removal"
-    assert {"needs:nothing_removed", "check:negated_or_attempted"} <= set(action.flags)
+    assert "needs:nothing_removed" in action.flags and not action.not_done
     assert "check:debris_found" in matcher.match("sweep", "ercp").actions[0].flags
     for sep in (" ", " | ", " with "):
         positive = matcher.match(f"sweep{sep}{word}", "ercp")
@@ -310,9 +319,7 @@ def test_history_without_actions_needs_no_review(matcher, label):
 @pytest.mark.parametrize(
     "marker",
     [
-        "SP",
-        "s/P",
-        "status post",
+        "h/o",
         "hx",
         "Hx Of",
         "history of",
@@ -367,7 +374,7 @@ def test_history_indication_alias_can_start_before_marker(matcher):
 
 
 def test_history_alone_can_identify_an_unambiguous_exam(matcher):
-    result = matcher.match("sp emr")
+    result = matcher.match("hx emr")
     assert result.context == "colon"
     (base,) = result.actions
     assert (base.action_id, base.origin) == ("colon_diagnostic", "implied")
@@ -457,12 +464,12 @@ def test_alias_with_size_wins_before_measurements(matcher):
 
 
 def test_history_size_never_becomes_a_current_size_or_count(matcher):
-    result = matcher.match("sp dilation 5.5 cm, pin 10 Fr. dilate 6-7-8 mm", "ercp")
+    result = matcher.match("hx dilation 5.5 cm, pin 10 Fr. dilate 6-7-8 mm", "ercp")
     (action,) = explicit(result)
     assert action.action_id == "ercp_dilation"
     assert "count" not in action.attrs and not result.size_notes
     assert [note.text for note in action.size_notes] == ["6-7-8 mm"]
-    assert result.history[0].text == "sp dilation 5.5 cm, pin 10 Fr"
+    assert result.history[0].text == "hx dilation 5.5 cm, pin 10 Fr"
 
 
 def test_failed_cannulation_raises_incomplete_exam_without_an_action(matcher):
@@ -490,13 +497,18 @@ def test_plain_context_is_silent_after_matching_and_measurements(matcher):
     assert result.size_notes[0].text == "18 mm"
     assert matcher.match("token southward", "colon").extra[0].text == "southward"
     assert matcher.match("token | NORTH   pole", "colon").flags == []
-    assert "needs:nothing_removed" in matcher.match("sweep | no stone", "ercp").flags
+    assert "needs:nothing_removed" in matcher.match("sweep, no stone", "ercp").flags
     assert "check:debris_found" not in matcher.match("sweep | sludge", "ercp").flags
 
 
 def test_only_inferred_type_flags_an_implied_exam(matcher):
     assert "check:implied_procedure" in matcher.match("triangle").flags
     assert not matcher.match("triangle", "colon").flags
-    assert matcher.match("obscure", "colon").flags == ["needs:unmapped"]
+    assert set(matcher.match("obscure", "colon").flags) == {
+        "needs:unmapped",
+        "check:diagnosis_only",
+    }
     assert matcher.match("token obscure", "colon").flags == ["check:extra_words"]
-    assert not matcher.match("north and south 10fr x 7cm", "colon").flags
+    assert matcher.match("north and south 10fr x 7cm", "colon").flags == [
+        "check:diagnosis_only"
+    ]

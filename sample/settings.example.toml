@@ -35,6 +35,10 @@ modifier_51 = "on"
 
 # Suggest the image line for ERCP. Saved defaults appear as a note on the line.
 ercp_image_interpretation_default = true
+# Add a balloon sweep to every completed ERCP.
+ercp_sweep_default = true
+# Add a sphincterotomy to a first ERCP.
+ercp_sphincterotomy_default = true
 
 # Starting context for coverage. Add or override sheet names in this table.
 # Other sheets start in colon for lower site words and egd otherwise.

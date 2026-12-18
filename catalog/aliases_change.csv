@@ -1,0 +1,7 @@
+context,pattern,new_action_id,new_flag,notes
+ercp,hgs,_indication,,"Physician (18 Dec 2026): on an ERCP entry this is the existing connection, not the day's procedure."
+ercp,through hgs,_indication,,Same.
+ercp,hepaticogastro,_indication,,Same.
+ercp,hepaticogastro stent,_indication,,Same.
+ercp,hepaticogastro stent exchange,transmural_stent_exchange,needs:unlisted,Exchange of the connection's own stent.
+egd,hepaticogastric stent exchange,transmural_stent_exchange,needs:unlisted,Exchange of the connection's own stent.

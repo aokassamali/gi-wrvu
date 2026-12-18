@@ -41,6 +41,9 @@ def action(name, **attrs):
 @pytest.fixture
 def code(catalog):
     def run(*actions, db=None, unmapped=(), **settings):
+        # Isolate the inclusion and unit rules from optional ERCP additions.
+        settings.setdefault("ercp_sweep_default", False)
+        settings.setdefault("ercp_sphincterotomy_default", False)
         return code_case(
             [action(a) if isinstance(a, str) else a for a in actions],
             catalog,

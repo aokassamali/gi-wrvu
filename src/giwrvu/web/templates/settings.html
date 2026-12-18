@@ -69,7 +69,9 @@
         ('modifier_51','Modifier 51',toggles,coding.modifier_51),
         ('separate_service_modifier','Separate-service modifier',{'by_situation':'By situation','59':'59','XS':'XS'},coding.separate_service_modifier),
         ('default_eus_extent','Default EUS extent',extents,coding.default_eus_extent),
-        ('ercp_image_interpretation_default','ERCP image interpretation',toggles,'on' if coding.ercp_image_interpretation_default else 'off')
+        ('ercp_image_interpretation_default','ERCP image interpretation',toggles,'on' if coding.ercp_image_interpretation_default else 'off'),
+        ('ercp_sweep_default','Add a balloon sweep to every completed ERCP.',toggles,'on' if coding.ercp_sweep_default else 'off'),
+        ('ercp_sphincterotomy_default','Add a sphincterotomy to a first ERCP.',toggles,'on' if coding.ercp_sphincterotomy_default else 'off')
       ] %}
       <label>{{ label }}
         <select name="{{ key }}">

@@ -91,7 +91,12 @@ def test_proportional_sample_prioritizes_flags_and_blinds_the_mix(root, capsys):
     ids = [int(row[0]) for row in rows]
     # Six and three eligible rows give each sheet three and one places respectively.
     assert len(rows) == len(set(ids)) == 7
-    assert {i for i in ids if i <= 9} == {4, 5, 6, 8}
+    assert {i for i in ids if i <= 9} == {
+        1,
+        4,
+        5,
+        8,
+    }  # The diagnosis-only check now adds a flag on row 1.
     assert any(i > 9 for i in ids[:4]) and any(i <= 9 for i in ids[4:])
     for row in rows:
         sheet, text = cases[int(row[0]) - 1]
@@ -100,8 +105,9 @@ def test_proportional_sample_prioritizes_flags_and_blinds_the_mix(root, capsys):
         assert row[4:] == ["", "", ""]
     assert next(row[3] for row in rows if row[0] == "4").splitlines() == [
         "Done — Piece",
-        "History — Combine",
         "Not done — Stamp",
+        "Planned — None",
+        "History — Combine",
     ]
     raw = (root / SHEET).read_bytes()
     for word in (
@@ -120,7 +126,7 @@ def test_proportional_sample_prioritizes_flags_and_blinds_the_mix(root, capsys):
     assert (root / SHEET).read_bytes() != raw
 
 
-def test_only_the_six_reading_flags_qualify_including_typo_alone(root):
+def test_reading_flags_qualify_including_typo_alone(root):
     hard = [
         "odd",
         "token odd",
@@ -144,7 +150,10 @@ def test_multiline_text_repeat_actions_and_only_clean_pool(root):
     assert export(root) == 0
     by_text = {row[2]: row[3] for row in read_sheet(root)}
     assert "Piece" in by_text["token,\ntriangle"]
-    assert by_text["token | attempted token"] == "Done — Piece\nNot done — Piece"
+    assert (
+        by_text["token | attempted token"]
+        == "Done — Piece\nNot done — Piece\nPlanned — None\nHistory — None"
+    )
     source(root, [("Shapes", "token")])
     assert export(root) == 0
     assert len(read_sheet(root)) == 1

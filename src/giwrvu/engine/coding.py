@@ -2,6 +2,7 @@
 
 from collections import Counter, defaultdict
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date
 from itertools import combinations
 from pathlib import Path
@@ -21,7 +22,8 @@ from giwrvu.engine.models import (
 )
 from giwrvu.engine.resolve import flag_message, resolve
 from giwrvu.engine.value import value
-from giwrvu.preferences import saved_comparisons, saved_reviews
+from giwrvu.extract.display import groups
+from giwrvu.preferences import saved_comparisons, saved_reviews, sp_key
 from giwrvu.refdata.fee_schedule import DEFAULT_RELEASE, lookup, release_loaded
 from giwrvu.refdata.ncci import LoadedEdits, quarter_for_release
 from giwrvu.settings import CodingSettings
@@ -84,7 +86,13 @@ def _included(case, items, target, decisions):
                         f"Reviewed {source.row.code} and {target.row.code} as separate.",
                     )
                     continue
-                if not answer and (not left or not right):
+                if (
+                    not answer
+                    and (not left or not right)
+                    and not (
+                        scope == "same_duct" and target.sources[0].origin == "implied"
+                    )
+                ):
                     source.line.explain(
                         f"check:assumed_{scope}",
                         f"Assumed the same {attr} for {source.row.code} and {target.row.code} because a detail is missing.",
@@ -334,6 +342,7 @@ def code_case(
     comparisons=None,
     agreements=None,
     coverage_edits: LoadedEdits | None = None,
+    match: MatchResult | None = None,
 ) -> CodedCase:
     """Keep the evidence for every provisional line. No case is saved."""
     if settings is None:
@@ -343,7 +352,9 @@ def code_case(
         case.reasons.append(Reason("needs:unmapped", "Review the unmatched text."))
     if reviewed is None:
         reviewed = saved_reviews(database)
-    items = resolve(case, catalog, settings, decisions=decisions, reviewed=reviewed)
+    items = resolve(
+        case, catalog, settings, decisions=decisions, reviewed=reviewed, match=match
+    )
     if decisions:
         items = decisions.candidates(case, items)
     items = _combine(
@@ -430,12 +441,28 @@ def code_match(
     matched: MatchResult, catalog: Catalog, settings: CodingSettings, **options
 ) -> CodedCase:
     """Keep text evidence with the coded result, including flags on absorbed actions."""
+    if matched.sp_done:
+        if options.get("reviewed") is None:
+            options["reviewed"] = saved_reviews(options.get("database"))
+        for i, action in enumerate(matched.actions):
+            if sp_key(action.action_id) in options["reviewed"]:
+                matched.actions[i] = replace(
+                    action,
+                    cleared_flags=(*action.cleared_flags, "check:sp_read_as_done"),
+                )
     case = code_case(
-        matched.actions, catalog, settings, unmapped=matched.unmapped, **options
+        matched.actions,
+        catalog,
+        settings,
+        unmapped=matched.unmapped,
+        match=matched,
+        **options,
     )
+    case.reading = dict(groups(matched, catalog))
     case.extra.extend(matched.extra)
     case.not_coded.extend(matched.not_coded)
     case.history.extend(matched.history)
+    case.planned.extend(matched.planned)
     case.size_notes.extend(matched.size_notes)
     case.reasons.extend(matched.reasons)
     reported = set(case.flags)

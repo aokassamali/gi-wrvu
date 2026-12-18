@@ -21,6 +21,8 @@ class CodingSettings:
     default_eus_extent: str = "complete"
     default_scope: str = "egd"
     ercp_image_interpretation_default: bool = True
+    ercp_sweep_default: bool = True
+    ercp_sphincterotomy_default: bool = True
     # A fallback value alone does not tell us the user chose it.
     saved_defaults: frozenset[str] = frozenset()
 
@@ -29,8 +31,13 @@ class CodingSettings:
             raise ValueError("separate_service_modifier must be by_situation, 59 or XS")
         if self.modifier_51 not in ("on", "off"):
             raise ValueError("modifier_51 must be on or off")
-        if not isinstance(self.ercp_image_interpretation_default, bool):
-            raise TypeError("ercp_image_interpretation_default must be a boolean")
+        for key in (
+            "ercp_image_interpretation_default",
+            "ercp_sweep_default",
+            "ercp_sphincterotomy_default",
+        ):
+            if not isinstance(getattr(self, key), bool):
+                raise TypeError(f"{key} must be a boolean")
         if not isinstance(self.default_eus_extent, str) or not isinstance(
             self.default_scope, str
         ):

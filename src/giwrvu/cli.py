@@ -78,6 +78,8 @@ def print_value(case: CaseValue) -> None:
 
 def print_code(case: CodedCase, context: str | None) -> None:
     print(f"Context: {context or 'unknown'}    Review: {case.level}")
+    for title, names in case.reading.items():
+        print(f"{title}: {', '.join(names) or '—'}")
     print("Actions")
     for action in case.actions:
         span = f"[{action.span[0]}:{action.span[1]}]" if action.span else "[inferred]"

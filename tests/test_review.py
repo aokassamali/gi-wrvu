@@ -124,7 +124,7 @@ def test_unknown_context_rematches_and_history_restores_only_selected_actions(wo
 
 @pytest.mark.parametrize("decision", ["keep", "drop"])
 def test_sweep_resolution(work, decision):
-    key = add(work, "sweep | no stone", "ercp")
+    key = add(work, "sweep, no stone", "ercp")
     item = line(work, key, "ercp_stone_removal")
     assert "needs:nothing_removed" in item["reasons"]
     work.change(key, "sweep", line_id=item["line_id"], decision=decision)
@@ -268,7 +268,7 @@ def test_typed_code_has_to_have_value_even_after_looks_right(work):
 
 def test_confirm_all_clear_is_scoped_and_skips_checks_needs_and_parked(work):
     first = add(work, "Colonoscopy")
-    second = add(work, "Colonoscopy | sp emr")
+    second = add(work, "Colonoscopy | hx emr")
     third = add(work, "uncertain")
     parked = add(work, "Colonoscopy")
     other = add(work, "Colonoscopy", day=date(2099, 2, 1))
@@ -445,6 +445,8 @@ def test_line_acknowledgement_cannot_clear_an_unmapped_phrase(work):
     key = add(work, "uncertain")
     work.change(key, "modifier_add", line_id=line(work, key)["line_id"], modifier="XS")
     work.change(key, "looks_right", line_id=line(work, key)["line_id"])
+    assert card(work, key)["needs"] == 1
+    work.change(key, "looks_right")  # diagnosis-only check
     assert card(work, key)["needs"] == 1
     with pytest.raises(ReviewError):
         work.change(key, "looks_right")

@@ -1,0 +1,5 @@
+action_id,family,label,variant_attr,variant_value,code,modifier,units_rule,absorbs,flag,status,source,comparator,notes
+esophageal_manometry,egd,Esophageal pressure study (manometry),,,91010,26,one,,,lead,REVIEW-2026-12,,Added from the physician's review sheet. Code and professional-component modifier follow the EndoFLIP row and are not yet confirmed by the coding team.
+transmural_stent_exchange,unlisted,Exchange of a stent through an existing EUS-made connection,,,43999,,per_site,,needs:unlisted,open,REVIEW-2026-12,,Added from the physician's review sheet. Code is a placeholder.
+pegj_reposition,unlisted,Repositioning the jejunal arm of an existing feeding tube,,,,,one,,needs:unlisted,open,REVIEW-2026-12,,Added from the physician's review sheet. She says this is not a new placement. No code chosen yet.
+eus_choledochogastrostomy,unlisted,EUS-guided bile-duct-to-stomach drainage,,,47999,,per_site,,needs:unlisted,open,REVIEW-2026-12,,Added from the physician's review sheet. Placeholder like the other EUS-guided bile duct drainage rows.

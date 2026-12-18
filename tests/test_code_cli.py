@@ -52,6 +52,7 @@ def test_code_with_configured_fees_mode_and_modifiers(project, capsys):
     (db.parent / "settings.toml").write_text(
         example.replace('= "full"', '= "modifier_adjusted"')
         .replace('= "59"', '= "XS"')
+        .replace("ercp_sweep_default = true", "ercp_sweep_default = false")
         .replace(
             "ercp_image_interpretation_default = true",
             "ercp_image_interpretation_default = false",
@@ -86,17 +87,17 @@ def test_json_shows_marker_evidence_and_distinguishes_positive_sweep(project, ca
         assert main(["code", text, "--context", "ercp", "--json"], root=project) == 0
         return json.loads(capsys.readouterr().out)
 
-    negative = read("sweep | no stone")
+    negative = read("sweep, no stone")
     assert negative["level"] == "needs"
     assert "needs:nothing_removed" in negative["flags"]
-    assert "check:negated_or_attempted" in negative["actions"][0]["flags"]
-    assert negative["actions"][0]["markers"] == [{"text": "no", "span": [8, 10]}]
+    assert not negative["actions"][0]["not_done"]
+    assert negative["actions"][0]["markers"] == [{"text": "no stone", "span": [7, 15]}]
     assert "needs:nothing_removed" in negative["lines"][0]["flags"]
     positive = read("sweep | debris")
     assert "check:debris_found" not in positive["flags"]
     assert "check:debris_found" in read("sweep")["flags"]
     assert "check:implied_procedure" not in read("pin")["flags"]
-    implied = read("failed")
+    implied = read("failed cannulation")
     assert implied["actions"][0]["origin"] == "implied"
     assert {"check:negated_or_attempted"} <= set(implied["lines"][0]["flags"])
 

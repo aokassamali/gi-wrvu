@@ -192,7 +192,9 @@ def measure(
             row["sheet"], set(case.flags) - REFERENCE_FLAGS, line_flags=line_flags
         )
         coded = [
-            action for action in result.actions if action.action_id in matcher.coded_ids
+            action
+            for action in result.actions
+            if not action.not_done and action.action_id in matcher.coded_ids
         ]
         explicit = any(action.origin != "implied" for action in coded)
         mentioned = "check:history_mention" in result.flags

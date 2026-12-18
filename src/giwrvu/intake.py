@@ -127,6 +127,8 @@ def _spans(match: MatchResult, case: CodedCase):
             if action.action_id == "_included":
                 flags = [key for key in flags if key in action.flags]
             kind = "not_coded" if action.action_id in SPECIAL else "coded"
+            if action.not_done:
+                kind = "not_done"
             add(kind, action.span, list(dict.fromkeys(flags)), [action.action_id])
             if action.alias_note and action.alias_flag in flags:
                 spans[-1]["note"] = action.alias_note
@@ -136,6 +138,13 @@ def _spans(match: MatchResult, case: CodedCase):
             add("size", size.span, ids=[action.action_id])
     for size in match.size_notes:
         add("size", size.span)
+    for plan in match.planned:
+        add(
+            "planned",
+            plan.span,
+            ["check:planned_mention"] if plan.action_ids else [],
+            plan.action_ids,
+        )
     for past in match.history:
         add(
             "history",
@@ -199,7 +208,7 @@ def _line_rows(case, release):
 
 def _case_row(raw, site_id, day, match, case, settings, state):
     """Prepare the same evidence for a saved draft or an in-memory preview."""
-    state = state or {}
+    state = dict(state or {}, reading=case.reading)
     spans = _spans(match, case)
     flags = [*case.flags, *(key for part in spans for key in part["reasons"])]
     flags.extend(key for drop in case.dropped for key in drop.line.flags)
@@ -224,6 +233,16 @@ def _case_row(raw, site_id, day, match, case, settings, state):
             "context": a.context,
             "source": a.reference,
             "by_default": a.reference in defaults,
+            "attempt": "check:attempted" in a.flags,
+            "sp": next(
+                (
+                    h.span
+                    for h in match.sp_done
+                    if a.action_id in h.action_ids
+                    and "check:sp_read_as_done" in a.flags
+                ),
+                None,
+            ),
             "issues": flag_keys(
                 [r for r in case.reasons if r.action_id == a.action_id]
             ),
@@ -286,7 +305,7 @@ def save_case(
     return case_id
 
 
-def _read_cases(matcher, text, context, findings):
+def _read_cases(matcher, text, context, findings, *, split=True):
     """An accepted date or long number is context, never a procedure count."""
     remaining = iter(findings)
     finding = next(remaining, None)
@@ -305,6 +324,26 @@ def _read_cases(matcher, text, context, findings):
         if not raw.strip():
             continue
         match = matcher.match("".join(masked), context)
+        if split:
+            exams = [
+                (a.span[0], a.context)
+                for a in match.actions
+                if a.span
+                and a.context in {"eus", "ercp"}
+                and a.action_id not in SPECIAL
+            ]
+            if len({c for _, c in exams}) == 2:
+                first = exams[0][1]
+                boundary = next(i for i, c in exams if c != first)
+                # Keep local offsets and avoid re-splitting a previously stored entry.
+                for left, right, c in (
+                    (0, boundary, context),
+                    (boundary, len(raw), None),
+                ):
+                    part = raw[left:right]
+                    local = identifiers(part)
+                    yield from _read_cases(matcher, part, c, local, split=False)
+                continue
         notes = [
             note
             for note in notes
@@ -376,10 +415,10 @@ def intake(
                 comparisons=comparisons,
                 agreements=agreed,
             )
+            # A second entry may have switched away from the selected type.
+            state = {"context": match.context if context else None}
             if preview:
-                row = _case_row(
-                    raw, site_id, day, match, case, settings, {"context": context}
-                )
+                row = _case_row(raw, site_id, day, match, case, settings, state)
                 lines = list(_line_rows(case, settings.fee_schedule_release))
                 result.previews.append((row, lines))
                 continue
@@ -392,7 +431,7 @@ def intake(
                     match,
                     case,
                     settings,
-                    state={"context": context},
+                    state=state,
                 )
             )
     return result

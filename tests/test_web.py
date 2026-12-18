@@ -1349,3 +1349,19 @@ def test_agreed_draft_revaluation_leaves_unrelated_needs_in_place(client, projec
     set_agreed_credit(client, False)
     assert "needs:unlisted" in tile(project)["reasons"]
     assert tile(project)["wrvu_credited"] is None
+
+
+def test_four_reading_groups_and_timing_controls(client):
+    client.post("/add", data=form("Colonoscopy | sp EMR"))
+    html = client.get("/review").text
+    positions = [
+        html.index(f"<dt>{title}</dt>")
+        for title in ("Done", "Not done", "Planned", "History")
+    ]
+    assert positions == sorted(positions)
+    assert "sp EMR" in html and "sp_always" in html and "Right every time" in html
+    client.post("/add", data=form("Colonoscopy | attempted EMR"))
+    html = client.get("/review").text
+    assert "Count it as a discontinued procedure?" in html
+    assert "Whether an attempted step can be reported is with the coding team." in html
+    assert "No (default)" in html

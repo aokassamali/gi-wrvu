@@ -102,6 +102,13 @@ class Decisions:
         answers = self.state.get("attributes", {}).get(action.reference, {})
         attrs = action.attrs | answers
         clear = set(action.cleared_flags)
+        if action.reference in self.state.get("sp_today", []):
+            clear.add("check:sp_read_as_done")
+        if action.reference in self.state.get("attempts", {}):
+            clear.add("check:attempted")
+            if self.state["attempts"][action.reference]:
+                action = replace(action, not_done=False)
+                attrs["discontinued"] = True
         if "site" in answers:
             clear.add("check:assumed_site")
         if "debris_found" in answers:

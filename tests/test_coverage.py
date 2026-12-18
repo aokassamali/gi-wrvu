@@ -47,15 +47,15 @@ def test_per_sheet_counts_shares_and_phrase_frequency():
     unmapped, extra = unmapped.split("## Most common extra phrases")
     assert "| hazy | 1 |" in extra
     assert "| odd phrase | 1 |" in unmapped and "| odd phrase | 1 |" in not_coded
-    assert "| sp emr | 1 | colon_emr |" in history
+    assert "| hx emr | 1 | colon_emr |" in history
     assert "sp whipple" not in markdown
 
 
 def test_history_counts_cases_once_and_groups_span_ids_across_sheets():
     cases = (
         "sheet,year,text\n"
-        "Colonoscopy,2099,sp token | SP  TOKEN\n"
-        "EGD,2099,sp token\n"
+        "Colonoscopy,2099,hx token | HX  TOKEN\n"
+        "EGD,2099,hx token\n"
         "ERCP,2099,prior dilation and stent placement | hx of rygb\n"
     )
     report = measure(StringIO(cases), load_catalog(SAMPLE / "catalog"))
@@ -67,7 +67,7 @@ def test_history_counts_cases_once_and_groups_span_ids_across_sheets():
     assert report.sheets["Colonoscopy"].history_mentions == 1
     assert not report.unmapped and not report.not_coded
     markdown = report.markdown()
-    assert "| sp token | 3 | piece, scope |" in markdown
+    assert "| hx token | 3 | piece, scope |" in markdown
     assert (
         "| prior dilation and stent placement | 1 | ercp_dilation, ercp_stent_place |"
         in markdown

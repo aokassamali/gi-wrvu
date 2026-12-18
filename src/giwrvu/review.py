@@ -23,7 +23,9 @@ from giwrvu.preferences import (
     comparison_answers,
     remember,
     remember_comparison,
+    remember_entry,
     reviewed_rows,
+    sp_key,
 )
 from giwrvu.privacy import identifiers
 from giwrvu.settings import Settings
@@ -239,7 +241,22 @@ class Review:
     def _rerun(self, db, row, lines, operation, fields):
         state = json.loads(row["review_state"])
         state["asked"] = controls(row, lines, self.catalog)["asked"]
-        if operation == "always":
+        if operation == "sp_always":
+            action = next(
+                (
+                    a
+                    for a in json.loads(row["details"])
+                    if a.get("sp") and a["source"] == fields.get("source")
+                ),
+                None,
+            )
+            if action is None:
+                raise ReviewError("Check the current case.")
+            name = action["action_id"]
+            remember_entry(
+                db, sp_key(name), "sp · " + self.catalog.actions[name][0].label
+            )
+        elif operation == "always":
             line = next(
                 (r for r in lines if str(r["line_id"]) == str(fields.get("line_id"))),
                 None,
@@ -267,6 +284,7 @@ class Review:
                 raw,
                 state.get("context", row["family"]),
                 identifiers(raw),
+                split=False,
             )
         )
         decisions.apply(match, raw)

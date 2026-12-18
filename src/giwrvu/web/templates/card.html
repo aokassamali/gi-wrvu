@@ -10,6 +10,33 @@
   <div>
     <div class="coltitle">Your words {% if example %}<span class="pointer">↓ Hover the blue words</span>{% endif %}</div>
     <div class="words">{% for word in card.words %}{% if word.kind %}<span class="sp {{ word.kind }}"{% if word.words %} data-words="{{ word.words }}"{% endif %}{% if word.links %} data-lines="{{ word.links }}" tabindex="0"{% endif %}>{{ word.text }}</span>{% else %}{{ word.text }}{% endif %}{% endfor %}</div>
+    {% if card.reading %}
+      <dl class="reading">{% for title, labels in card.reading.items() %}
+        <div><dt>{{ title }}</dt><dd>{{ labels|join(' · ') or '—' }}</dd></div>
+      {% endfor %}</dl>
+    {% endif %}
+    {% for item in card.timing %}
+      <div class="resolve check">
+        <div class="question" {{ targets([item]) }}>
+          {{ about([item]) }}
+          {% if item.attempt %}
+            <strong>You tried this and stopped. Count it as a discontinued procedure?</strong>
+            <p>Whether an attempted step can be reported is with the coding team.</p>
+          {% else %}<strong>Was this done today?</strong>{% endif %}
+        </div>
+        {% if editable %}
+          {% if item.attempt %}
+          {% call post(card,"attempt",source=item.source) %}
+            <button class="small" name="decision" value="no">No (default)</button>
+            <button class="small" name="decision" value="yes">Yes</button>
+          {% endcall %}
+          {% else %}
+            {% call post(card,"sp_today",source=item.source) %}<button class="small">Looks right</button>{% endcall %}
+            {% call post(card,"sp_always",source=item.source) %}<button class="small">Right every time</button>{% endcall %}
+          {% endif %}
+        {% endif %}
+      </div>
+    {% endfor %}
     {% for flag in card.flags %}
       {% if flag.note %}
         <div class="spnote pair" tabindex="0" data-words="{{ flag.words }}" data-lines="">
@@ -39,7 +66,8 @@
               <span class="label">{{ line.label }}</span>
               <div class="why">
                 {% if line.phrases %}From “{{ line.phrases|join('” and “') }}”.{% elif line.origin == 'edited' %}Entered during review.{% elif not line.by_default %}Inferred from the case or procedure type.{% endif %}
-                {% if line.by_default %}<div class="subtle">Added by your default</div>{% endif %}
+                {% if line.by_default %}<div class="subtle">Added by your default</div>
+                  {% if line.sweep_note %}<div class="subtle">{{ line.sweep_note }}</div>{% endif %}{% endif %}
                 {% if line.dropped %}
                   {% set inclusion = guidebook.inclusion(line.drop_reason) %}
                   <div class="reason">{% if inclusion %}<a href="/guide#{{ inclusion }}">{{ line.why }}</a>{% else %}{{ line.why }}{% endif %}{% if line.included_by %} ({{ line.included_by }}){% endif %}</div>

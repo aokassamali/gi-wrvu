@@ -22,6 +22,10 @@ FLAG_MESSAGES = {
     "check:count_and_duct": "Check the count and duct.",
     "check:debris_found": "Confirm that material was removed.",
     "check:implied_procedure": "Confirm the exam inferred from the procedure type.",
+    "check:attempted": "You tried this and stopped. Count it as a discontinued procedure?",
+    "check:sp_read_as_done": "Was this done today?",
+    "check:planned_mention": "Review the planned step.",
+    "check:diagnosis_only": "This note gives only a diagnosis. Was it an exam only, or was something done?",
     "check:negated_or_attempted": "Confirm whether this action was performed.",
     "needs:nothing_removed": "The text says nothing was removed. Review this action before confirming.",
     "check:payer": "Confirm the payer.",
@@ -32,7 +36,7 @@ FLAG_MESSAGES = {
     "needs:incomplete_exam": "Choose reduced or discontinued exam and record the extent reached.",
     "needs:screening_risk": "Choose the screening risk from the catalog.",
     "needs:unlisted": "Choose a comparison code or leave this line without a value.",
-    "check:history_mention": "Check whether an earlier procedure was also done today.",
+    "check:history_mention": "Was this done today instead?",
     "check:not_coded": "Review the context that was left uncoded.",
     "check:typo": "Check the approximate spelling match.",
     "check:model": "Check the suggested action.",
@@ -187,11 +191,53 @@ def _units(case, row, action):
         yield action, 1
 
 
+ERCP_DEFAULTS = {"ercp_stone_removal", "ercp_sphincterotomy"}
+SWEEP_NOTE = (
+    "Whether a sweep with only sludge supports this code is with the coding team."
+)
+
+
+def _ercp_defaults(case, catalog, settings, match):
+    ids = {a.action_id for a in case.actions}
+    if match and (match.interrupted or "needs:incomplete_exam" in match.flags):
+        return
+    if "_incomplete" in ids or not any(
+        r.family == "ercp"
+        for a in case.actions
+        if not a.not_done
+        for r in catalog.actions.get(a.action_id, ())
+    ):
+        return
+    prior = bool(ids & {"ercp_stent_exchange", "ercp_stent_removal"}) or (
+        match and match.prior_ercp
+    )
+    # An explicit negative, plan or removal by the reviewer always takes priority.
+    if match:
+        ids.update(k for p in match.planned for k in p.action_ids)
+    for name, add in (
+        (
+            "ercp_stone_removal",
+            settings.ercp_sweep_default and not (match and match.has_sweep),
+        ),
+        ("ercp_sphincterotomy", settings.ercp_sphincterotomy_default and not prior),
+    ):
+        if add and name in catalog.actions and name not in ids:
+            case.actions.append(
+                ActionInstance(
+                    name,
+                    origin="implied",
+                    context="ercp",
+                    cleared_flags=("check:debris_found",),
+                )
+            )
+
+
 def _defaults(case, catalog, settings):
     any_pancreatic = any(
         a.attrs.get("duct") == "pancreatic"
         or a.attrs.get("ducts") in ("pancreatic", "both")
         for a in case.actions
+        if not a.not_done
     )
     defaults = {
         "extent": settings.default_eus_extent,
@@ -248,13 +294,17 @@ def resolve(
     *,
     decisions=None,
     reviewed=(),
+    match=None,
 ) -> list[Candidate]:
+    _ercp_defaults(case, catalog, settings, match)
     defaults = _defaults(case, catalog, settings)
     if decisions:
         decisions.defaults(case)
     candidates = []
     for action in case.actions:
         name = action.action_id
+        if action.not_done and "check:negated_or_attempted" not in action.flags:
+            continue
         if name in SPECIAL:
             _special(case, action)
             continue
@@ -318,6 +368,11 @@ def resolve(
                 and assumed == "ducts"
                 and "ercp_image_interpretation_default" in settings.saved_defaults
             )
+            if name in ERCP_DEFAULTS and source.origin == "implied":
+                line.explain("saved_default", "Added by your default")
+                line.explain("sweep_note", SWEEP_NOTE)
+            if source.attrs.get("discontinued"):
+                item.modify("53", "discontinued", "Discontinued procedure.")
             if saved:
                 line.explain("saved_default", "Added by your default")
             elif assumed and not (
@@ -345,7 +400,8 @@ def resolve(
                     f"Used the recorded minutes for {units} unit(s) of {row.code}.",
                 )
             for flag in action.flags:
-                line.explain(flag, flag_message(flag))
+                if flag != "check:sp_read_as_done":
+                    line.explain(flag, flag_message(flag))
             if action.fuzzy:
                 line.explain("check:typo", "Confirm the approximate phrase match.")
             if action.origin == "model":

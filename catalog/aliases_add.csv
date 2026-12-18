@@ -1,0 +1,58 @@
+context,pattern,action_id,sets,flag,notes
+any,spyglass,ercp_cholangioscopy,,,Named scope for looking inside the duct. Implies ERCP even on an EUS sheet.
+any,spy glass,ercp_cholangioscopy,,,Named scope for looking inside the duct. Implies ERCP even on an EUS sheet.
+ercp,choledochoduodenostomy,eus_choledochoduodenostomy,,,
+ercp,cds,eus_choledochoduodenostomy,,,
+any,choledochogastrostomy,eus_choledochogastrostomy,,,
+any,choledochogastro,eus_choledochogastrostomy,,,
+ercp,eus-pd,eus_pd_drainage,,,
+ercp,eus pd,eus_pd_drainage,,,
+eus,eus-pd,eus_pd_drainage,,,
+eus,eus pd,eus_pd_drainage,,,
+ercp,eus-pd rdv,eus_pd_drainage,,,
+ercp,pd rendezvous,eus_pd_drainage,,,
+egd,removal of cystgastro,transmural_stent_removal,,,
+egd,removal of cystgastro stent,transmural_stent_removal,,,
+egd,removal of cystgastrostomy stent,transmural_stent_removal,,,
+eus,removal of cystgastro,transmural_stent_removal,,,
+eus,cystgastro removal,transmural_stent_removal,,,
+egd,gj stent exchange,transmural_stent_exchange,,,
+egd,exchanged lams,transmural_stent_exchange,,,
+egd,lams exchange,transmural_stent_exchange,,,
+egd,axios exchange,transmural_stent_exchange,,,
+eus,lams exchange,transmural_stent_exchange,,,
+egd,eus gj,eus_gastrojejunostomy,,,
+egd,eus-gj,eus_gastrojejunostomy,,,
+egd,eus guided gj,eus_gastrojejunostomy,,,
+egd,manometry,esophageal_manometry,,,
+egd,esophageal manometry,esophageal_manometry,,,
+egd,hrm,esophageal_manometry,,,
+egd,repositioning j arm,pegj_reposition,,,
+egd,j arm repositioned,pegj_reposition,,,
+egd,peg-j repositioning,pegj_reposition,,,
+egd,wallflex,upper_stent,,,
+egd,agile,upper_stent,,,
+egd,hanaro,upper_stent,,,
+egd,uncovered duodenal stent,upper_stent,,,
+egd,covered stent,upper_stent,,,
+egd,barrx-90,upper_ablation,,,
+egd,barrx 90,upper_ablation,,,
+egd,pyloric stenosis sp dilation,upper_dilation_gastroduodenal,,,Dilation of the pylorus is the stomach or duodenum dilation and not the esophageal one.
+egd,fistula closure stitched,fistula_closure,,,
+egd,duette,full_thickness_resection,,check:variant,"Physician says the band device means full-thickness resection (18 Dec 2026). The maker describes it as an EMR device, so the coding team must confirm."
+egd,duvette,full_thickness_resection,,check:variant,"Physician says the band device means full-thickness resection (18 Dec 2026). The maker describes it as an EMR device, so the coding team must confirm."
+egd,band ligator,full_thickness_resection,,check:variant,"Physician says the band device means full-thickness resection (18 Dec 2026). The maker describes it as an EMR device, so the coding team must confirm."
+ercp,balloon,ercp_stone_removal,,check:debris_found,Physician: a bare 'Balloon' is a balloon sweep. Dilation is always stated separately.
+egd,e-flip,endoflip,,,
+egd,eflip,endoflip,,,
+any,dragonfly,ercp_cholangioscopy,,,Named scope for looking inside the duct.
+any,dragon,ercp_cholangioscopy,,,Named scope for looking inside the duct.
+eus,acquire,eus_fna,,,EUS biopsy needle.
+eus,aquire,eus_fna,,,EUS biopsy needle.
+eus,sharkcore,eus_fna,,,EUS biopsy needle.
+eus,shark core,eus_fna,,,EUS biopsy needle.
+eus,easyshot,eus_fna,,,EUS biopsy needle.
+egd,otsc,endoscopic_suturing,,check:variant,"Over-the-scope clip. Closing a leak, fistula or perforation, or treating bleeding?"
+egd,ovesco,endoscopic_suturing,,check:variant,"Over-the-scope clip. Closing a leak, fistula or perforation, or treating bleeding?"
+eus,not good window for fna,eus_exam,,,Physician's wording for an exam where sampling was not possible. The exam is done; sampling is not.
+eus,not good window for fnb,eus_exam,,,Physician's wording for an exam where sampling was not possible. The exam is done; sampling is not.

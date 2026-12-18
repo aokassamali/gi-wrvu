@@ -11,6 +11,10 @@ from giwrvu.settings import SEPARATE_MODIFIERS
 REVIEWABLE = {"lead", "unsourced", "disputed"}
 
 
+def sp_key(name):
+    return (name, "sp", "done", "", "")
+
+
 def row_key(row: Action):
     # Include the actual mapping so a changed catalog code requires a fresh look.
     return (row.action_id, row.variant_attr, row.variant_value, row.code, row.modifier)
@@ -102,6 +106,9 @@ def save_coding_defaults(db, catalog, values):
         "default_eus_extent": extent_options(catalog),
         "ercp_image_interpretation_default": ("off", "on"),
     }
+    for key in ("ercp_sweep_default", "ercp_sphincterotomy_default"):
+        if key in values:
+            choices[key] = ("off", "on")
     if any(values.get(k) not in options for k, options in choices.items()):
         raise ValueError("Choose one of the listed options for each coding default.")
     db.executemany(
@@ -121,10 +128,13 @@ def coding_defaults(db, settings):
             "SELECT name,value FROM app_settings WHERE name LIKE 'coding.%'"
         )
     }
-    if "ercp_image_interpretation_default" in saved:
-        saved["ercp_image_interpretation_default"] = (
-            saved["ercp_image_interpretation_default"] == "on"
-        )
+    for key in (
+        "ercp_image_interpretation_default",
+        "ercp_sweep_default",
+        "ercp_sphincterotomy_default",
+    ):
+        if key in saved:
+            saved[key] = saved[key] == "on"
     return replace(
         settings, **saved, saved_defaults=settings.saved_defaults | frozenset(saved)
     )

@@ -218,6 +218,29 @@ def _card(row, lines, number, catalog):
     text = row["raw_text"]
     spans = json.loads(row["spans"])
     options = controls(row, lines, catalog) if catalog else {}
+    if catalog:
+        reading = json.loads(row["review_state"]).get("reading", {})
+        options["reading"] = {
+            title: [
+                catalog.actions[key][0].label for key in ids if key in catalog.actions
+            ]
+            for title, ids in reading.items()
+        }
+        prompts = []
+        for action in json.loads(row["details"]):
+            if not (action.get("attempt") or action.get("sp")):
+                continue
+            left, right = action.get("sp") or action["span"]
+            prompts.append(
+                {
+                    "source": action["source"],
+                    "attempt": action.get("attempt"),
+                    "words": f"{left}-{right}",
+                    "phrase": text[left:right],
+                    "label": catalog.actions[action["action_id"]][0].label,
+                }
+            )
+        options["timing"] = prompts
     for line in lines:
         line["spans"] = json.loads(line["spans"])
         line["phrases"] = [text[left:right] for left, right in line["spans"]]
@@ -263,7 +286,11 @@ def _card(row, lines, number, catalog):
         "family": PROCEDURES.get(row["family"], "Procedure type needed"),
         "raw": text,
         "words": list(_words(text, spans, lines)),
-        "flags": list(_case_flags(row, spans)),
+        "flags": [
+            f
+            for f in _case_flags(row, spans)
+            if f["key"] not in {"check:sp_read_as_done", "check:attempted"}
+        ],
         "lines": lines,
         "codes": " · ".join(line["display"] for line in active),
         "total": _total(total, missing),

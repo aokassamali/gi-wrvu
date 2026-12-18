@@ -13,10 +13,13 @@ from giwrvu.engine.models import (
     SizeNote,
     Unmapped,
 )
+from giwrvu.extract import scopes
+from giwrvu.extract.clinical_phrases import adjacent_balloon, contextual_hits, emr_lift
 from giwrvu.extract.phrases import (
     BASE,
     DATE_MASK,
     MARKER,
+    SEGMENT_END,
     STOP,
     AliasIndex,
     Hit,
@@ -167,6 +170,16 @@ def _sweep(text, action, phrase, following):
             return action
         if action.action_id != "ercp_stone_removal":
             continue
+        if hit := NEGATIVE_MATERIAL.search(text, part.start, part.end):
+            if not SEGMENT_END.search(text, action.span[1], hit.start()):
+                part.covered.append(hit.span())
+                return replace(
+                    action,
+                    alias_flag="needs:nothing_removed",
+                    cleared_flags=("check:debris_found",),
+                    markers=(Unmapped(hit[0], hit.span()),),
+                )
+            continue
         if MARKER.search(text, part.start, part.end):
             return action
         if match := MATERIAL.search(text, part.start, part.end):
@@ -183,50 +196,20 @@ def _sweep(text, action, phrase, following):
 
 
 def _qualify(text, phrases):
-    previous = None
+    clean = scopes.unquoted(text)
     for i, phrase in enumerate(phrases):
         following = phrases[i + 1] if i + 1 < len(phrases) else None
-        targets = []
-        implied = None
-        for index, action in enumerate(phrase.actions):
-            if action.action_id in SPECIAL:
-                continue
-            if action.origin == "implied":
-                implied = (phrase, index)
+        scopes.negate(clean, phrase)
+        for j, action in enumerate(phrase.actions):
+            if action.not_done:
                 continue
             if (
                 action.action_id == "ercp_stone_removal"
                 or action.alias_flag == "check:debris_found"
             ):
-                phrase.actions[index] = _sweep(text, action, phrase, following)
-            targets.append((phrase, index))
-        if not targets and implied:
-            targets.append(implied)
-        if targets:
-            previous = targets[-1]
-        elif previous:
-            targets = [previous]
-        markers = tuple(
-            Unmapped(m[0], m.span())
-            for m in MARKER.finditer(text, phrase.start, phrase.end)
-        )
-        if markers and targets:
-            phrase.covered.extend(m.span for m in markers)
-            negative = NEGATIVE_MATERIAL.search(text, phrase.start, phrase.end)
-            for part, index in targets:
-                action = part.actions[index]
-                flags = (*action.extra_flags, "check:negated_or_attempted")
-                if negative and action.action_id == "ercp_stone_removal":
-                    # Negative evidence follows the previous action, even across
-                    # context-only phrases. Preserve the proposal for review.
-                    phrase.covered.append(negative.span())
-                    action.attrs.pop("debris_found", None)
-                    flags += ("needs:nothing_removed",)
-                part.actions[index] = replace(
-                    action,
-                    extra_flags=flags,
-                    markers=action.markers + markers,
-                )
+                phrase.actions[j] = _sweep(clean, action, phrase, following)
+    emr_lift(text, phrases)
+    adjacent_balloon(text, phrases)
 
 
 def _leftovers(text: str, phrase: Phrase, result: MatchResult, coded: bool):
@@ -323,17 +306,22 @@ class Matcher:
                 start,
             )
             earlier = split_phrases(masked[left:right], context, self.index.vocabulary)
-            if not context:
+            if not context and earlier:
                 context = earlier[0].context or self._infer(earlier)
             ids = dict.fromkeys(
                 hit.alias.action_id
                 for phrase in earlier
-                for hit in self.index.hits(phrase, phrase.context or context)
+                for hit in contextual_hits(
+                    masked[left:right],
+                    phrase,
+                    self.index.hits(phrase, phrase.context or context),
+                    self.catalog,
+                )
                 if hit.alias.action_id not in SPECIAL
             )
             yield HistorySpan(original[left:right], (left, right), list(ids))
 
-    def _read(self, text, phrase, extent, result):
+    def _read(self, text, phrase, extent, result, diagnosis):
         # A bare unit can be an ignore alias. Leave it with its number so the
         # whole measurement survives until _sizes. Longer aliases still win.
         hits = [
@@ -345,6 +333,7 @@ class Matcher:
                 and text[phrase.start : hit.start].rstrip()[-1:].isdigit()
             )
         ]
+        hits = contextual_hits(text, phrase, hits, self.catalog, diagnosis=diagnosis)
         phrase.covered.extend((h.start, h.end) for h in hits)
         for i, hit in enumerate(hits):
             left = hits[i - 1].end if i else phrase.start
@@ -353,6 +342,17 @@ class Matcher:
                 right = hits[i + 1].start
             alias = hit.alias
             if alias.action_id == "_incomplete":
+                # Bare "aborted" can refer to the next step. Resolve its
+                # target first. Whole exams still go through the extent picker.
+                if (
+                    alias.pattern.casefold() == "aborted"
+                    or not scopes.unquoted(text)[hit.start : hit.end].strip()
+                ):
+                    continue
+                if phrase.context == "ercp" and re.search(
+                    r"can{1,2}ulat", alias.pattern, re.IGNORECASE
+                ):
+                    phrase.failed_exam = (hit.start, hit.end)
                 result.reasons.append(
                     Reason(alias.flag, "Review the incomplete exam before confirming.")
                 )
@@ -375,7 +375,10 @@ class Matcher:
                     alias.action_id,
                     attrs,
                     (hit.start, hit.end),
-                    alias_flag=alias.flag,
+                    alias_flag=""
+                    if alias.flag == "check:negated_or_attempted"
+                    and alias.action_id in SPECIAL
+                    else alias.flag,
                     alias_note=alias.notes
                     if alias.action_id == "_included" and alias.flag
                     else "",
@@ -385,11 +388,23 @@ class Matcher:
             )
 
     def _imply_base(self, phrases, context, extent, inferred):
+        if not extent:
+            extent = next(
+                (
+                    token.word
+                    for p in phrases
+                    for token in p.tokens
+                    if token.word in ("limited", "complete")
+                ),
+                None,
+            )
         base = BASE[context]
         if base not in self.catalog.actions:
             return
         for phrase in phrases:
             for action in phrase.actions:
+                if action.not_done:
+                    continue
                 if action.action_id == base or any(
                     (base, "always") in row.absorbs
                     for row in self.catalog.actions.get(action.action_id, ())
@@ -437,24 +452,17 @@ class Matcher:
     def match(self, text: str, context: str | None = None) -> MatchResult:
         original = text
         masked = DATE_MASK.sub(lambda m: " " * len(m[0]), text)
-        text, spans = self.index.separate_history(masked)
+        text, history, planned, sp_done = scopes.timing(self, original, masked, context)
         phrases = split_phrases(text, context, self.index.vocabulary)
-        # When history is all we have, rule 1 can still identify the base exam.
         evidence = phrases
-        if not context and not phrases and spans:
+        if not context and not phrases and (history or planned):
             evidence = split_phrases(masked, None, self.index.vocabulary)
         given = context or (evidence[0].context if evidence else None)
         start = given or self._infer(evidence)
         inferred = not given
-        result = MatchResult(start, [], [])
-        result.history.extend(self._history(original, masked, spans, phrases, start))
-        if any(past.action_ids for past in result.history):
-            result.reasons.append(
-                Reason(
-                    "check:history_mention",
-                    "Review earlier procedures and add back any performed today.",
-                )
-            )
+        result = MatchResult(
+            start, [], [], history=history, planned=planned, sp_done=sp_done
+        )
         if not start:
             result.reasons.append(
                 Reason("needs:procedure_type", "Choose a procedure type before coding.")
@@ -469,6 +477,20 @@ class Matcher:
                 )
             )
         else:
+            # An explicit upper action next to EGD belongs to that exam.
+            # Otherwise EGD remains an ignored exam word within EUS.
+            if start == "eus":
+                for phrase in phrases:
+                    if phrase.context != "eus" or not re.search(
+                        r"\begd\s+(?:with\s+)?$", text[: phrase.start], re.IGNORECASE
+                    ):
+                        continue
+                    if any(
+                        h.alias.action_id.startswith("upper_")
+                        and h.alias.action_id != "upper_diagnostic"
+                        for h in self.index.hits(phrase, "egd")
+                    ):
+                        phrase.context = "egd"
             groups = {}
             for phrase in phrases:
                 phrase.context = phrase.context or start
@@ -481,12 +503,69 @@ class Matcher:
                 }
                 extent = next(iter(extents)) if len(extents) == 1 else None
                 for phrase in group:
-                    self._read(text, phrase, extent, result)
-                self._imply_base(group, name, extent, inferred)
+                    self._read(text, phrase, extent, result, masked)
                 if name == "egd":
                     self._upper_options(text, group)
+            if start == "egd" and len({"eus", "ercp"} & groups.keys()) == 1:
+                result = replace(
+                    result, context=next(iter({"eus", "ercp"} & groups.keys()))
+                )
             _qualify(text, phrases)
+            for name, group in groups.items():
+                if name == "egd" and ({"eus", "ercp"} & groups.keys()):
+                    for phrase in group:
+                        phrase.actions[:] = [
+                            a
+                            for a in phrase.actions
+                            if a.action_id != "upper_diagnostic"
+                        ]
+                    continue
+                self._imply_base(
+                    group,
+                    name,
+                    next(
+                        (
+                            a.attrs.get("extent")
+                            for p in group
+                            for a in p.actions
+                            if a.attrs.get("extent")
+                        ),
+                        None,
+                    ),
+                    inferred,
+                )
+            result = replace(
+                result, interrupted=scopes.whole_exam(scopes.unquoted(text), phrases)
+            )
+            if result.interrupted and "needs:incomplete_exam" not in result.flags:
+                result.reasons.append(
+                    Reason(
+                        "needs:incomplete_exam",
+                        "Review the incomplete exam before confirming.",
+                    )
+                )
+            if "needs:incomplete_exam" in result.flags:
+                result = replace(result, interrupted=True)
             result.actions.extend(a for p in phrases for a in p.actions)
+        scopes.qualify_time(result)
+        result = replace(
+            result,
+            prior_ercp=bool(re.search(r"\bstent in place\b", text, re.IGNORECASE))
+            or any(
+                re.search(r"\b(?:ercp|sphincterotomy|stents?)\b", h.text, re.IGNORECASE)
+                for h in history
+            ),
+            has_sweep=bool(re.search(r"\b(?:sweep|stones?)\b", text, re.IGNORECASE)),
+        )
+        if scopes.diagnosis_only(result, text) and not any(
+            r.key.startswith("needs:") for r in result.reasons
+        ):
+            result.reasons.append(
+                Reason(
+                    "check:diagnosis_only",
+                    "This note gives only a diagnosis. Was it an exam only, or was something done?",
+                )
+            )
         for phrase in phrases:
             _sizes(text, phrase, result)
         _counts(text, phrases)

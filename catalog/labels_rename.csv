@@ -1,0 +1,4 @@
+action_id,old_label,new_label,reason
+fistula_closure,"Endoscopic closure of a fistula, done on its own",Endoscopic closure of a fistula,She read 'done on its own' as 'closed without a device'.
+endoscopic_suturing,"Endoscopic suturing or closure of a leak, fistula or perforation, done on its own","Endoscopic suturing or closure of a leak, fistula or perforation",Same misreading.
+eus_exam,EUS exam without sampling,"EUS exam, looking only",Under a 'Not done' heading the old label read as 'EUS exam, without sampling'.

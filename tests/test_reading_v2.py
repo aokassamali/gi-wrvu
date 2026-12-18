@@ -1,0 +1,412 @@
+"""Only synthetic examples from the physician's M6b-3 specification."""
+
+import pytest
+
+from giwrvu.catalog import load_catalog
+from giwrvu.extract.display import displayed
+from giwrvu.extract.matcher import Matcher
+from giwrvu.reports.review_sheet import _summary
+
+CAT = load_catalog()
+MATCHER = Matcher(CAT)
+
+
+def read(context, text):
+    result = MATCHER.match(text, context)
+    return result, displayed(result, CAT)
+
+
+@pytest.mark.parametrize(
+    ("context", "text", "done", "history"),
+    [
+        ("egd", "Barrett esophagus sp RFA", "upper_ablation", ""),
+        ("egd", "gastroparesis s/p G-POEM", "gpoem", ""),
+        ("colon", "Colonoscopy | sp EMR", "colon_emr", ""),
+        ("egd", "EGD with endoflip | sp POEM", "endoflip", "poem"),
+        ("colon", "colonoscopy surveillance | sp EMR", "colon_diagnostic", "colon_emr"),
+        (
+            "ercp",
+            "biliary dilation | ERCP | Placement | sp sphincterotomy previously",
+            "ercp_stent_place",
+            "ercp_sphincterotomy",
+        ),
+        (
+            "ercp",
+            "anastomotic stricture s/p balloon dilation and PD stent placement | ERCP | dilated to 8 mm",
+            "ercp_dilation ercp_stent_place",
+            "",
+        ),
+        ("egd", "Hx of Zenker, dysphagia | septotomy", "zenker_septotomy", ""),
+    ],
+)
+def test_sp(context, text, done, history):
+    raw, p = read(context, text)
+    assert p.actions == set(done.split())
+    assert p.history == set(history.split())
+    assert ("check:history_mention" in raw.flags) == bool(history)
+    assert ("check:sp_read_as_done" in raw.flags) == (not history and "Hx" not in text)
+    assert not p.history & p.actions
+    for key in p.actions:
+        assert sum(a.action_id == key for a in raw.actions) == 1
+
+
+@pytest.mark.parametrize(
+    ("context", "text", "done", "negative"),
+    [
+        ("egd", "EndoFLIP done | no outlet obstruction", "endoflip", ""),
+        (
+            "egd",
+            "hx of esophageal cancer | no Barrett. balloon dilation",
+            "upper_dilation_balloon",
+            "",
+        ),
+        ("egd", 'Barrett | Barrx-90 using the "no clean" method', "upper_ablation", ""),
+        (
+            "egd",
+            "esophageal stricture | covered stent placed. Suturing not attempted (close to UES)",
+            "upper_stent",
+            "endoscopic_suturing",
+        ),
+        ("eus", "EGD, EUS | no stone", "eus_exam", ""),
+        (
+            "eus",
+            "EGD, EUS | collection not organized to drain",
+            "eus_exam",
+            "eus_cyst_drainage",
+        ),
+        ("eus", "GB mass, unable to bx", "eus_exam", "eus_fna"),
+        (
+            "ercp",
+            "chronic pancreatitis | ERCP | Exchange | Sweep | No",
+            "ercp_stent_exchange ercp_stone_removal",
+            "",
+        ),
+        ("ercp", "pancreatic cancer | ERCP | Exchange | No", "ercp_stent_exchange", ""),
+        (
+            "ercp",
+            "choledocholithiasis | ERCP | failed cannulation",
+            "",
+            "ercp_diagnostic",
+        ),
+    ],
+)
+def test_boundaries(context, text, done, negative):
+    raw, p = read(context, text)
+    assert p.actions == set(done.split())
+    assert p.not_done == set(negative.split())
+    assert ("check:negated_or_attempted" in raw.flags) == (
+        negative == "ercp_diagnostic"
+    )
+    assert not (p.not_done and "check:diagnosis_only" in raw.flags)
+
+
+def test_planned():
+    raw, p = read("colon", "large polyp, EMR done. can discuss FTRD if it recurs")
+    assert p.actions == {"colon_emr"}
+    assert p.planned == {"full_thickness_resection"}
+    assert "check:planned_mention" in raw.flags
+    assert [s.split(" — ")[0] for s in _summary(raw, CAT).splitlines()] == [
+        "Done",
+        "Not done",
+        "Planned",
+        "History",
+    ]
+    _, p = read("eus", "ampullary mass | too big -> surgery")
+    assert p.actions == {"eus_exam"} and not p.planned
+
+
+@pytest.mark.parametrize(
+    ("context", "text", "done"),
+    [
+        ("egd", "Lift with EMR", "upper_emr"),
+        ("ercp", "liver mass, dilation duct | ERCP | Placement", "ercp_stent_place"),
+        (
+            "ercp",
+            "ERCP | Stent | Balloon | Cholangioscopy",
+            "ercp_stent_place ercp_stone_removal ercp_cholangioscopy",
+        ),
+        ("eus", "pancreatic cyst | EUS | AXIOS", "eus_cyst_drainage"),
+        ("eus", "gastric bypass | EUS | LAMS", "edge_access"),
+        ("egd", "outlet obstruction | AXIOS", "upper_stent"),
+        ("egd", "related | EndoFLIP", "endoflip"),
+        ("eus", "EGD, EUS", "eus_exam"),
+        ("ercp", "EGD, ERCP", "ercp_diagnostic"),
+        ("eus", "EUS with ERCP", "eus_exam ercp_diagnostic"),
+    ],
+)
+def test_specificity(context, text, done):
+    assert read(context, text)[1].actions == set(done.split())
+
+
+@pytest.mark.parametrize(
+    ("c", "s", "base", "flag"),
+    [
+        ("eus", "pancreatic cyst", "eus_exam", True),
+        ("eus", "pancreatic cyst | EUS | normal", "eus_exam", False),
+        ("colon", "Colonoscopy | GI bleed", "colon_diagnostic", True),
+    ],
+)
+def test_exam_only(c, s, base, flag):
+    r, p = read(c, s)
+    assert p.actions == {base}
+    assert ("check:diagnosis_only" in r.flags) == flag
+
+
+def coded(text, context="ercp", **options):
+    from giwrvu.engine.coding import code_match
+    from giwrvu.settings import CodingSettings
+
+    return code_match(
+        MATCHER.match(text, context),
+        CAT,
+        CodingSettings(ercp_image_interpretation_default=False, **options),
+    )
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [
+        "unable to bx",
+        "no bx",
+        "bx not performed",
+        "bx deferred",
+        "not suitable for bx",
+        "not a good window for bx",
+        "attempted bx",
+        "failed bx",
+        "unsuccessful bx",
+        "could not complete bx",
+        "aborted bx",
+    ],
+)
+def test_no_provisional(marker):
+    result = coded("GB mass, " + marker, "eus")
+    assert [line.action_ids[0] for line in result.lines] == ["eus_exam"]
+    assert not result.dropped
+    assert ("check:attempted" in result.flags) == marker.startswith(
+        ("attempted", "failed", "unsuccessful", "could", "aborted")
+    )
+    assert "check:negated_or_attempted" not in result.flags
+
+
+def test_defaults():
+    result = coded("ERCP")
+    assert {l.action_ids[0] for l in result.lines} == {
+        "ercp_stone_removal",
+        "ercp_sphincterotomy",
+    }
+    for line in result.lines:
+        assert not line.flags
+        assert any(r.message == "Added by your default" for r in line.reasons)
+        assert any("sludge" in r.message for r in line.reasons)
+    assert read("ercp", "ERCP")[1].actions == {"ercp_diagnostic"}
+    assert [
+        l.action_ids[0]
+        for l in coded(
+            "ERCP", ercp_sweep_default=False, ercp_sphincterotomy_default=False
+        ).lines
+    ] == ["ercp_diagnostic"]
+    for prefix in ["hx of ERCP", "stent in place", "Exchange", "Removal"]:
+        assert "ercp_sphincterotomy" not in {
+            a.action_id for a in coded("ERCP | " + prefix).actions
+        }
+    assert any(
+        d.line.action_ids[0] == "ercp_sphincterotomy"
+        for d in coded("ERCP | Placement").dropped
+    )
+    assert "ercp_stone_removal" not in {
+        a.action_id for a in coded("ERCP | no stone").actions
+    }
+    for failed in ["failed cannulation", "aborted"]:
+        assert not any(
+            r.key == "saved_default"
+            for l in coded("ERCP | " + failed).lines
+            for r in l.reasons
+        )
+
+
+@pytest.mark.parametrize(
+    ("text", "count"), [("EGD, EUS", 1), ("EGD, ERCP", 1), ("EUS with ERCP", 2)]
+)
+def test_entries(text, count):
+    from giwrvu.intake import _read_cases
+
+    cases = list(_read_cases(MATCHER, text, None, []))
+    assert len(cases) == count
+    assert all("upper_diagnostic" not in displayed(m, CAT).actions for _, m in cases)
+
+
+def test_egd_biopsy_survives_combination():
+    for second, base in [("EUS", "eus_exam"), ("ERCP", "ercp_diagnostic")]:
+        assert read(None, "EGD with biopsy and " + second)[1].actions == {
+            "upper_biopsy",
+            base,
+        }
+        result, p = read(None, "EGD with " + second)
+        assert p.actions == {base}
+        assert "check:diagnosis_only" not in result.flags
+
+
+@pytest.mark.parametrize(
+    ("c", "text", "name"),
+    [
+        ("egd", "outlet obstruction | LAMS", "upper_stent"),
+        ("eus", "gastric bypass | AXIOS", "edge_access"),
+        ("eus", "pancreatic cyst | LAMS", "eus_cyst_drainage"),
+        ("ercp", "dilation balloon", "ercp_dilation"),
+        ("ercp", "balloon 8 mm", "ercp_dilation"),
+    ],
+)
+def test_device(c, text, name):
+    assert read(c, text)[1].actions == {name}
+
+
+def test_review_decisions(tmp_path):
+    import json
+
+    from giwrvu.intake import connect, intake
+    from giwrvu.review import Review
+    from giwrvu.settings import load_settings
+
+    db = tmp_path / "log.db"
+    settings = load_settings(example=True)
+    service = Review(db, CAT, settings)
+
+    def add(text, c):
+        return intake(
+            text, 1, "2099-01-12", c, database=db, catalog=CAT, settings=settings
+        ).case_ids[0]
+
+    def snapshot(i):
+        with connect(db) as conn:
+            row = conn.execute("SELECT * FROM cases WHERE case_id=?", (i,)).fetchone()
+            lines = conn.execute(
+                "SELECT action_id,modifiers FROM case_lines WHERE NOT dropped AND case_id=?",
+                (i,),
+            ).fetchall()
+        return json.loads(row["details"]), json.loads(row["reasons"]), dict(lines)
+
+    text = "Colonoscopy | sp EMR"
+    i = add(text, "colon")
+    actions, flags, _ = snapshot(i)
+    assert "check:sp_read_as_done" in flags
+    service.change(i, "sp_always", source=next(a["source"] for a in actions if a["sp"]))
+    assert "check:sp_read_as_done" not in snapshot(i)[1]
+    assert "check:sp_read_as_done" not in snapshot(add(text, "colon"))[1]
+    for decision in ("yes", "no"):
+        i = add("GB mass, attempted bx", "eus")
+        actions, flags, lines = snapshot(i)
+        assert "check:attempted" in flags and set(lines) == {"eus_exam"}
+        service.change(
+            i,
+            "attempt",
+            source=next(a["source"] for a in actions if a["attempt"]),
+            decision=decision,
+        )
+        _, flags, lines = snapshot(i)
+        assert "check:attempted" not in flags
+        if decision == "no":
+            assert set(lines) == {"eus_exam"}
+        else:
+            assert "53" in json.loads(lines["eus_fna"])
+
+
+@pytest.mark.parametrize(
+    "text", ["injection with EMR", "Lift with EMR", "EMR with injection"]
+)
+def test_lift_has_evidence_but_no_question(text):
+    result, p = read("egd", text)
+    assert p.actions == {"upper_emr"}
+    assert not result.flags
+    assert any(a.action_id == "_included" for a in result.actions)
+
+
+def test_attempt_scope_and_whole_exam():
+    raw, p = read("colon", "Colonoscopy | aborted EMR")
+    assert p.actions == {"colon_diagnostic"} and p.not_done == {"colon_emr"}
+    assert "needs:incomplete_exam" not in raw.flags and "check:attempted" in raw.flags
+    raw, p = read("colon", "Colonoscopy | aborted")
+    assert not p.actions and p.not_done == {"colon_diagnostic"}
+    assert "needs:incomplete_exam" in raw.flags
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [
+        "plan for",
+        "will need",
+        "consider",
+        "referred for",
+        "can discuss",
+        "->",
+        "planned",
+    ],
+)
+def test_planned_scopes(marker):
+    raw, p = read("colon", f"large polyp, EMR done. {marker} FTRD if it recurs")
+    assert p.actions == {"colon_emr"} and p.planned == {"full_thickness_resection"}
+    assert "check:planned_mention" in raw.flags
+
+
+def test_done_exam_is_not_a_planned_step():
+    raw, p = read("eus", "EUS bx planned")
+    assert p.actions == {"eus_exam"} and p.planned == {"eus_fna"}
+    assert "check:planned_mention" in raw.flags
+
+
+def test_separate_duct_finding_and_procedure():
+    assert read("ercp", "ERCP | stent in place")[1].actions == {"ercp_diagnostic"}
+    assert read("ercp", "ERCP | Balloon with dilation")[1].actions == {"ercp_dilation"}
+    assert read("ercp", "ERCP | Balloon | dilation")[1].actions == {
+        "ercp_dilation",
+        "ercp_stone_removal",
+    }
+
+
+def test_two_entries_keep_their_types_on_replay(tmp_path):
+    from giwrvu.intake import connect, intake
+    from giwrvu.review import Review
+    from giwrvu.settings import load_settings
+
+    db = tmp_path / "log.db"
+    settings = load_settings(example=True)
+    service = Review(db, CAT, settings)
+    one, two = intake(
+        "EUS with ERCP",
+        1,
+        "2099-01-12",
+        "eus",
+        database=db,
+        catalog=CAT,
+        settings=settings,
+    ).case_ids
+    service.change(two, "add", action="ercp_stent_place")
+    with connect(db) as conn:
+        assert dict(conn.execute("SELECT case_id,family FROM cases")) == {
+            one: "eus",
+            two: "ercp",
+        }
+    assert read("eus", "EGD with biopsy and EUS")[1].actions == {
+        "upper_biopsy",
+        "eus_exam",
+    }
+
+
+def test_failed_cannulation_aliases_preserve_the_incomplete_exam():
+    # Exercise the supplied wording for the same failed-cannulation example.
+    for alias in CAT.aliases:
+        if (
+            alias.context == "ercp"
+            and alias.action_id == "_incomplete"
+            and any(
+                word.startswith(("cannulat", "canulat"))
+                for word in alias.pattern.split()
+            )
+        ):
+            text = "choledocholithiasis | ERCP | failed cannulation".replace(
+                "failed cannulation", alias.pattern
+            )
+            r, p = read("ercp", text)
+            assert not p.actions and p.not_done == {"ercp_diagnostic"}
+            assert "needs:incomplete_exam" in r.flags
+            assert [l.action_ids[0] for l in coded(text).lines] == ["ercp_diagnostic"]

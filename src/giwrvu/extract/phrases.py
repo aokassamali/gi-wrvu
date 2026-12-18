@@ -7,10 +7,12 @@ from giwrvu.catalog import Alias, Catalog
 from giwrvu.engine.models import ActionInstance, Span
 
 WORD = re.compile(r"\w+")
-BREAK = re.compile(r"[\r\n|,;+]|\b(?:with\b|and\b|w/|w\b)", re.IGNORECASE)
+BREAK = re.compile(
+    r"(?<!\d)\.|\.(?!\d)|[\r\n|,;+]|\b(?:with\b|and\b|w/|w\b)", re.IGNORECASE
+)
 DATE_MASK = re.compile(r"\[date\]", re.IGNORECASE)
 HISTORY_MARKER = re.compile(
-    r"\b(?:sp|s/p|status[ \t]+post|hx(?:[ \t]+of)?|history[ \t]+of|prior|previous(?:ly)?)\b",
+    r"\b(?:sp|s/p|status[ \t]+post|h/o|hx(?:[ \t]+of)?|history[ \t]+of|prior|previous(?:ly)?)\b",
     re.IGNORECASE,
 )
 # A decimal point inside a measurement is not a full stop.
@@ -81,6 +83,7 @@ class Phrase:
     actions: list[ActionInstance] = field(default_factory=list)
     covered: list[Span] = field(default_factory=list)
     anatomy: list[Span] = field(default_factory=list)
+    failed_exam: Span | None = None
 
     @property
     def start(self):
@@ -96,12 +99,12 @@ def _procedure_word(word, expected, vocabulary):
         return True
     if (
         word in vocabulary
-        or len(word) < 3
+        or min(len(word), len(expected)) <= 3
         or STOP.fullmatch(word)
         or MARKER.fullmatch(word)
     ):
         return False
-    # Swapped letters in a short abbreviation are a common single typo.
+    # Four-letter procedure names still allow a transposition.
     if (
         len(expected) <= 4
         and len(word) == len(expected)
@@ -209,9 +212,15 @@ class AliasIndex:
     def _matches(self, word, pattern, general):
         if word == pattern:
             return True
-        if word in self.vocabulary or len(pattern) < (9 if general else 5):
+        if (
+            len(word) <= 3
+            or word in self.vocabulary
+            or len(pattern) < (9 if general else 5)
+        ):
             return False
-        return _close(word, pattern, 2 if len(pattern) >= 7 else 1)
+        # Two changed initial letters and a shared suffix are weak evidence.
+        limit = 2 if len(pattern) >= 7 and word[0] == pattern[0] else 1
+        return _close(word, pattern, limit)
 
     def hits(self, phrase: Phrase, context: str | None) -> list[Hit]:
         tokens = phrase.tokens

@@ -5,6 +5,7 @@ from typing import Protocol
 
 from giwrvu.catalog import SPECIAL, Catalog
 from giwrvu.extract.matcher import Matcher
+from giwrvu.extract.phrases import BASE
 
 
 @dataclass(frozen=True)
@@ -46,14 +47,16 @@ class MatcherReader:
         for action in result.actions:
             if action.action_id in SPECIAL:
                 continue
-            if "check:negated_or_attempted" in action.flags:
+            if action.not_done or "check:negated_or_attempted" in action.flags:
                 flagged.add(action.action_id)
             else:
                 done.add(action.action_id)
         flags = set(result.flags)
         return Reading(
-            actions=frozenset(done | flagged),
+            actions=frozenset(done | (flagged & set(BASE.values()))),
+            not_done=frozenset(flagged - set(BASE.values())),
             history=frozenset(a for span in result.history for a in span.action_ids),
+            planned=frozenset(a for span in result.planned for a in span.action_ids),
             abstained=bool(flags & {"needs:unmapped", "needs:procedure_type"}),
             flagged=frozenset(flagged),
             any_flags=bool(flags),

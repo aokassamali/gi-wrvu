@@ -103,6 +103,8 @@ The engine is a closed action catalog plus twelve rules in code, each with its o
  
 The catalog has one list of actions per family: ERCP, EUS, EGD, esophagoscopy, colonoscopy, sigmoidoscopy and visits. Each action carries attributes such as count, duct, site, technique and exam extent.
  
+The 18 December catalog adds four actions. `esophageal_manometry` is the pressure study, `transmural_stent_exchange` is exchange through an existing EUS-made connection, `pegj_reposition` covers repositioning the jejunal arm, and `eus_choledochogastrostomy` is the EUS-guided bile-duct-to-stomach drainage entry. The catalog supplies the variants, labels, flags and code choices. A blank code still needs review.
+
 ### Rules
  
 1. **Diagnostic is included.** A therapeutic code in a family drops that family's diagnostic code.
@@ -137,19 +139,27 @@ These are settings she can change, and each one shows as a "check" flag when the
 - **Modifier 51:** added to secondary procedure lines, never to add-on, imaging or unlisted lines. The exact placement is for the coding team to confirm.
 - **ERCP image interpretation:** on for every ERCP, with the code chosen by the ducts imaged.
  
+The physician confirmed two more defaults on 18 December 2026. Both start on and can be switched off independently in Settings.
+
+- **Add a balloon sweep to every completed ERCP.** The engine supplies `ercp_stone_removal` when neither a sweep nor a stone phrase was recorded.
+- **Add a sphincterotomy to a first ERCP.** The engine supplies `ercp_sphincterotomy` unless there was stent exchange or removal, an earlier ERCP, sphincterotomy or stent mentioned in history, or the words “stent in place”.
+
+She reports both steps in her procedure report. Apply these defaults only during coding, before the existing inclusion and bundling rules. A stent placement can include a same-duct sphincterotomy. Neither default applies to a failed or aborted ERCP. Respect explicit omissions and plans. Show “Added by your default” and “Whether a sweep with only sludge supports this code is with the coding team.” on each default line. The reader and the benchmark report only what the words say.
+
 ### Reading her text
  
-The matcher turns free text into actions with eight rules, and never guesses an action for text it cannot place.
- 
-1. **Procedure type.** Each case has a starting procedure type: the one she picks, the sheet it was imported from, or the first procedure word in the text. The base exam of that type is implied even when the text does not name it, with a `check` flag. With no type and no procedure word, the matcher picks the type whose phrases fit the most text, and a tie is flagged for her.
-2. **Two procedures in one case.** A procedure word later in the text switches the type for the phrases that follow, so "EUS, then ERCP" yields actions from both families. Inside an EUS case, "EGD" does not switch the type, because the EUS codes include the upper endoscopy.
-3. **Phrases.** Text is split on line breaks, vertical bars, commas, semicolons, plus signs and the words "with" and "and". Connecting words such as "of", "for", "sp" and "hx of" are never reported as unmapped. A bare number is a count.
-4. **Typos.** Small spelling errors are tolerated against the phrases of the active type, and against general phrases for words of nine letters or more.
-5. **Not done or only attempted.** Words such as "no", "unable", "failed", "attempted" and "aborted" are kept. The action they refer to gets a `check` flag, and a sweep followed by "no stone" is flagged for her under rule 17.
-6. **Leftover text.** Leftover words inside a phrase that produced an action, or any leftover in a case with no coded action, are "unmapped" and need her. A whole phrase with no action, in a case that has other coded actions, is kept as context (usually the reason for the procedure), shown highlighted as "not coded", and gets a `check` flag.
-7. **Earlier procedures.** The markers "sp", "s/p", "status post", "hx", "hx of", "history of", "prior", "previous" and "previously" mean that what follows happened before this case. The marker covers the rest of its segment, where a segment ends at a line break, vertical bar, semicolon or full stop. Actions named there are not coded. The text is kept as context and shown as "history". When it names an action, the case gets a `check` flag so she can add the action back if it was done that day.
-8. **Measurements.** A number followed by mm, cm or Fr, including ranges such as "6-7-8 mm" and pairs such as "10 Fr x 7 cm", is a size. It is not a count and is never unmapped. Catalog phrases that contain a size, such as a 30 mm balloon, are matched first; any other size is kept as a note on the nearest action.
- 
+The physician clarified the following nine rules on 18 December 2026. Review and the physician sheet show **Done**, **Not done**, **Planned** and **History** in that order. Only a performed action can hide its own plain exam.
+
+1. **Procedure type.** Start from her selection, the log sheet or a named procedure. When all are absent, compare the number of characters explained by each type's aliases. A tie or no evidence needs a type. Keep the base exam when there is no performed intervention. Flag an inferred type, and accept a supplied one quietly. A diagnosis without a performed action gets `check:diagnosis_only` and the question “This note gives only a diagnosis. Was it an exam only, or was something done?” Skip that question for a not-done step, an incomplete exam, or normal findings such as normal, normal exam, unremarkable or no abnormality.
+2. **Combined visits.** Procedure words change the active context. EGD with EUS and EGD with ERCP each make one entry. The plain EGD adds nothing, but an explicitly named EGD action stays. Within EUS the word EGD alone does not switch context. At intake EUS with ERCP makes two entries. Preserve the words and offsets for each.
+3. **Phrases.** Split at line breaks, bars, full stops, commas, semicolons, plus signs and the connectors with, w/, w and and. Keep decimal points within numbers. Ignore connecting words, the date mask and standalone log columns No, Yes, N or Y. Treat a bare number as a count.
+4. **Matching.** Choose the longest alias across the active context and general vocabulary. The active context wins a tie. Match tokens of up to three letters exactly. Longer context words allow small spelling errors. General words need at least nine letters for this. Two edits require a shared initial. A same-segment lift or injection belongs to the EMR without a question. Dilation or dilated next to duct, CBD, PD or biliary is a finding without a dilation verb or balloon size. In ERCP a bare Balloon means sweep. A neighboring dilation word or balloon size indicates dilation. For an otherwise unspecified LAMS or AXIOS, cyst, collection or necrosis selects `eus_cyst_drainage`, gastric bypass selects `edge_access`, and outlet obstruction, stricture or stenosis selects `upper_stent`. Keep the variant question if the diagnosis does not decide.
+5. **Not done and attempts.** A marker affects its own action only, within the sentence and bar segment. Ignore quoted negation and negative findings. Recognize no, not, without, unable to, deferred, not performed, not attempted, not suitable for, not a good window for and not followed within four intervening words by to. A non-base step in Not done produces no line or credit. Plain negative wording needs no flag. For attempted, failed, unsuccessful, aborted or could not complete ask `check:attempted`, “You tried this and stopped. Count it as a discontinued procedure?” Default to No. “Whether an attempted step can be reported is with the coding team.” The base exam remains done unless the exam itself was aborted or cancelled, cannulation failed, or the scope could not pass or reach the papilla. Retain the incomplete-exam choices in rule 15. Apply rule 17 only to evidence about that sweep, without carrying negation across a bar.
+6. **Leftover text.** First remove known findings, anatomy and plain context. Check extra words beside a matched action. Unmatched words without a named action need a choice. Keep a whole unused phrase in an otherwise coded case as context under `check:not_coded`.
+7. **Earlier procedures.** Whole-word hx, hx of, h/o, history of, prior and previous introduce history through the next line end, bar, semicolon or full stop. A comma stays within the segment. For sp, s/p or status post, apply the following tests in order. A time phrase in scope (previously, in the past, last year, years ago or before) makes it history. So does surveillance, follow-up, f/u or recheck anywhere in the case. Otherwise, repeating an action outside the span makes the entire span current, once per action. Another non-base action elsewhere makes it history. In the remaining cases read it as done today. Quote the current phrase with `check:sp_read_as_done` and offer Right every time. Earlier actions get `check:history_mention` and “Was this done today instead?” Keep surgeries and anatomy as indications. Never also list a performed action in History.
+8. **Measurements.** Match catalog phrases containing a size first. A leftover measurement in mm, cm or Fr, including a range or pair, stays on the nearest action in that phrase or on the case. It cannot change the count.
+9. **Plans.** Plan for, will need, consider, referred for, repeat in a number of weeks or months, planned, can discuss and an arrow to a final step introduce plans within the sentence or segment. List the named actions under Planned with `check:planned_mention` and give them no code. A plan naming no catalog action adds nothing.
+
 ### Answers for her ten examples
  
 She confirmed examples 1 to 7 and 10 on 15 Dec 2026. Examples 8 and 9 each have one point held for the coding team, listed under the table. Work values are read from the fee schedule file at build time.
@@ -263,6 +273,12 @@ Nothing counts toward a total until she has confirmed it, and anything the app i
 **Stored as.** `cases.status` is draft, review\_later or confirmed, and `cases.note` holds her private note. Each case line stores the character span of the phrase it came from, its flag level and its flag reasons.
  
 ## Model and runtime
+
+### Review of real notes
+
+The physician reviewed 160 notes on 17 December 2026. Four causes of error stood out. The reader treated sp as history, interpreted some diagnoses as interventions, carried negation into unrelated steps or hid an exam, and lacked some device wording and actions. Her answers on 18 December led to benchmark v2, with separate diagnosis banks, exam-only notes, sp and surveillance styles, log columns and diagnosis-dependent device pairs. Benchmark v1 remains available for comparison.
+
+Exact match compares the displayed Done sets with the same plain-exam suppression for all readers. Report the matcher's as-coded view separately. Count history, not-done and planned steps appearing in Done, and extra procedures on exam-only notes. Bare and exam_only_bare require a procedure type. The reviewed notes informed these changes, so only an untouched sample can measure generalization.
  
 The app works with the model switched off; the model only improves how much free text is understood.
  

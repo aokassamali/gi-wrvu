@@ -13,7 +13,6 @@ from tempfile import NamedTemporaryFile
 from giwrvu.catalog import Catalog, load_catalog
 from giwrvu.engine.models import MatchResult
 from giwrvu.extract.matcher import Matcher
-from giwrvu.extract.phrases import BASE
 from giwrvu.privacy import identifiers
 from giwrvu.reports.coverage import context_for_sheet
 from giwrvu.settings import DEFAULT_SHEET_CONTEXTS, load_settings
@@ -24,6 +23,10 @@ HARD_FLAGS = {
     "check:not_coded",
     "check:history_mention",
     "check:negated_or_attempted",
+    "check:attempted",
+    "check:planned_mention",
+    "check:diagnosis_only",
+    "check:sp_read_as_done",
     "check:typo",
 }
 PROCEDURES = {context: name for name, context in DEFAULT_SHEET_CONTEXTS.items()}
@@ -89,32 +92,13 @@ def _cell(value):
 
 
 def _summary(result: MatchResult, catalog: Catalog):
-    done, not_done = [], []
-    bases = set()
-    for action in result.actions:
-        name = action.action_id
-        if name not in catalog.actions:
-            continue
-        if "check:negated_or_attempted" in action.flags:
-            not_done.append(name)
-        else:
-            done.append(name)
-            base = BASE.get(action.context)
-            if base and name != base:
-                bases.add(base)
-    # Keep a standalone exam visible, including when the other step was not done.
-    done = [name for name in done if name not in bases]
-    history = [name for span in result.history for name in span.action_ids]
+    from giwrvu.extract.display import groups
+
     lines = []
-    for title, actions in (
-        ("Done", done),
-        ("History", history),
-        ("Not done", not_done),
-    ):
+    for title, actions in groups(result, catalog):
         labels = dict.fromkeys(catalog.actions[name][0].label for name in actions)
-        if labels:
-            lines.append(f"{title} — " + ", ".join(labels))
-    return "\n".join(lines) or "No match"
+        lines.append(f"{title} — " + (", ".join(labels) or "None"))
+    return "\n".join(lines)
 
 
 @dataclass(frozen=True)

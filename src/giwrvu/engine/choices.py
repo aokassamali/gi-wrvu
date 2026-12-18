@@ -5,6 +5,7 @@ import re
 from collections import Counter
 
 from giwrvu.catalog import CONTEXTS
+from giwrvu.engine.resolve import ERCP_DEFAULTS, SWEEP_NOTE
 from giwrvu.preferences import REVIEWABLE
 from giwrvu.privacy import identifiers
 from giwrvu.refdata.fee_schedule import lookup, release_loaded
@@ -133,6 +134,8 @@ def acknowledgements(flags, *, has_choices=False):
         "needs:sedation_confirmation",
         "needs:unlisted",
         "check:history_mention",
+        "check:attempted",
+        "check:sp_read_as_done",
         "check:not_coded",
         "check:extra_words",
         "check:count_and_duct",
@@ -321,6 +324,9 @@ def controls(row, lines, catalog):
         line.update(
             source=source,
             by_default=action.get("by_default", False),
+            sweep_note=SWEEP_NOTE
+            if name in ERCP_DEFAULTS and action.get("origin") == "implied"
+            else "",
             inclusions=_inclusions(line, lines, actions, state),
             acknowledge=bool(acknowledgements(reasons, has_choices=bool(choices))),
             sweep=bool(
@@ -488,6 +494,12 @@ def record(state, row, lines, operation, fields, catalog, database):
         require(not line["dropped"] or operation == "looks_right")
     if operation == "looks_right":
         _acknowledge(state, line, row, reasons, catalog)
+    elif operation == "attempt":
+        require(actions.get(source, {}).get("attempt") and decision in ("yes", "no"))
+        state.setdefault("attempts", {})[source] = decision == "yes"
+    elif operation == "sp_today":
+        require(actions.get(source, {}).get("sp"))
+        state.setdefault("sp_today", []).append(source)
     elif operation == "context":
         require("needs:procedure_type" in reasons and fields.get("context") in CONTEXTS)
         state["context"] = fields["context"]
