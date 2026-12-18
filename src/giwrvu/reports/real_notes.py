@@ -106,7 +106,7 @@ def _reviewed(root, source):
     return folder, path
 
 
-def _score(root, catalog, reader, source, before):
+def _score(root, catalog, reader, source, before, use_saved):
     folder, path = _reviewed(root, source)
     answers = list(_rows(_file(folder, "review_gold_overrides.csv")))
     overrides = {_number(x["row_id"]): x for x in answers}
@@ -124,7 +124,13 @@ def _score(root, catalog, reader, source, before):
                 prediction -= _ids(r.get("predicted_" + role, ""))
         saved[r["reader"]][number] = prediction
     rows = list(_rows(path))
-    if reader == PILOT_READER:
+    if use_saved:
+        from giwrvu.reports.comparison_v21 import saved_review
+
+        if before:
+            raise BenchmarkError("Saved v2 readings require current overrides.")
+        saved[reader] = saved_review(root, reader, catalog)
+    elif reader == PILOT_READER:
         if before:
             raise BenchmarkError(
                 "The v2 pilot requires the current overrides and matcher."
@@ -233,6 +239,10 @@ def _score(root, catalog, reader, source, before):
         pairs[(pred == baseline, baseline in options, pred in options)] += 1
     if not overrides.keys() <= seen or not counts:
         raise ValueError
+    return counts, coded, pairs
+
+
+def format_review(reader, counts, coded, pairs):
     order = ["Overall", "Confirmed", "Overrides"]
     lines = [
         "Group  Displayed Done  Matcher as coded"
@@ -253,9 +263,13 @@ def _score(root, catalog, reader, source, before):
     return "\n".join(lines)
 
 
-def score_review(root, catalog, reader="matcher", source=None, *, before=False):
+def score_review(
+    root, catalog, reader="matcher", source=None, *, before=False, use_saved=False
+):
     try:
-        return _score(root, catalog, reader, source, before)
+        return format_review(
+            reader, *_score(root, catalog, reader, source, before, use_saved)
+        )
     except BenchmarkError:
         raise
     except (

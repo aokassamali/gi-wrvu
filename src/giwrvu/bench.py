@@ -123,6 +123,11 @@ def add_bench(commands):
         action="store_true",
         help="Use frozen pre-M6b-3 readings and keep NEW labels unreachable.",
     )
+    real.add_argument(
+        "--saved",
+        action="store_true",
+        help="Reuse displayed v2 or v2.1 worksheet predictions.",
+    )
     real.add_argument("--reader", default="matcher")
     real.add_argument("--input", type=Path)
     agree = operations.add_parser(
@@ -284,7 +289,14 @@ def run_bench(args, root):
             from giwrvu.reports.real_notes import score_review
 
             print(
-                score_review(root, catalog, args.reader, args.input, before=args.before)
+                score_review(
+                    root,
+                    catalog,
+                    args.reader,
+                    args.input,
+                    before=args.before,
+                    use_saved=args.saved,
+                )
             )
             return 0
         if args.operation == "sweep":

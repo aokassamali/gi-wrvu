@@ -122,11 +122,11 @@ def _trained(root, config):
     ).hexdigest()
 
 
-def _generate(root, prompts, rows_by_mode, state, write):
+def _generate(root, prompts, rows_by_mode, state, write, *, run=RUN):
     offline(root)
     checkpoint = sweep.timed(state, write)
-    apply_limits(state, RUN.name, available_mib())
-    model, tokenizer = sweep.inference(root, RUN, state)
+    apply_limits(state, run.name, available_mib())
+    model, tokenizer = sweep.inference(root, run, state)
     for mode, rows in rows_by_mode.items():
         _predict(model, tokenizer, rows, prompts, mode, state, checkpoint, long=True)
 
