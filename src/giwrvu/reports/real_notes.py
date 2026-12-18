@@ -11,7 +11,7 @@ from zipfile import BadZipFile, ZipFile
 from giwrvu.extract.benchmark import BenchmarkError
 from giwrvu.extract.display import displayed
 from giwrvu.extract.matcher import Matcher
-from giwrvu.extract.phrases import BASE
+from giwrvu.reports.benchmark_v2 import PILOT_READER, base_suppression
 from giwrvu.reports.review_sheet import HEADERS
 from giwrvu.settings import DEFAULT_SHEET_CONTEXTS
 
@@ -106,26 +106,6 @@ def _reviewed(root, source):
     return folder, path
 
 
-def _suppression(root, catalog):
-    from giwrvu.ml.language import Prompts
-
-    source = root / "bench/action_sets.csv"
-    lists = Prompts(catalog, source).lists if source.exists() else {c: "" for c in BASE}
-    allowed = {c: {v.partition(":")[0] for v in lists[c].splitlines()} for c in BASE}
-
-    def normalize(ids, context):
-        hidden = set()
-        for name in ids - set(BASE.values()):
-            contexts = [c for c in BASE if name in allowed[c]]
-            if context in contexts:
-                hidden.add(BASE[context])
-            elif len(contexts) == 1:
-                hidden.add(BASE[contexts[0]])
-        return ids - hidden
-
-    return normalize
-
-
 def _score(root, catalog, reader, source, before):
     folder, path = _reviewed(root, source)
     answers = list(_rows(_file(folder, "review_gold_overrides.csv")))
@@ -143,6 +123,30 @@ def _score(root, catalog, reader, source, before):
             for role in ("history", "not_done", "planned"):
                 prediction -= _ids(r.get("predicted_" + role, ""))
         saved[r["reader"]][number] = prediction
+    rows = list(_rows(path))
+    if reader == PILOT_READER:
+        if before:
+            raise BenchmarkError(
+                "The v2 pilot requires the current overrides and matcher."
+            )
+        from giwrvu.ml.pilot_v2 import reviewed
+
+        scored = []
+        for row in rows:
+            i = _number(row["Row ID"])
+            if (
+                i in overrides
+                and overrides[i]["use_for_scoring"].strip().lower() != "yes"
+            ):
+                continue
+            scored.append(
+                {
+                    "id": i,
+                    "text": row["Her text"],
+                    "context": DEFAULT_SHEET_CONTEXTS[row["Procedure type"].strip()],
+                }
+            )
+        saved[reader] = reviewed(root, catalog, scored)
     if isinstance(reader, str) and reader not in {
         "matcher",
         "matcher_as_coded",
@@ -167,13 +171,13 @@ def _score(root, catalog, reader, source, before):
             raise BenchmarkError(
                 "Use matcher, tfidf or a reader from the private predictions CSV."
             )
-    norm = _suppression(root, catalog)
+    norm = base_suppression(root, catalog)
     matcher = Matcher(catalog)
     seen = set()
     counts = defaultdict(Counter)
     coded = defaultdict(Counter)
     pairs = Counter()
-    for row in _rows(path):
+    for row in rows:
         i = _number(row["Row ID"])
         if i in seen:
             raise ValueError

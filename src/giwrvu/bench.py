@@ -14,12 +14,14 @@ from giwrvu.extract.benchmark import PROBABILITIES, BenchmarkError, build_notes
 from giwrvu.extract.reader import MatcherReader
 from giwrvu.refdata.fee_schedule import DATABASE_PATH
 from giwrvu.reports.benchmark import action_bases, score
+from giwrvu.reports.benchmark_v2 import PILOT_READER
 from giwrvu.reports.review_sheet import ReviewError, review_import, review_sheet
 
 
 def add_bench(commands):
     command = commands.add_parser("bench", help="Benchmark readers on synthetic notes.")
     operations = command.add_subparsers(dest="operation", required=True)
+    operations.add_parser("pilot-v2", help="Run the single offline v2 5k LoRA pilot.")
     build = operations.add_parser("build", help="Generate synthetic notes.")
     build.add_argument("--split", choices=("test", "train", "val"), required=True)
     build.add_argument("--n", type=int, default=5000)
@@ -88,7 +90,13 @@ def add_bench(commands):
     )
     scoring.add_argument(
         "--reader",
-        choices=("matcher", "tfidf", "matcher_then_tfidf", "matcher_plus_tfidf"),
+        choices=(
+            "matcher",
+            "tfidf",
+            "matcher_then_tfidf",
+            "matcher_plus_tfidf",
+            PILOT_READER,
+        ),
         required=True,
     )
     selection = scoring.add_mutually_exclusive_group()
@@ -236,6 +244,11 @@ def run_bench(args, root):
         catalog = load_catalog(
             archive if legacy and archive.is_dir() else root / "catalog"
         )
+        if args.operation == "pilot-v2":
+            from giwrvu.ml.pilot_v2 import train
+
+            train(root, catalog)
+            return 0
         if args.operation == "freeze":
             from giwrvu.extract.benchmark_v2 import freeze
 
@@ -325,12 +338,24 @@ def run_bench(args, root):
                     raise BenchmarkError(
                         "Choose a report path separate from the notes."
                     )
-                if args.bench_version == 2:
+                if args.reader == PILOT_READER:
+                    if (
+                        args.bench_version != 2
+                        or args.size is not None
+                        or args.all_sizes
+                    ):
+                        raise BenchmarkError(
+                            "The pilot uses one fixed v2 training size."
+                        )
+                    from giwrvu.ml.pilot_v2 import validate
+
+                    report = validate(root, catalog, data)
+                elif args.bench_version == 2:
                     from giwrvu.reports.benchmark_v2 import validate
 
                     if args.reader != "matcher" or args.size or args.all_sizes:
                         raise BenchmarkError(
-                            "Benchmark v2 permits matcher validation only."
+                            "Choose the matcher or the v2 pilot for validation."
                         )
                     report = validate(data, catalog)
                 elif args.reader == "matcher":
