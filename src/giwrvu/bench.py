@@ -29,6 +29,9 @@ def add_bench(commands):
     build.add_argument("--out", type=Path, required=True)
     from giwrvu.extract.benchmark_v2 import RATES
 
+    operations.add_parser(
+        "freeze-v21", help="Build only the three v2.1 training prefixes."
+    )
     freeze = operations.add_parser(
         "freeze", help="Build and hash all benchmark v2 splits in bench/out/v2/."
     )
@@ -248,6 +251,19 @@ def run_bench(args, root):
             from giwrvu.ml.pilot_v2 import train
 
             train(root, catalog)
+            return 0
+        if args.operation == "freeze-v21":
+            from giwrvu.extract.benchmark_v21 import freeze_training
+
+            result = freeze_training(root.resolve(), catalog)
+            print("Alias rows", dict(result["alias_rows"]))
+            for name, info in result["files"].items():
+                print(
+                    name,
+                    info["notes_with_alias"],
+                    f"{info['notes_with_alias'] / info['rows']:.2%}",
+                    info["sha256"],
+                )
             return 0
         if args.operation == "freeze":
             from giwrvu.extract.benchmark_v2 import freeze

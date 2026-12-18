@@ -108,6 +108,11 @@ class Bank:
             )
         }
 
+    version = 2
+
+    def pick(self, rng, context, name):
+        return rng.choice(self.pools[context][name])
+
     def literal(self, name, phrase, tier):
         return Phrase(
             name, phrase, tier, any(k in _words(phrase) for k in self.aliases[name])
@@ -145,7 +150,7 @@ def draw(bank, rng, rates, sp_only, keep_exam):
     labels = {"done": [], "history": [], "not_done": [], "planned": []}
 
     def mention(role, action, literal=None):
-        picked = literal or rng.choice(pool[action])
+        picked = literal or bank.pick(rng, context, action)
         labels[role].append(action)
         mentions.append({"role": "gold" if role == "done" else role, **asdict(picked)})
         return picked.phrase
@@ -254,7 +259,7 @@ def draw(bank, rng, rates, sp_only, keep_exam):
             separator = ", " if style == "comma" else boundary
             text = text.rstrip(".") + separator + frame("planned").format(x=planned)
     return {
-        "bench_version": 2,
+        "bench_version": bank.version,
         "context": context,
         "style": style,
         "text": text + final_column,
@@ -284,6 +289,10 @@ def build_v2(
     if n < 1 or any(not 0 <= p <= 1 for p in probabilities.values()):
         raise BenchmarkError("Use a positive count and probabilities from 0 to 1.")
     source = Bank(bank, catalog, split, seed)
+    return render(source, output, split, n, seed, probabilities, sp_only, keep_exam)
+
+
+def render(source, output, split, n, seed, probabilities, sp_only, keep_exam):
     rng = Random(f"v2:{split}:{seed}")
     for i in range(1, n + 1):
         for _ in range(100):
