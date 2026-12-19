@@ -21,9 +21,18 @@ def publish(candidate, dest):
     os.link(candidate, dest)
 
 
+def destination(quantization):
+    folder = "m6c" if quantization == "Q4_K_M" else "m11a"
+    return local(
+        PROJECT_ROOT,
+        f"private/models/{folder}/giwrvu-qwen35-4b-v21-{quantization.lower()}.gguf",
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--converter", type=Path, required=True)
+    parser.add_argument("--quantization", choices=["Q4_K_M", "Q8_0"], default="Q4_K_M")
     args = parser.parse_args()
     os.umask(0o077)
     os.environ.update(CUDA_VISIBLE_DEVICES="", HF_HUB_OFFLINE="1", DO_NOT_TRACK="1")
@@ -33,9 +42,9 @@ def main():
     from scripts.m6b7 import frozen, protocol
 
     offline(PROJECT_ROOT)
-    out = local(PROJECT_ROOT, "private/models/m6c")
+    dest = destination(args.quantization)
+    out = dest.parent
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
-    dest = out / "giwrvu-qwen35-4b-v21-q4_k_m.gguf"
     if dest.exists() or not args.converter.is_file():
         parser.error("Supply the local llama.cpp converter and an unused destination.")
     path = frozen.adapter(protocol.LARGE)
@@ -70,7 +79,8 @@ def main():
         print("Quantizing on CPU", flush=True)
         quantized = folder / "candidate.gguf"
         subprocess.run(
-            ["llama-quantize", str(raw), str(quantized), "Q4_K_M", "6"], check=True
+            ["llama-quantize", str(raw), str(quantized), args.quantization, "6"],
+            check=True,
         )
         publish(quantized, dest)
     with dest.open("rb") as f:

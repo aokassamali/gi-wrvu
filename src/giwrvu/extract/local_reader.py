@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -14,6 +15,8 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from giwrvu.catalog import CONTEXTS
+from giwrvu.extract.clinical_phrases import DEVICE_ACTIONS
+from giwrvu.extract.phrases import AliasIndex, split_phrases
 from giwrvu.ml.language import FIELDS, Prompts, parse_answer
 from giwrvu.reports.v2_metrics import suppression
 
@@ -43,9 +46,31 @@ class Protocol:
             c: {line.partition(":")[0] for line in self.prompts.lists[c].splitlines()}
             for c in CONTEXTS
         }
+        index = AliasIndex(catalog)
+        self.vocabulary = index.vocabulary
+        # Only expand the grammar. The prompt and the suppression rules stay frozen.
+        self.allowed["eus"].update(
+            a.action_id
+            for group in index.egd_only.values()
+            for _, a in group
+            if a.action_id in catalog.actions
+        )
+        for c in ("egd", "eus"):
+            self.allowed[c].update(a for _, a in DEVICE_ACTIONS if a in catalog.actions)
+
+    def vocabulary_for(self, text, context):
+        # Explicit exam words also switch the matcher in history and plans.
+        # Scan without a starting context so EGD inside EUS can supply an upper step.
+        allowed = self.allowed[context].copy()
+        for phrase in split_phrases(text, None, self.vocabulary):
+            if phrase.context:
+                allowed.update(self.allowed[phrase.context])
+        if re.search(r"\begd\b", text, re.IGNORECASE):
+            allowed.update(self.allowed["egd"])
+        return allowed
 
     def request(self, text, context):
-        allowed = self.allowed[context]
+        allowed = self.vocabulary_for(text, context)
         if not allowed:
             raise ValueError("No actions for this procedure type.")
         body = self.prompts.render(text, context, long=True)
@@ -75,10 +100,10 @@ class Protocol:
             "seed": 7,
         }
 
-    def decode(self, raw, context):
+    def decode(self, raw, context, text=""):
         if not isinstance(raw, str):
             return None
-        reading, invalid = parse_answer(raw, self.allowed[context])
+        reading, invalid = parse_answer(raw, self.vocabulary_for(text, context))
         if invalid or reading.abstained:
             return None
         done = reading.actions - reading.history - reading.not_done - reading.planned
@@ -88,7 +113,7 @@ class Protocol:
 class LocalReader:
     """Own an authenticated loopback process. The OS never receives note text in argv."""
 
-    def __init__(self, path, protocol, *, slots=1, timeout=25):
+    def __init__(self, path, protocol, *, slots=1, timeout=25, cpu=False):
         self.protocol = protocol
         self.process = None
         self.timeout = timeout
@@ -129,7 +154,7 @@ class LocalReader:
                     "-c",
                     str(2048 * slots),
                     "-ngl",
-                    "auto",
+                    "0" if cpu else "auto",
                     "--no-context-shift",
                     "--cache-ram",
                     "0",
@@ -182,7 +207,7 @@ class LocalReader:
         )
         if data.get("truncated") or data.get("stop_type") == "limit":
             return None
-        return self.protocol.decode(data.get("content"), context)
+        return self.protocol.decode(data.get("content"), context, text)
 
     def close(self):
         if self.process is not None and self.process.poll() is None:
