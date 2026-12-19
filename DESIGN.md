@@ -29,7 +29,7 @@ Each version is usable on its own, and v0 and v1 need nothing from her hospital.
 A case passes through seven steps, and only step 2 can involve the model.
  
 1. **Capture.** She types or pastes the day's cases, one per line, with site and date. No names or record numbers.
-2. **Extract.** The text becomes actions from a fixed catalog, for example "biliary stent placement, count 2, ducts: right and left hepatic". A rule matcher runs first; the local model handles what it misses. Anything unrecognized is kept as "unmapped" and shown to her.
+2. **Extract.** The text becomes actions from a fixed catalog, for example "biliary stent placement, count 2, ducts: right and left hepatic". The rule matcher is primary. M6c will add a local second reader for review. Anything unrecognized is kept as "unmapped" and shown to her.
 3. **Code.** Each action maps to a candidate code and units through the reviewed action-to-code table.
 4. **Check.** Code applies the inclusion rules, the bundling-pair file, unit limits and required modifiers. Every change carries a reason she can read.
 5. **Value.** Code looks up work RVUs and applies the multiple-procedure rules according to her contract settings.
@@ -139,7 +139,7 @@ These are settings she can change. A saved default is applied without a flag and
 - **EUS extent:** complete, unless her text says limited.
 - **Separate-service modifier:** by situation, following her hospital's coding tips: 59 when the same code is repeated (a second stent), XS when a different code was done on a separate lesion or structure. The setting can also force 59 or XS everywhere.
 - **Modifier 51:** off or on. When on, it is added to secondary procedure lines, never to add-on, imaging or unlisted lines. The exact placement is for the coding team to confirm.
-- **ERCP image interpretation:** on for every ERCP, with the code chosen by the ducts imaged.
+- **ERCP image interpretation** is on for performed ERCPs, with the code chosen by the ducts imaged.
  
 The physician confirmed two more defaults on 18 December 2026. Both start on and can be switched off independently in Settings.
 
@@ -148,17 +148,21 @@ The physician confirmed two more defaults on 18 December 2026. Both start on and
 
 She reports both steps in her procedure report. Apply these defaults only during coding, before the existing inclusion and bundling rules. A stent placement can include a same-duct sphincterotomy. Neither default applies to a failed or aborted ERCP. Respect explicit omissions and plans. Show “Added by your default” and “Whether a sweep with only sludge supports this code is with the coding team.” on each default line. The reader and the benchmark report only what the words say.
 
+All three ERCP defaults require at least one ERCP action in the displayed Done list. Check the list before adding any defaults. History, plans and steps under Not done cannot qualify the case.
+
+When today's words identify only the pancreatic duct and contain no biliary wording, hold the automatic sweep and sphincterotomy. Keep explicit actions and the image setting. When a default would otherwise apply, show `check:default_held` and ask “Pancreatic only. Sweep and sphincterotomy were not added. Add them?” Leave both out until she says Yes. Her answer applies to this case alone. The pancreatic-only convention is provisional pending physician confirmation.
+
 ### Reading her text
  
 The physician clarified the following nine rules on 18 December 2026. Review and the physician sheet show **Done**, **Not done**, **Planned** and **History** in that order. Only a performed action can hide its own plain exam.
 
 1. **Procedure type.** Start from her selection, the log sheet or a named procedure. When all are absent, compare the number of characters explained by each type's aliases. A tie or no evidence needs a type. Keep the base exam when there is no performed intervention. Flag an inferred type, and accept a supplied one quietly. A diagnosis without a performed action gets `check:diagnosis_only` and the question “This note gives only a diagnosis. Was it an exam only, or was something done?” Skip that question for a not-done step, an incomplete exam, or normal findings such as normal, normal exam, unremarkable or no abnormality.
-2. **Combined visits.** Procedure words change the active context. EGD with EUS and EGD with ERCP each make one entry. The plain EGD adds nothing, but an explicitly named EGD action stays. Within EUS the word EGD alone does not switch context. At intake EUS with ERCP makes two entries. Preserve the words and offsets for each.
-3. **Phrases.** Split at line breaks, bars, full stops, commas, semicolons, plus signs and the connectors with, w/, w and and. Keep decimal points within numbers. Ignore connecting words, the date mask and standalone log columns No, Yes, N or Y. Treat a bare number as a count.
+2. **Combined visits.** Procedure words change the active context. EGD with EUS and EGD with ERCP each make one entry. The plain EGD adds nothing, but an explicitly named EGD action stays. Within EUS the word EGD alone does not switch context. For words outside an EUS match, borrow only exact EGD patterns that appear in no other context, including general aliases. The longest borrowed pattern wins, including indications. Borrowed patterns play no part in inferring a procedure type. At intake EUS with ERCP makes two entries. Preserve the words and offsets for each.
+3. **Phrases.** Split at line breaks, bars, full stops, commas, semicolons, plus signs and the connectors with, w/, w and and. Keep decimal points within numbers. Ignore connecting words, the date mask and standalone log columns No, Yes, N or Y. Treat a bare number as a count. After a removal, a named instrument following “with” or “w/” is a tool. Keep it with the removal. In ERCP, “stent migrated” is a finding and adds no placement.
 4. **Matching.** Choose the longest alias across the active context and general vocabulary. The active context wins a tie. Match tokens of up to three letters exactly. Longer context words allow small spelling errors. General words need at least nine letters for this. Two edits require a shared initial. A same-segment lift or injection belongs to the EMR without a question. Dilation or dilated next to duct, CBD, PD or biliary is a finding without a dilation verb or balloon size. In ERCP a bare Balloon means sweep. A neighboring dilation word or balloon size indicates dilation. For an otherwise unspecified LAMS or AXIOS, cyst, collection or necrosis selects `eus_cyst_drainage`, gastric bypass selects `edge_access`, and outlet obstruction, stricture or stenosis selects `upper_stent`. Keep the variant question if the diagnosis does not decide.
-5. **Not done and attempts.** A marker affects its own action only, within the sentence and bar segment. Ignore quoted negation and negative findings. Recognize no, not, without, unable to, deferred, not performed, not attempted, not suitable for, not a good window for and not followed within four intervening words by to. A non-base step in Not done produces no line or credit. Plain negative wording needs no flag. For attempted, failed, unsuccessful, aborted or could not complete ask `check:attempted`, “You tried this and stopped. Count it as a discontinued procedure?” Default to No. “Whether an attempted step can be reported is with the coding team.” The base exam remains done unless the exam itself was aborted or cancelled, cannulation failed, or the scope could not pass or reach the papilla. Retain the incomplete-exam choices in rule 15. Apply rule 17 only to evidence about that sweep, without carrying negation across a bar.
+5. **Not done and attempts.** A marker affects its own action only, within the sentence and bar segment. Ignore quoted negation and negative findings. Recognize no, not, without, unable to, deferred, not performed, not attempted, not suitable for, not a good window for and not followed within four intervening words by to. A non-base step in Not done produces no line or credit. Plain negative wording needs no flag. For attempted, failed, unsuccessful, aborted or could not complete ask `check:attempted`, “You tried this and stopped. Count it as a discontinued procedure?” Default to No. “Whether an attempted step can be reported is with the coding team.” Keep the base exam done unless the exam itself was aborted or cancelled, or cannulation failed. Wording about inability to go past, reach, pass or advance puts the ERCP exam under Not done. For other procedure types keep the exam performed and raise `check:attempted`. Retain the incomplete-exam choices in rule 15. Apply rule 17 only to evidence about that sweep, without carrying negation across a bar.
 6. **Leftover text.** First remove known findings, anatomy and plain context. Check extra words beside a matched action. Unmatched words without a named action need a choice. Keep a whole unused phrase in an otherwise coded case as context under `check:not_coded`.
-7. **Earlier procedures.** Whole-word hx, hx of, h/o, history of, prior and previous introduce history through the next line end, bar, semicolon or full stop. A comma stays within the segment. For sp, s/p or status post, apply the following tests in order. A time phrase in scope (previously, in the past, last year, years ago or before) makes it history. So does surveillance, follow-up, f/u or recheck anywhere in the case. Otherwise, repeating an action outside the span makes the entire span current, once per action. Another non-base action elsewhere makes it history. In the remaining cases read it as done today. Quote the current phrase with `check:sp_read_as_done` and offer Right every time. Earlier actions get `check:history_mention` and “Was this done today instead?” Keep surgeries and anatomy as indications. Never also list a performed action in History.
+7. **Earlier procedures.** Whole-word hx, hx of, h/o, history of, prior and previous introduce history through the next line end, bar, semicolon or full stop. A comma stays within the segment. “Here for”, “presents for” and “now” end the history span and return to today's actions. For sp, s/p or status post, apply the following tests in order. A time phrase in scope (previously, in the past, last year, years ago or before) makes it history. So does surveillance, follow-up, f/u or recheck anywhere in the case. Otherwise, repeating an action outside the span makes the entire span current, once per action. Another non-base action elsewhere makes it history. In the remaining cases read it as done today. Quote the current phrase with `check:sp_read_as_done` and offer Right every time. Earlier actions get `check:history_mention` and “Was this done today instead?” Keep surgeries and anatomy as indications. Never also list a performed action in History.
 8. **Measurements.** Match catalog phrases containing a size first. A leftover measurement in mm, cm or Fr, including a range or pair, stays on the nearest action in that phrase or on the case. It cannot change the count.
 9. **Plans.** Plan for, will need, consider, referred for, repeat in a number of weeks or months, planned, can discuss and an arrow to a final step introduce plans within the sentence or segment. List the named actions under Planned with `check:planned_mention` and give them no code. A plan naming no catalog action adds nothing.
 
@@ -309,22 +313,32 @@ The Credentials screen answers three questions: what is due next, what she has p
 
 The physician reviewed 160 notes on 17 December 2026. Four causes of error stood out. The reader treated sp as history, interpreted some diagnoses as interventions, carried negation into unrelated steps or hid an exam, and lacked some device wording and actions. Her answers on 18 December led to benchmark v2, with separate diagnosis banks, exam-only notes, sp and surveillance styles, log columns and diagnosis-dependent device pairs. Benchmark v1 remains available for comparison.
 
-Exact match compares the displayed Done sets with the same plain-exam suppression for all readers. Report the matcher's as-coded view separately. Count history, not-done and planned steps appearing in Done, and extra procedures on exam-only notes. Bare and exam_only_bare require a procedure type. The reviewed notes informed these changes, so only an untouched sample can measure generalization.
+Exact match compares the displayed Done sets with the same plain-exam suppression for all readers. Report the matcher's as-coded view separately. Count history, not-done and planned steps appearing in Done, and extra procedures on exam-only notes. Bare and exam_only_bare require a procedure type. Both physician worksheets now inform development. Use them for regression checks.
  
-The app works with the model switched off; the model only improves how much free text is understood.
+The app works with the model switched off.
  
 - **Stack:** Python 3.12, SQLite, FastAPI with server-rendered pages (Jinja and HTMX), pytest, uv. No JavaScript build step.
-- **Extraction order:** a rule matcher (alias dictionary plus fuzzy matching) runs first. The model handles only the text the matcher leaves unmapped.
+- **Extraction order** starts with the rule matcher. The planned local second reader may suggest actions for review.
 - **The model's one job:** turn text into a JSON list of actions from the catalog, with schema-constrained output and temperature 0. It never outputs a code or a value.
 - **Model access:** an OpenAI-compatible endpoint, so the server is swappable: llama.cpp on the development PC, an MLX or Ollama server on the MacBook.
-- **Model choice:** made at M6 by scoring candidates on the reader benchmark and the confirmed cases, not before.
+- **Reader choice** was settled at M6b-8. Keep the matcher primary and retain the unchanged Qwen3.5-4B v2.1 20k adapter for M6c.
 - **Development:** Windows PC under WSL2, with Codex in VS Code.
 - **Deployment (January):** her MacBook with 24GB memory. The app runs as a login service, checks at startup that disk encryption is on, and writes a nightly encrypted backup to a folder she chooses.
 - **Capture inbox (later):** a plain-text note or email she writes at work, with no identifiers, pulled into the Add cases screen. The database and model stay on the laptop.
  
 ### Reader benchmark and fine-tuned model
  
-The rule matcher reads about 99% of her past notes, but its phrase list was tuned on those same notes, so that figure is a best case. M6 measures how each reader does on wording it has not seen, and trains a small model for the part the rules miss.
+**M6b-8 decision.** The M6b-7 freeze is released. The matcher remains the primary reader. Keep Qwen3.5-4B, v2.1 trained on 20,000 synthetic notes, unchanged for use as the second reader in M6c. Retire Qwen3.5-0.8B from default paths and retain its historical results. No further training or sealed scoring is part of this decision.
+
+[The frozen comparison](docs/notes/M6b7.md) put the matcher first on the physician's 37 fresh notes and last on the synthetic benchmark. The ranking of the matcher against each model reversed. With type, the 4B model led the 0.8B model on both sets.
+
+| Frozen reader | Physician notes | Sealed synthetic notes with type |
+| --- | ---: | ---: |
+| Matcher | 32/37 | 2,478/5,000 |
+| Qwen3.5-4B | 29/37 | 4,572/5,000 |
+| Qwen3.5-0.8B | 21/37 | 4,148/5,000 |
+
+The 37 notes are now development data. The sealed synthetic set stays closed. From here on, the only independent check is new entries the physician confirms in the app. Compare her confirmation with the original reading before using the entry to refine the matcher.
  
 **Benchmark.** Notes are generated from the catalog: a set of procedures is drawn, then written out in one of several styles (her shorthand, comma lists, full sentences, report-style lines) with optional history mentions, steps that were attempted and not done, sizes and typos. The right answer is known because the procedures were chosen first, and no patient text is involved. Test phrasing comes from a held-out phrase bank that is never added to the matcher's phrase list and never used for training.
  
@@ -332,7 +346,7 @@ The rule matcher reads about 99% of her past notes, but its phrase list was tune
  
 **Readers compared.** The rule matcher; a small open model used as it comes; the same model fine-tuned on generated training notes; and a small classifier. Training notes use a separate phrase bank, split from the test bank by phrase.
  
-**Role in the app.** The model never picks a code. It suggests procedures for text with no match, and where it disagrees with the matcher the case gets a check flag. The model that ships is the one that beats the matcher on unseen wording without doing worse on the confirmed cases.
+**Role in the app.** The second reader can suggest procedures for text with no match. A disagreement with the matcher goes to the physician for review. Only the coding engine picks codes.
  
 **Learning from use.** A phrase she maps by hand is remembered on her laptop and matched from then on. Every case she confirms or corrects is a labelled example. A new model version replaces the old one only if it scores at least as well on the benchmark, the confirmed cases and her own corrections.
  
@@ -427,7 +441,7 @@ The first Codex batch is M0 to M2; each milestone is one small session with a te
 | M3 | wRVU calculator for a coded case, in both credit modes | Endoscopic families, multiple-procedure rule | Hand-worked examples match to 0.01 |
 | M4 | Action catalog, action-to-code table, the twelve rules, rule matcher, coverage report | Most extensive service, units, inclusion | The ten golden examples produce the draft codes; the coverage report runs on the 1,055 texts |
 | M5 | Case log and the four-screen interface, Review first | Screening vs diagnostic, discontinued procedures | A pasted day of cases can be reviewed in the browser: her text beside the codes, unsure items flagged, clear cases confirmed in bulk, flagged cases resolved one by one, and a confirmed case reopened |
-| M6 | M6a: reader benchmark from the catalog and the matcher's score on it. M6b: fine-tune small models and compare. M6c: the winning model in the app as a second reader | Why model output is constrained | A side-by-side report scores model and rule matcher on the golden set |
+| M6 | M6a benchmarks the matcher. M6b compares it with trained readers. M6c adds Qwen3.5-4B as a second reader alongside the primary matcher | Why model output is constrained | A side-by-side report scores model and rule matcher on the golden set |
 | M7 | Month view, pay math, call weeks, the monthly review, complex-case notes, a print summary, quick lookup | Productivity pay | Month totals and break-even match a spreadsheet check |
 | M8 | Clinic visits, consults and the 2027 visit-complexity modifier | Visit levels | Visits add to the month total |
 | M9 | Hospital monthly figures entered by hand and compared; optional line-by-line import | Billed vs performed | A month with hospital figures shows the gap in cases, wRVUs and pay; a synthetic line report produces a discrepancy list |
@@ -447,7 +461,6 @@ Nothing open blocks the build through M6. The open points affect coding sign-off
 | Whether a same-session drainage is reported beside an unlisted necrosectomy | Coding team | M4 sign-off |
 | Review of the full catalog | Coding team | Before she relies on it |
 | Review-screen mockup (done, in docs/mockups) | Claude | M5 |
-| Local model choice | Decided on the golden set | M6 |
 | Which fee schedule year the contract uses; whether modifiers reduce credit; which date a case counts on | Hospital admin | M7 totals she can trust |
 | How unlisted codes are credited | Hospital admin | M7 |
 | Benchmark value for the call-week credit and the benchmark line | Hospital admin | M7 |
