@@ -21,6 +21,8 @@ Open **More → Settings → This Mac → Medicare files → Open reference fold
 - Save the fee schedule as `RVU27A.zip`.
 - Keep the CMS filenames for all four Q1 2027 practitioner PTP archives and the practitioner services MUE ZIP. An alternative is to put the five files under `ncci/2027Q1/` within that folder as `ptp-1.zip` through `ptp-4.zip` and `mue.zip`.
 
+For October through December 2026, keep the six files above and also download all four **2026 Q4 practitioner PTP** archives and the **2026 Q4 practitioner services MUE** archive. Keep the CMS ZIP names in the same reference folder or place the five ZIPs in `ncci/2026Q4/` with the same short names. Choose **Load local Medicare files** again. GI Log rechecks affected drafts and parked cases. Return to the date in Review and check that the warning has cleared. Confirmed cases keep their original results. Reopen one to review it again.
+
 Choose **Load local Medicare files**, wait for the page to return and check **Reference data → Loaded**. Check that **Fee schedule release** is **RVU27A** and save. If imports fail, check the quarter and filenames, restore the pre-load backup if needed and repeat. The app never sends log data to CMS. On the new Mac the database already contains the imported tables.
 
 ## Where to look

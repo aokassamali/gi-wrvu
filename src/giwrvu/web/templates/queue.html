@@ -27,6 +27,13 @@
   {% endif %}
 </div>
 {% if error %}<p role="alert" tabindex="-1" class="resolve">{{ error }}</p>{% endif %}
+{% if missing_pairs or missing_fees %}
+  <div role="status" class="panel">
+    {% if missing_pairs %}Code-pair checks are off for {{ period }}, so totals may be too high.{% endif %}
+    {% if missing_fees %}Work values are unavailable for this release.{% endif %}
+    <a href="/settings#medicare-files">Check Medicare files</a>
+  </div>
+{% endif %}
 {% if show_guide %}{% include "guide.html" %}{% endif %}
 {% if not cards %}
   <div class="panel">No cases yet. <a href="/add">Add cases</a> to review your first drafts.</div>

@@ -19,6 +19,23 @@ CODE = re.compile("[A-Z0-9]{5}")
 PTP_VERSIONS = {"2026Q4": "v323r0", "2027Q1": "v330r0"}
 
 
+def practitioner_checks_loaded(db, service_date: str) -> bool:
+    """Bulk review requires both tables, even if a single line made no pair lookup."""
+    if len(service_date) < 7:
+        return False
+    quarter = f"{service_date[:4]}Q{(int(service_date[5:7]) - 1) // 3 + 1}"
+    for table in ("ptp_edits", "unit_limits"):
+        if not db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE name=?", (table,)
+        ).fetchone():
+            return False
+        if not db.execute(
+            f"SELECT 1 FROM {table} WHERE quarter=? LIMIT 1", (quarter,)
+        ).fetchone():
+            return False
+    return True
+
+
 def quarter_for_release(release: str) -> str:
     match = re.fullmatch(r"RVU([0-9]{2})([A-D])", release.upper())
     if not match:

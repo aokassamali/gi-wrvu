@@ -16,6 +16,7 @@ from giwrvu.desktop.assets import runtime
 from giwrvu.desktop.storage import Store, atomic
 from giwrvu.desktop.support import log
 from giwrvu.desktop.web import Desktop
+from giwrvu.intake import connect
 from giwrvu.settings import PROJECT_ROOT
 from giwrvu.web.app import create_app
 
@@ -24,8 +25,20 @@ def session(state):
     database = state.store.db
     if state.demo:
         database = state.store.home / "demo/demo.sqlite3"
-        if not database.exists():
+        if database.exists() and database.samefile(state.store.db):
+            raise ValueError("Use a separate demo database.")
+        installed = False
+        if database.exists():
+            with connect(database, read_only=True) as db:
+                installed = db.execute(
+                    "SELECT 1 FROM app_settings WHERE name='demo.practice'"
+                ).fetchone()
+        if not installed:
             seed(database, synthetic_only=True)
+            with connect(database) as db:
+                db.execute(
+                    "INSERT OR REPLACE INTO app_settings VALUES ('demo.practice','yes')"
+                )
     return create_app(database, desktop=state)
 
 
@@ -65,10 +78,7 @@ def main():
                     with client.open(
                         f"http://127.0.0.1:{port}/", timeout=3
                     ) as response:
-                        if (
-                            response.status == 200
-                            and b"GI Log" in response.read()
-                        ):
+                        if response.status == 200 and b"GI Log" in response.read():
                             atomic(home / "ready", "ok")
                             return
                 except OSError:

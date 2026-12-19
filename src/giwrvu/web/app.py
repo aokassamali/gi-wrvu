@@ -622,7 +622,7 @@ def create_app(
 
     register_credentials(app, database, root, render)
     if desktop:
-        desktop.register(app, render, worker)
+        desktop.register(app, render, worker, reviewer)
 
     return app
 

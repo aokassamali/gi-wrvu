@@ -90,6 +90,7 @@ def test_unmapped_choices_guard_confirmation_and_rerun_pricing(work):
     with pytest.raises(ReviewError):
         work.change(unknown, "confirm")
     work.change(unknown, "pick", start=0, action="piece")
+    work.change(unknown, "screening", screening="none")
     work.change(unknown, "confirm")
     key = add(work, "token hazy")
     assert snapshot(work, key)[0]["flag_level"] == "check"
@@ -98,6 +99,7 @@ def test_unmapped_choices_guard_confirmation_and_rerun_pricing(work):
     assert {r["code"] for r in lines} == {"Z0002", "Z0004"}
     assert case["credited_unrounded"] == "6.00" and case["flag_level"] == "check"
     assert all(s["class"] == "coded" for s in json.loads(case["spans"]))
+    work.change(key, "screening", screening="none")
     work.change(key, "confirm")
     assert snapshot(work, key)[0]["status"] == "confirmed"
     other = add(work, "token hazy")
@@ -273,6 +275,7 @@ def test_confirm_all_clear_is_scoped_and_skips_checks_needs_and_parked(work):
     parked = add(work, "Colonoscopy")
     other = add(work, "Colonoscopy", day=date(2099, 2, 1))
     for key in (first, parked, other):
+        work.change(key, "screening", screening="none")
         assert snapshot(work, key)[0]["flag_level"] == "clear"
     work.change(parked, "later", reason="Ask tomorrow")
     assert work.confirm_clear(first) == 1
@@ -288,6 +291,7 @@ def test_confirm_all_clear_is_scoped_and_skips_checks_needs_and_parked(work):
 
 def test_reopen_requires_confirmation_and_moves_totals(work):
     key = add(work, "Colonoscopy")
+    work.change(key, "screening", screening="none")
     work.change(key, "confirm")
     with pytest.raises(ReviewError):
         work.change(key, "manual", code="Z0003")
@@ -295,7 +299,9 @@ def test_reopen_requires_confirmation_and_moves_totals(work):
         assert review_page(db, key)["confirmed"] == "1.00 wRVU"
     work.change(key, "reopen")
     with connect(work.database) as db:
-        previous, new = db.execute("SELECT before, after FROM corrections").fetchone()
+        previous, new = db.execute(
+            "SELECT before, after FROM corrections ORDER BY correction_id DESC"
+        ).fetchone()
         assert (
             json.loads(previous)["status"] == "confirmed"
             and json.loads(new)["status"] == "draft"
@@ -408,6 +414,7 @@ def test_changing_an_unlisted_code_requires_a_fresh_decision(work):
     with pytest.raises(ReviewError):
         work.change(key, "comparison", line_id=item["line_id"], code="Z0010")
     work.change(key, "comparison", line_id=item["line_id"], code="Z0002")
+    work.change(key, "screening", screening="none")
     work.change(key, "confirm")
     work.change(key, "reopen")
     work.change(key, "variant", source=source, variant="right")
@@ -421,6 +428,7 @@ def test_removing_an_unknown_hand_entry_without_a_schedule_unblocks_review(work)
     with connect(work.database) as db:
         db.execute("DELETE FROM fee_schedule")
     key = add(work, "Colonoscopy")
+    work.change(key, "screening", screening="none")
     work.change(key, "manual", code="Z9999")
     with pytest.raises(ReviewError):
         work.change(key, "confirm")
@@ -443,6 +451,7 @@ def test_changes_invalidate_line_approval_and_are_checked_against_pairs(work):
 
 def test_line_acknowledgement_cannot_clear_an_unmapped_phrase(work):
     key = add(work, "uncertain")
+    work.change(key, "screening", screening="none")
     work.change(key, "modifier_add", line_id=line(work, key)["line_id"], modifier="XS")
     work.change(key, "looks_right", line_id=line(work, key)["line_id"])
     assert card(work, key)["needs"] == 1
@@ -459,6 +468,7 @@ def test_generic_choice_without_catalog_options_uses_looks_right(work):
     assert "needs:choice" in snapshot(work, key)[0]["reasons"]
     assert card(work, key)["acknowledge"]
     work.change(key, "looks_right")
+    work.change(key, "screening", screening="none")
     work.change(key, "confirm")
     assert snapshot(work, key)[0]["status"] == "confirmed"
 
@@ -514,6 +524,7 @@ def test_database_census_counts_cases_once_including_dropped_and_confirmed(
     work, capsys
 ):
     first = add(work, "Colonoscopy")
+    work.change(first, "screening", screening="none")
     work.change(first, "confirm")
     add(work, "shape", "eus")
     add(work, "hazy")
@@ -599,6 +610,7 @@ def test_extra_spans_resolve_separately_and_do_not_block_confirmation(work):
     assert "check:extra_words" in snapshot(work, key)[0]["reasons"]
     work.change(key, "not_procedure", start=19)
     assert "check:extra_words" not in snapshot(work, key)[0]["reasons"]
+    work.change(key, "screening", screening="none")
     work.change(key, "confirm")
 
 
@@ -660,6 +672,7 @@ def test_remembered_comparison_is_scoped_and_can_be_overridden(work, answer):
     assert "check:assumed_site" in picked["reasons"]
     work.change(second, "comparison", line_id=picked["line_id"], code="Z0004")
     assert line(work, second, "option")["comparator_code"] == "Z0004"
+    work.change(second, "screening", screening="none")
     work.change(second, "confirm")
     assert line(work, add(work, "option | north pole"), "option")[
         "comparator_code"
@@ -863,3 +876,52 @@ def test_colon_extent_applies_to_all_colon_lines_and_leaves_other_exams_alone(wo
     work.change(other, "incomplete", decision="reduced", extent="point")
     assert "52" in line(work, other, "upper_diagnostic")["modifiers"]
     assert "52" not in line(work, other, "colon_diagnostic")["modifiers"]
+
+
+def test_screening_is_required_even_on_a_flag_free_snapshot(work):
+    key = add(work, "Colonoscopy")
+    assert card(work, key)["group"] == "needs"
+    assert work.confirm_clear(key) == 0
+    with pytest.raises(ReviewError):
+        work.change(key, "confirm")
+    work.change(key, "screening", screening="none")
+    assert card(work, key)["group"] == "clear"
+    assert work.confirm_clear(key) == 1
+
+
+def test_screening_in_note_only_needs_payer_not_screening_again(work):
+    key = add(work, "Colonoscopy | reason")
+    assert card(work, key)["screening_known"]
+    assert not card(work, key)["ask_screening"]
+    with pytest.raises(ReviewError):
+        work.change(key, "confirm")
+    work.change(key, "screening", screening="other")
+    work.change(key, "confirm")
+
+
+def test_recheck_only_affected_drafts_after_local_load(work):
+    day = date(2026, 12, 1)
+    key = add(work, "Colonoscopy", "colon", day)
+    work.change(key, "screening", screening="none")
+    settled = add(work, "Colonoscopy", "colon", day)
+    work.change(settled, "screening", screening="none")
+    work.change(settled, "confirm")
+    assert work.confirm_clear(key) == 0
+    with connect(work.database) as db:
+        for table in ("ptp_edits", "unit_limits"):
+            db.execute(f"UPDATE {table} SET quarter='2026Q4'")
+    work.refresh_missing_checks()
+    assert "check:ncci_unavailable" in snapshot(work, settled)[0]["reasons"]
+    assert "check:ncci_unavailable" not in snapshot(work, key)[0]["reasons"]
+    assert work.confirm_clear(key) == 1
+
+
+def test_no_bulk_even_for_one_line_when_only_the_unit_file_is_present(work):
+    key = add(work, "Colonoscopy")
+    work.change(key, "screening", screening="none")
+    with connect(work.database) as db:
+        db.execute("DELETE FROM ptp_edits")
+        page = review_page(db, key, work.catalog)
+    assert page["missing_pairs"] and page["ready"] == 0
+    assert work.confirm_clear(key) == 0
+    work.change(key, "confirm")

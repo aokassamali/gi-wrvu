@@ -141,3 +141,35 @@ def test_missing_reference_archive_leaves_data_untouched(tmp_path):
     with pytest.raises(FileNotFoundError):
         load_local(store)
     validate(store.db)
+
+
+def test_previous_quarter_loads_alongside_current_without_replacing_it(
+    tmp_path, monkeypatch
+):
+    from giwrvu.desktop.reference import load_local
+    from giwrvu.intake import connect
+
+    store = Store(tmp_path)
+    store.prepare()
+    folder = store.home / "refdata"
+    folder.mkdir(exist_ok=True)
+    (folder / "PPRRVU27.csv").touch()
+    monkeypatch.setattr(
+        "giwrvu.desktop.reference.load_fee_schedule", lambda *args: None
+    )
+    for quarter in ("2026Q4", "2027Q1"):
+        q = folder / "ncci" / quarter
+        q.mkdir(parents=True)
+        (q / "mue.csv").write_text(f"quarter,code,max_units\n{quarter},Z0001,3\n")
+        for i in range(1, 5):
+            (q / f"ptp-{i}.csv").write_text(
+                "quarter,col1,col2,modifier_indicator,effective,deleted\n"
+                f"{quarter},Z0001,Z001{i},0,2026-10-01,\n"
+            )
+    load_local(store)
+    with connect(store.db) as db:
+        for table in ("ptp_edits", "unit_limits"):
+            assert {row[0] for row in db.execute(f"SELECT quarter FROM {table}")} == {
+                "2026Q4",
+                "2027Q1",
+            }

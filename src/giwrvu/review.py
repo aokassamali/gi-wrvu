@@ -12,6 +12,7 @@ from giwrvu.engine.choices import (
     ReviewError,
     controls,
     record,
+    required_inputs,
     review_lines,
     reviewable_row,
 )
@@ -30,6 +31,7 @@ from giwrvu.preferences import (
     sp_key,
 )
 from giwrvu.privacy import identifiers
+from giwrvu.refdata.ncci import practitioner_checks_loaded
 from giwrvu.settings import Settings
 
 
@@ -75,7 +77,11 @@ def _guard(row, lines):
     for part in json.loads(row["spans"]):
         levels.append(part["level"])
         keys.extend(part["reasons"])
-    if "needs" in levels or any(k.startswith("needs:") for k in keys):
+    if (
+        required_inputs(row, lines)
+        or "needs" in levels
+        or any(k.startswith("needs:") for k in keys)
+    ):
         return "needs"
     return "check" if keys or "check" in levels else "clear"
 
@@ -93,6 +99,34 @@ class Review:
     database: Path
     catalog: Catalog
     settings: Settings
+
+    def refresh_missing_checks(self, *, practice=False):
+        """Recheck affected drafts after a reference import. Never rewrite confirmations."""
+        keys = ["check:ncci_unavailable", "check:fees_unavailable"]
+        if practice:
+            keys.append("needs:manual_value")
+        with connect(self.database) as db:
+            db.execute("BEGIN IMMEDIATE")
+            rows = db.execute(
+                "SELECT * FROM cases WHERE status!='confirmed'"
+            ).fetchall()
+            for row in rows:
+                if not (
+                    set(keys) & set(json.loads(row["reasons"]))
+                    or (
+                        practice
+                        and any(
+                            "needs:manual_value" in line["reasons"]
+                            for line in _lines(db, row)
+                        )
+                    )
+                ):
+                    continue
+                self._recalculate(db, row, json.loads(row["review_state"]))
+                db.execute(
+                    "UPDATE cases SET revision=revision+1 WHERE case_id=?",
+                    (row["case_id"],),
+                )
 
     def note(self, case_id, text, accepted=()):
         findings = identifiers(text)
@@ -156,6 +190,7 @@ class Review:
         with connect(self.database) as db:
             db.execute("BEGIN IMMEDIATE")
             current = _case(db, case_id)
+            available = practitioner_checks_loaded(db, current["service_date"])
             rows = db.execute(
                 """SELECT * FROM cases WHERE site_id=? AND service_date=?
                    AND status='draft' AND flag_level='clear'
@@ -166,7 +201,7 @@ class Review:
             clear = [
                 (row["case_id"],)
                 for row in rows
-                if _guard(row, _lines(db, row)) == "clear"
+                if available and _guard(row, _lines(db, row)) == "clear"
             ]
             if expected is not None and len(clear) != expected:
                 raise ReviewError(
@@ -226,7 +261,7 @@ class Review:
                         "UPDATE cases SET status='draft' WHERE case_id=?", (case_id,)
                     )
                     current = read_agreements(db)
-                    if any(
+                    if "check:ncci_unavailable" in row["reasons"] or any(
                         not line["dropped"]
                         and (
                             line["agreed_on"]

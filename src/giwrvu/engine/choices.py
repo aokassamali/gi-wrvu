@@ -83,6 +83,26 @@ def is_colon(row):
     )
 
 
+def required_inputs(row, lines):
+    """Outstanding questions not represented by a needs flag, even on older drafts."""
+    missing = set()
+    if is_colon(row) and row["screening"] not in (
+        "none",
+        "medicare",
+        "other",
+        "0",
+        False,
+    ):
+        missing.add("screening")
+    actions = sources(row, lines)
+    for line in lines:
+        if "check:count_and_duct" in json.loads(line["reasons"]):
+            source = line["review_key"].partition("/")[0]
+            if "count" not in actions[source]["attrs"]:
+                missing.add(source)
+    return missing
+
+
 def unlisted(catalog, line):
     return any(
         r.code == line["code"] and r.unlisted
@@ -309,7 +329,8 @@ def controls(row, lines, catalog):
     state = json.loads(row["review_state"])
     details = _detail_fields(lines, actions, state)
     missing = []
-    needs = sum(k.startswith("needs:") for k in flags)
+    required = required_inputs(row, lines)
+    needs = sum(k.startswith("needs:") for k in flags) + len(required)
     gaps = sum(s["class"] == "unmapped" for s in json.loads(row["spans"]))
     needs += max(0, gaps - 1)
     for line in lines:
@@ -411,6 +432,8 @@ def controls(row, lines, catalog):
         "needs": max(needs, int(row["flag_level"] == "needs")),
         "unresolved": missing,
         "colon": is_colon(row),
+        "ask_screening": "screening" in required and row["screening"] is None,
+        "screening_known": "screening" in required and row["screening"] is not None,
         "risks": variants(catalog, "colon_screening_medicare")
         if any(
             not line["dropped"]

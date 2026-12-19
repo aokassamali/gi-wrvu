@@ -251,7 +251,9 @@ The month view shows W against the break-even W\* prorated to date.
  
 ## Interface
  
-GI Log opens in a browser on her own laptop. The daily bar has Add cases, Review and Month. More opens Visits, Credentials, Guide, Settings and Accuracy. Add cases remembers the last saved site and procedure type. The preview does not change them.
+GI Log opens in a browser on her own laptop. The daily bar has Add cases, Review and Month. More opens Visits, Credentials, Guide, Settings and Accuracy. Add cases keeps a small optional procedure type control. It starts on “Work it out” and remembers the last saved site and choice. The preview does not change them.
+
+**Practice values.** In the standalone demo database only, the app can give each demo code a flat 1.00 work RVU and label it “Practice values”. This exception covers the demo's real code numbers. Keep the synthetic fee table in the repository fictitious. Never load practice values into her log.
  
 | Screen | What she does there | What it shows |
 | --- | --- | --- |
@@ -262,7 +264,7 @@ GI Log opens in a browser on her own laptop. The daily bar has Add cases, Review
 | Month | Reads totals | Counts by procedure type, wRVUs against break-even, trend by month, and discrepancies once hospital reports exist |
 | Credentials | Records a payment, attaches a receipt | What is due and when, what each payment covered, education hours against each requirement |
  
-The Review screen matters most, because it is where a wrong code is caught before it reaches a claim. Its layout follows the mockup in docs/mockups/review.html, which uses made-up codes and values. The short guide stays until she selects Got it. Help opens shortcuts and the colour key. Empty lists take no space. Included codes fold away unless a warning or question needs attention, and every question on a card says in one line why it is asked. The screen never shows internal names such as variant, scope or attribute.
+Review follows the M11d pictures 03–09 in a single 760px column. Keep one case open, with the remaining count and confirmed month total in view. Keep the session selector, short guide until Got it, and Help. Show one question at a time with the reason and report advice available. Earlier answers have a Change link. Fold included codes and empty lists. Keep the total and actions in reach. The last single or bulk confirmation can be undone until another confirmation or leaving Review.
  
 The app also teaches as it goes, because coding is not taught in training and she wants to understand her own credit. Three things serve that:
  
@@ -274,21 +276,21 @@ The app also teaches as it goes, because coding is not taught in training and sh
  
 Nothing counts toward a total until she has confirmed it, and anything the app is unsure about is marked on the card.
  
-**Compare view.** Each card shows her original words on one side and the result on the other. Every code is linked to the phrase it came from, and selecting one highlights the other. Text that produced no code stays highlighted, so nothing she wrote is dropped silently.
+**Compare view.** Show her words above the result. Highlight the words for the current question and link each code to its words on hover, focus or tap. In Edit, a procedure added by hand starts with “Written in the note” set to No. Yes offers “Remember this phrase”. Keep review outcomes, tiers, holdouts and personal phrases as defined below.
 
 **Two readers.** After the identifier check, compare the displayed Done sets for each saved entry using the same plain-exam suppression. A combined visit split into two entries gets two comparisons. Records keep Done, Not done, Planned and History before defaults. The first reading stays in force. A missing, invalid or timed-out second reading leaves the ordinary review flow intact. A pending reading cannot be bulk confirmed. A disagreement raises `needs:readers_disagree` and blocks confirmation until she chooses the first reading, the second reading, or neither and opens the editor. She can still park the case. The engine reapplies defaults, coding and valuation to her choice.
 
 **Spot audits.** A separate hash of the case ID selects one in twenty of all agreements, including flagged cases and cases edited before the second reading arrives. Yes records her confirmation of the reading. Edit opens the editor. Not now records `audit_skipped` and excludes the entry from completed audits. It confirms the case as accepted only if no required choices remain.
  
-**Flags.** Every case line carries one of three levels:
+**Review decisions.** Apply saved answers before asking. “Yes, every time” clears that same check on future cases. Ask “Is this exactly what your note says you did?” on a spot audit. Use the same outstanding questions to decide what she sees and what the server allows.
  
 | Level | Shown when | What she does |
 | --- | --- | --- |
-| Needs her | Text with no match in a case where no procedure was named; a procedure with no dedicated code; two codes that can never be billed together; a missing detail the code depends on, such as the number of stents or the ducts imaged; a code with no value in the fee schedule | Opens the case and resolves it before confirming |
-| Check | A phrase read by the model instead of the rule matcher; a catalog entry that comes from neither a published coding sheet nor her own confirmation; words with no match beside a coded procedure; a modifier added by a rule, such as separate site; an assumption that is not one of her saved defaults, such as an organ taken from her words; a code she changed that now differs from the rule | Confirms after a look |
-| Clear | Rule-matched, reviewed entry, nothing adjusted | Confirms in bulk. Her saved defaults, modifiers fixed by the catalog, a procedure type she picked herself and choices she marked "every time" raise no flag |
+| Question | All needs, missing count on count_and_duct, unsettled screening, assumed same duct/site/lesion, diagnosis only, debris found, held default, attempted, negated or attempted, payer, removal plus placement, possible exchange and spot audit | Answer before confirming. Combine unmatched words with a diagnosis-only question. |
+| Take a look | Remaining checks including sp_read_as_done and any unfamiliar flag | Confirm individually |
+| Ready | No outstanding question or other check | Confirm singly or together |
  
-**Review queue.** Flagged cases sort first. "Confirm all clear" applies only to cases with no flags. A case can be parked as "review later" with a short reason.
+**Review queue.** Sort in the order above, then Set aside. Confirmed cases look settled. Show missing code-pair checks or fees once at the top for affected dates. Block bulk confirmation for missing checks. Recheck the ready count before confirming the group.
  
 **Her own notes.** Each case has a private notes field for her comments on technique, devices or anything to remember. Notes never affect coding and get the same identifier check as case text.
  

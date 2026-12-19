@@ -13,6 +13,7 @@ from giwrvu.contract import releases
 from giwrvu.engine.choices import controls, review_lines
 from giwrvu.engine.resolve import flag_message
 from giwrvu.pricing import line_credits
+from giwrvu.refdata.ncci import practitioner_checks_loaded
 from giwrvu.web.wording import FLAGS, UNKNOWN
 
 PROCEDURES = {
@@ -219,6 +220,9 @@ def _card(row, lines, number, catalog):
     text = row["raw_text"]
     spans = json.loads(row["spans"])
     options = controls(row, lines, catalog) if catalog else {}
+    level = "needs" if options.get("needs") else row["flag_level"]
+    if row["status"] == "confirmed":
+        level = "confirmed"
     if catalog:
         reading = json.loads(row["review_state"]).get("reading", {})
         options["reading"] = {
@@ -294,12 +298,12 @@ def _card(row, lines, number, catalog):
         "context": row["family"],
         "revision": row["revision"],
         "later_reason": row["later_reason"],
-        "group": row["flag_level"] if row["status"] == "draft" else row["status"],
+        "group": level if row["status"] == "draft" else row["status"],
         "screening": row["screening"],
         "extent": row["extent_reached"],
         "parts": [dict(s, text=text[s["start"] : s["end"]]) for s in spans],
         "number": number,
-        "level": row["flag_level"],
+        "level": level,
         "status": row["status"],
         "family": PROCEDURES.get(row["family"], "Procedure type needed"),
         "raw": text,
@@ -311,6 +315,8 @@ def _card(row, lines, number, catalog):
             not in {
                 "check:sp_read_as_done",
                 "check:attempted",
+                "check:ncci_unavailable",
+                "check:fees_unavailable",
                 labels.AUDIT,
                 labels.DISAGREE,
             }
@@ -426,6 +432,7 @@ def review_page(db, case_id=None, catalog=None, *, contract=None):
                 s for s in sessions if (s["site_id"], s["service_date"]) == tuple(key)
             )
     cards = []
+    warnings = set()
     available = contract and contract.fee_schedule_release in releases(db)
     for row in db.execute(
         """SELECT * FROM cases WHERE site_id=? AND service_date=?
@@ -438,17 +445,29 @@ def review_page(db, case_id=None, catalog=None, *, contract=None):
             (row["case_id"],),
         )
         lines = review_lines(row, lines)
+        if row["status"] != "confirmed":
+            warnings.update(json.loads(row["reasons"]))
         if contract:
             row = _contract_prices(db, row, lines, contract, available)
         card = _card(row, lines, len(cards) + 1, catalog)
         card.update(_readings(labels.get(db, row["case_id"]), row, catalog))
         cards.append(card)
+    day = selected["service_date"]
+    loaded = practitioner_checks_loaded(db, day)
+    period = (
+        date.fromisoformat(day[:7] + "-01").strftime("%B %Y") if len(day) >= 7 else day
+    )
     return {
+        "missing_pairs": not loaded or "check:ncci_unavailable" in warnings,
+        "missing_fees": "check:fees_unavailable" in warnings,
+        "period": period,
         "sessions": sessions,
         "selected": selected,
         "cards": cards,
         "waiting": any(card.get("waiting") for card in cards),
-        "ready": sum(c["group"] == "clear" and not c.get("waiting") for c in cards),
+        "ready": sum(c["group"] == "clear" and not c.get("waiting") for c in cards)
+        if loaded
+        else 0,
         "counts": Counter(card["group"] for card in cards),
         "groups": {**LEVELS, "confirmed": "Confirmed", "review_later": "Review later"},
         "draft": _subtotal(cards, False),

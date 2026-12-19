@@ -135,7 +135,10 @@
     <p class="subtle">The identifier check skips flagged entries. Keep the file in a secure local folder.</p>
     <button>Export my confirmed cases</button>
   </form>
-  {% if support %}{% include "support.html" %}{% endif %}
+  {% if support %}{% include "support.html" %}{% else %}
+    <h2 id="medicare-files">Medicare files</h2>
+    <p>Load the practitioner files for the quarter of the procedure. See Medicare files in docs/SUPPORT.md.</p>
+  {% endif %}
   </details>
   <details class="settings-group">
     <summary id="get-help">Help</summary>

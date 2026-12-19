@@ -375,3 +375,87 @@ def test_restore_does_not_enable_or_inherit_consent(appdir):
     (appdir.home / "sharing-enabled").write_text("yes")
     appdir.restore(archive, move=True)
     assert not (appdir.home / "sharing-enabled").exists()
+
+
+def test_installed_practice_can_finish_every_card_using_review_controls(appdir):
+    import re
+
+    from giwrvu.desktop.server import session
+
+    state = Desktop(appdir, appdir.home, {"demo": True}, lambda: None)
+    with TestClient(session(state)) as web:
+        page = web.get("/review").text
+        assert "Practice values" in page and "manual work value" not in page
+        assert web.post("/review/8/confirm").status_code == 409
+        assert web.post("/review/6/confirm").status_code == 409
+
+        def submit(case, operation, **choice):
+            nonlocal page
+            target = f"/review/{case}/{operation}"
+            forms = re.findall(f'<form [^>]*action="{target}".*?</form>', page, re.DOTALL)
+            form = next(f for f in forms if all(f'name="{key}"' in f for key in choice))
+            assert not re.search(r"<button [^>]*\bdisabled\b", form)
+            hidden = dict(
+                re.findall(r'type="hidden" name="(\w+)" value="([^"]*)"', form)
+            )
+            response = web.post(target, data=hidden | choice)
+            assert response.status_code == 200
+            page = response.text
+
+        for case in range(1, 11):
+            if case in (6, 7):
+                submit(case, "screening", screening="none")
+            if case == 8:
+                submit(case, "details", count="2")
+            submit(case, "confirm")
+        assert 'class="level confirmed"' in page
+        assert 'class="level check"' not in page
+    path = appdir.home / "demo" / "demo.sqlite3"
+    with connect(path) as db:
+        assert (
+            db.execute(
+                "SELECT count(*) FROM cases WHERE status='confirmed'"
+            ).fetchone()[0]
+            == 10
+        )
+        assert {
+            r[0]
+            for r in db.execute(
+                "SELECT work_rvu FROM fee_schedule JOIN case_lines USING (code,release) WHERE NOT dropped"
+            )
+        } == {"1.00"}
+    with connect(appdir.db) as db:
+        assert not db.execute("SELECT 1 FROM cases").fetchone()
+        assert not db.execute("SELECT 1 FROM fee_schedule").fetchone()
+
+
+def test_existing_installed_demo_reprices_drafts_without_resetting_edits(
+    appdir, monkeypatch
+):
+    from giwrvu import demo
+    from giwrvu.desktop.server import session
+
+    path = appdir.home / "demo/demo.sqlite3"
+    with monkeypatch.context() as patch:
+        patch.setattr(demo, "_practice_values", lambda *args: None)
+        demo.seed(path, synthetic_only=True)
+    with connect(path) as db:
+        assert db.execute(
+            "SELECT 1 FROM case_lines WHERE reasons LIKE '%needs:manual_value%'"
+        ).fetchone()
+        db.execute(
+            "UPDATE cases SET status='review_later',later_reason='Later' WHERE case_id=1"
+        )
+    state = Desktop(appdir, appdir.home, {"demo": True}, lambda: None)
+    for _ in range(2):
+        with TestClient(session(state)) as web:
+            assert "Practice values" in web.get("/review").text
+    with connect(path) as db:
+        assert db.execute("SELECT count(*) FROM cases").fetchone()[0] == 10
+        assert (
+            db.execute("SELECT status FROM cases WHERE case_id=1").fetchone()[0]
+            == "review_later"
+        )
+        assert not db.execute(
+            "SELECT 1 FROM case_lines WHERE reasons LIKE '%needs:manual_value%'"
+        ).fetchone()

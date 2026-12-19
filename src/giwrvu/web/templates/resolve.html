@@ -59,10 +59,20 @@
     {% endif %}
   </div>
 {% endif %}
-{% if card.colon %}
+{% if card.ask_screening %}
   {% call post(card, "screening", css="screening") %}
     {{ options(card.screening_subjects, "screening", {"none":"Not screening","medicare":"Screening, Medicare","other":"Screening, other payer"}, card.screening) }}
   {% endcall %}
+{% elif card.screening_known %}
+  {% call post(card, "screening", css="screening") %}
+    {{ options(card.screening_subjects, "payer", {"medicare":"Medicare","other":"Another payer"}, field="screening") }}
+  {% endcall %}
+{% elif card.colon %}
+  <details><summary>Screening · {{ card.screening or "No" }} · Change</summary>
+    {% call post(card, "screening", css="screening") %}
+      {{ options(card.screening_subjects, "screening", {"none":"Not screening","medicare":"Screening, Medicare","other":"Screening, other payer"}, card.screening) }}
+    {% endcall %}
+  </details>
   {% if card.risks and card.screening == 'medicare' %}
     {% call post(card, "screening") %}
       <input type="hidden" name="screening" value="medicare">

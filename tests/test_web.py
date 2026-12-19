@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from giwrvu.cli import main
 from giwrvu.intake import connect
 from giwrvu.refdata.fee_schedule import load_fee_schedule
+from giwrvu.refdata.ncci import load_ptp_edits, load_unit_limits
 from giwrvu.web.app import create_app, serve
 
 SAMPLE = Path(__file__).resolve().parents[1] / "sample"
@@ -143,19 +144,15 @@ def test_navigation_headers_empty_state_and_local_assets(client):
 
 
 def test_review_order_escaping_line_links_and_confirmation_controls(client, project):
+    load_ptp_edits([SAMPLE / "ptp_edits.csv"], project[1], "2099Q1")
+    load_unit_limits(SAMPLE / "unit_limits.csv", project[1], "2099Q1")
     text = "Colonoscopy | token\nColonoscopy | sp emr | snare 18 mm | odd\n<script>alert(1)</script>"
     response = client.post("/add", data=form(text), follow_redirects=False)
     assert response.status_code == 303 and response.headers["location"].startswith(
         "/review"
     )
-    # This fixture lacks the practitioner files. Simulate a clear card.
-    with connect(project[1]) as db:
-        db.execute(
-            "UPDATE cases SET flag_level='clear', reasons='[]', spans='[]' WHERE case_id=1"
-        )
-        db.execute(
-            "UPDATE case_lines SET flag_level='clear', reasons='[]' WHERE case_id=1"
-        )
+    for key in (1, 2, 3):
+        client.post(f"/review/{key}/screening", data={"screening": "none"})
     review = client.get("/review")
     assert review.status_code == 200
     html = review.text
@@ -258,7 +255,7 @@ def test_server_restricts_binding_and_cli_selects_database(project, monkeypatch)
 
 def test_review_htmx_choices_and_conflicts(client, project):
     client.post("/add", data=form("hazy"))
-    assert "Confirm · 1 left" in client.get("/review").text
+    assert "Confirm · 2 left" in client.get("/review").text
     assert client.post("/review/1/confirm").status_code == 409
     response = client.post(
         "/review/1/not_procedure",
@@ -268,6 +265,7 @@ def test_review_htmx_choices_and_conflicts(client, project):
     assert response.status_code == 200 and 'id="queue"' in response.text
     assert 'class="sp not_coded"' in response.text and "<html" not in response.text
     assert client.post("/review/1/confirm", data={"revision": "0"}).status_code == 409
+    assert client.post("/review/1/screening", data={"screening": "none"}).is_success
     assert "confirmed 1.00" in client.post("/review/1/confirm").text
     assert "Reopen" in client.get("/review").text
     assert "confirmed 0.00" in client.post("/review/1/reopen").text
@@ -329,10 +327,10 @@ def test_review_has_targeted_controls_and_catalog_search(client):
 
 
 def test_bulk_confirmation_count_is_validated(client, project):
+    load_ptp_edits([SAMPLE / "ptp_edits.csv"], project[1], "2099Q1")
+    load_unit_limits(SAMPLE / "unit_limits.csv", project[1], "2099Q1")
     client.post("/add", data=form("Colonoscopy"))
-    with connect(project[1]) as db:
-        db.execute("UPDATE cases SET flag_level='clear', reasons='[]',spans='[]'")
-        db.execute("UPDATE case_lines SET flag_level='clear',reasons='[]'")
+    assert client.post("/review/1/screening", data={"screening": "none"}).is_success
     assert (
         client.post("/review/1/confirm_clear", data={"expected": "2"}).status_code
         == 409
@@ -378,7 +376,8 @@ def test_prompt_uses_matching_rows_with_why_and_immediate_save(client, project):
 
 
 def test_picker_suggestions_and_plain_miss(client):
-    page = client.post("/add", data=form("Colonoscopy snarrrre")).text
+    client.post("/add", data=form("Colonoscopy snarrrre"))
+    page = client.post("/review/1/screening", data={"screening": "none"}).text
     assert "Some words beside this procedure had no match" in page
     assert 'class="sp extra">snarrrre' in page
     assert "Pick a procedure" in page and "Not a procedure" in page
@@ -575,6 +574,7 @@ def test_pair_uses_original_phrases_and_labels_not_the_absorbed_spans(client):
     ).text
     assert "Match the two?" not in updated
     assert checklist(updated).count("Record both shapes.") == 1
+    assert client.post("/review/1/screening", data={"screening": "none"}).is_success
     confirmed = client.post("/review/1/confirm")
     assert confirmed.status_code == 200 and "Reopen" in confirmed.text
     assert checklist(confirmed.text).count("Record both shapes.") == 1
@@ -703,6 +703,7 @@ def test_contract_form_persists_only_in_its_log_and_changes_credit(
     page = client.get("/month?month=2099-01").text
     assert "Pay figures need" in page and "$" not in page
     client.post("/add", data=form("Colonoscopy | token | snare"))
+    assert client.post("/review/1/screening", data={"screening": "none"}).is_success
     assert client.post("/review/1/confirm").is_success
     data = {
         "rate_per_wrvu": "62.75",
@@ -869,6 +870,7 @@ def test_duration_and_complex_reason_are_independent_of_confirmation_and_coding(
         "More complex than usual" in page.text
         and 'name="duration_minutes"' in page.text
     )
+    assert client.post("/review/1/screening", data={"screening": "none"}).is_success
     assert client.post("/review/1/confirm").is_success
 
     def snapshot():
@@ -973,6 +975,7 @@ def test_printed_unlisted_comparison_is_separate_from_active_work(client, projec
     assert client.post(
         "/review/1/comparison", data={"line_id": key, "code": "Z0003"}
     ).is_success
+    assert client.post("/review/1/screening", data={"screening": "none"}).is_success
     assert client.post("/review/1/confirm").is_success
     for route in ("/month", "/month/print"):
         response = client.get(route + "?month=2099-01")
@@ -1118,6 +1121,7 @@ def test_typical_length_survives_duration_save_and_month_links_to_review(client)
         headers={"HX-Request": "true"},
     )
     assert "Typical: 40 min" in saved.text
+    assert client.post("/review/1/screening", data={"screening": "none"}).is_success
     assert client.post("/review/1/confirm").is_success
     month = client.get("/month?month=2099-01").text
     section = month.split("Ran long", 1)[1].split("</section>", 1)[0]
@@ -1167,6 +1171,7 @@ def test_agreed_setting_off_keeps_choices_and_separates_estimates(client, projec
     assert client.post(
         "/review/1/comparison", data={"line_id": line["line_id"], "code": "Z0003"}
     ).is_success
+    assert client.post("/review/1/screening", data={"screening": "none"}).is_success
     assert client.post("/review/1/confirm").is_success
     for url in ("/month", "/month/print"):
         page = client.get(url + "?month=2099-01")
@@ -1198,6 +1203,7 @@ def test_agreed_credit_units_flags_subtotal_and_confirmation_snapshot(client, pr
         "/review/1/units", data={"line_id": line["line_id"], "units": "2"}
     )
     assert "12.50" in updated.text
+    assert client.post("/review/1/screening", data={"screening": "none"}).is_success
     assert client.post("/review/1/confirm").is_success
     assert client.post("/settings/agreed", data=agreement(work_rvu="9.75")).is_success
     for url in ("/month", "/month/print"):
@@ -1273,6 +1279,7 @@ def test_agreed_credit_keeps_remembered_comparison_and_fresh_choice_for_a_code_e
         "/review/1/comparison",
         data={"line_id": key, "code": "Z0004", "remember": "yes"},
     ).is_success
+    assert client.post("/review/1/screening", data={"screening": "none"}).is_success
     assert client.post("/review/1/confirm").is_success
     for side, code in (("left", "Z0010"), ("right", "Z0019")):
         assert client.post(
@@ -1316,6 +1323,7 @@ def test_agreed_snapshot_survives_a_new_release_and_a_disabled_setting(client, p
     client.post("/settings/agreed", data=agreement())
     set_agreed_credit(client, True)
     client.post("/add", data=form("round tile"))
+    assert client.post("/review/1/screening", data={"screening": "none"}).is_success
     assert client.post("/review/1/confirm").is_success
     set_agreed_credit(client, False)
     with connect(project[1]) as db:
@@ -1385,3 +1393,22 @@ def test_daily_navigation_compact_review_and_last_used_choices(client, project):
     assert add["site_id"] == "2" and add["context"] == "colon"
     client.post("/add", data={**form("token"), "context": "egd", "action": "preview"})
     assert client.get("/add").context["context"] == "colon"
+
+
+def test_review_warns_once_for_the_missing_quarter_and_excludes_bulk(client):
+    page = client.post(
+        "/add",
+        data={**form("EGD\nEGD"), "context": "egd", "service_date": "2026-12-15"},
+    ).text
+    assert (
+        page.count(
+            "Code-pair checks are off for December 2026, so totals may be too high."
+        )
+        == 1
+    )
+    assert 'href="/settings#medicare-files"' in page
+    assert "Practitioner checks were unavailable" not in page
+    assert (
+        client.post("/review/1/confirm_clear", data={"expected": "2"}).status_code
+        == 409
+    )

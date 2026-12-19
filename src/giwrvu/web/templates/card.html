@@ -1,6 +1,6 @@
 {% set editable = card.status != "confirmed" and not example and not preview %}
 <div class="head">
-  <span class="level {{ card.level }}">{{ levels[card.level] }}</span>
+  <span class="level {{ card.level }}">{{ "Confirmed" if card.status == "confirmed" else levels[card.level] }}</span>
   {% if example %}<span class="pointer">← Review level</span>{% endif %}
   <span>Case {{ card.number }} of {{ cards|length }} · {{ card.family }}</span>
   <span class="spacer"></span>

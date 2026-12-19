@@ -111,6 +111,8 @@ def test_every_demo_card_state_and_flag_use_visible_language(project):
     database = project / "demo.db"
     assert main(["demo-seed", "--db", str(database)], root=project) == 0
     with TestClient(create_app(database, root=project)) as client:
+        for key in (1, 2, 3, 10):
+            client.post(f"/review/{key}/screening", data={"screening": "none"})
         client.post("/review/10/confirm")
         client.post("/review/3/later", data={"reason": "Review soon"})
         with connect(database) as db:

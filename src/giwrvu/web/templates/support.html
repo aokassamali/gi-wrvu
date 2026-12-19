@@ -18,7 +18,7 @@
   <form method="post" class="bar" action="/desktop/auto"><label><input type="checkbox" name="auto" value="yes" {% if support.prefs.get('desktop.auto')=='yes' %}checked{% endif %}> Install updates automatically when GI Log opens</label><button>Save update choice</button></form>
   {% if support.rollback %}<details><summary>Return to the previous version</summary><p>This restores the backup from before the update. Later entries will only be in the safety backup.</p><form method="post" action="/desktop/rollback"><button>Restore previous app and log</button></form></details>{% endif %}
 </div>
-<h2 class="group">Medicare files</h2>
+<h2 class="group" id="medicare-files">Medicare files</h2>
 <div class="panel">
   <p>Load the files GI Log uses to check codes and look up work values.</p>
   {% if support.checks["Reference data"]!="Loaded" %}<p>Load the local Medicare files before relying on codes, edits or work values.</p>{% endif %}

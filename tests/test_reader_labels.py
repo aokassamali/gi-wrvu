@@ -25,6 +25,14 @@ from giwrvu.web.app import create_app
 @pytest.fixture
 def work(project):  # noqa: F811
     root, db = project
+    # These acceptance and audit examples have a settled screening answer in the note.
+    aliases = root / "catalog/aliases.csv"
+    aliases.write_text(
+        aliases.read_text().replace(
+            "colon,colonoscopy,colon_diagnostic,,,",
+            "colon,colonoscopy,colon_diagnostic,screening=none,,",
+        )
+    )
     initialize(db)
     load_ptp_edits([root / "sample/ptp_edits.csv"], db, "2099Q1")
     load_unit_limits(root / "sample/unit_limits.csv", db, "2099Q1")
@@ -294,6 +302,7 @@ def test_web_disagreement_and_accuracy(work):
             web.post("/review/1/reader_choice", data={"decision": "second"}).status_code
             == 200
         )
+        assert web.post("/review/1/screening", data={"screening": "none"}).is_success
         assert web.post("/review/1/confirm").status_code == 200
         page = web.get("/accuracy")
         assert "2099-01" in page.text and "Holdout" in page.text

@@ -147,7 +147,7 @@ class Desktop:
             )
         return None
 
-    def register(self, app, render, worker):
+    def register(self, app, render, worker, reviewer):
         if not self.demo:
             from giwrvu.desktop.reader import SHA, ReaderSetup
 
@@ -347,10 +347,11 @@ class Desktop:
 
                 try:
                     await run_in_threadpool(load_local, self.store)
+                    await run_in_threadpool(reviewer.refresh_missing_checks)
                     self.message = "Medicare tables loaded."
                 except Exception as exc:  # noqa: BLE001
                     self.error(exc)
-                    self.message = "Check all six Medicare files in the reference folder and try again."
+                    self.message = "Check the fee schedule and all five practitioner files for each quarter, then try again."
                 return redirect()
             if operation in {"folder", "models"} and sys.platform == "darwin":
                 folder = "refdata" if operation == "folder" else "models"

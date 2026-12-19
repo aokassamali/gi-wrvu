@@ -12,6 +12,7 @@ from giwrvu.intake import connect, initialize, intake
 from giwrvu.refdata.fee_schedule import (
     DATABASE_PATH,
     DEFAULT_RELEASE,
+    MODIFIERS,
     find_source,
     load_fee_schedule,
     release_loaded,
@@ -25,6 +26,25 @@ from giwrvu.refdata.ncci import (
 from giwrvu.settings import PROJECT_ROOT, load_settings
 
 DEMO_SITE = "Demo site"
+
+
+def _practice_values(database, catalog, settings):
+    """Fill missing demo codes only, including the pricing variants used in Edit."""
+    from giwrvu.review import Review
+
+    codes = {
+        item.code for rows in catalog.actions.values() for item in rows if item.code
+    }
+    with connect(database) as db:
+        if not db.execute("SELECT 1 FROM sites WHERE name=?", (DEMO_SITE,)).fetchone():
+            raise ValueError("Practice values require a separate demo.")
+        db.executemany(
+            """INSERT OR IGNORE INTO fee_schedule
+               (release,code,modifier,status,work_rvu,global,mult_proc,endo_base)
+               VALUES ('SAMPLE',?,?,'SYN','1.00','','','')""",
+            [(code, modifier) for code in codes for modifier in MODIFIERS],
+        )
+    Review(database, catalog, settings).refresh_missing_checks(practice=True)
 
 
 def _reference_data(root: Path, database: Path, *, synthetic_only=False) -> str:
@@ -91,6 +111,8 @@ def seed(
     day = date(2099 if release == "SAMPLE" else 2027, 1, 12)
     examples, settings = demo_settings(root, database)
     catalog = load_catalog(root / "catalog")
+    if release == "SAMPLE":
+        _practice_values(database, catalog, settings)
     with connect(database) as db:
         existing = {
             row[0]
