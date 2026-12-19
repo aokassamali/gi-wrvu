@@ -37,17 +37,20 @@ V21_VAL = "fb3ce3097a0dd501dc8d6a4b54d92c491b99da33d58354b067227525f60186c1"
 class V21Run(sweep.Run):
     @property
     def key(self):
-        return "qwen35_08b_v21_ft20k_long"
+        return f"{self.name}_v21_ft20k_long"
 
     def adapter(self, root):
-        return sweep.local(root, f"private/models/m6b5/{self.key}")
+        milestone = "m6b6" if self.name == "qwen35_4b" else "m6b5"
+        return sweep.local(root, f"private/models/{milestone}/{self.key}")
 
 
 V21 = V21Run(sweep.SMALL, 20000, control="long")
+V21_4B = V21Run("qwen35_4b", 20000, control="long")
+V21_RUNS = {"v21": V21, "v21-4b": V21_4B}
 
 
 def by_mode(run, valid):
-    if run != V21:
+    if not isinstance(run, V21Run):
         return {mode: valid for mode in stage_a.MODES}
     from giwrvu.reports.v2_metrics import eligible
 
@@ -58,7 +61,7 @@ def by_mode(run, valid):
 
 
 def scorer(run, prompts, bases):
-    if run == V21:
+    if isinstance(run, V21Run):
         from giwrvu.reports.v2_metrics import summary
 
         return lambda mode, rows, answers: summary(mode, rows, answers, prompts)
@@ -68,8 +71,10 @@ def scorer(run, prompts, bases):
 
 
 def plan(cycle, winner=None):
-    if cycle == "v21" and winner is None:
-        return [V21]
+    if cycle in V21_RUNS:
+        if winner is not None:
+            raise ValueError("A v2.1 fit takes no sweep winner.")
+        return [V21_RUNS[cycle]]
     jobs = [
         sweep.Run(name, 20000, control="long")
         for name in (sweep.SMALL, "qwen35_4b", "gemma4_e2b", "minicpm5_2b")
@@ -96,20 +101,20 @@ def comparable(counts, job=GATE):
 
 
 def names(cycle):
-    if cycle not in ("20k", "50k", "short", "v21"):
+    if cycle in V21_RUNS:
+        return names("short") | {"src/giwrvu/reports/v2_metrics.py"}
+    if cycle not in ("20k", "50k", "short"):
         raise ValueError("Unexpected cycle.")
     return {
         "pyproject.toml",
         "uv.lock",
         "prompts.json",
-        *({"src/giwrvu/reports/v2_metrics.py"} if cycle == "v21" else set()),
         VALID,
         *(
             f"bench/out/train-{n}.jsonl"
             for n in {
                 "20k": (5000, 20000),
                 "short": (20000,),
-                "v21": (20000,),
                 "50k": (50000,),
             }[cycle]
         ),
@@ -185,8 +190,11 @@ def inputs(root):
     bases = data["bases"]
     raw = safe(root, VALID).read_bytes()
     rows = [json.loads(line) for line in raw.splitlines()]
-    if json.loads((root / "manifest.json").read_bytes())["cycle"] == "v21":
-        if sha(raw) != V21_VAL or [len(v) for v in by_mode(V21, rows).values()] != [
+    cycle = json.loads((root / "manifest.json").read_bytes())["cycle"]
+    if cycle in V21_RUNS:
+        if sha(raw) != V21_VAL or [
+            len(v) for v in by_mode(V21_RUNS[cycle], rows).values()
+        ] != [
             500,
             452,
         ]:
@@ -198,7 +206,7 @@ def inputs(root):
 
 def training(root, run, prompts, valid):
     rows = _examples(root / "bench/out", "train", run.size)
-    if run == V21 and (
+    if isinstance(run, V21Run) and (
         sha(safe(root, "bench/out/train-20000.jsonl").read_bytes()) != V21_TRAIN
         or any(
             a not in prompts.ids
@@ -212,7 +220,10 @@ def training(root, run, prompts, valid):
     digest = sweep.digest(
         [
             stage_a.signature_for(
-                CANDIDATES[sweep.SMALL], sweep.environment(), valid, prompts
+                CANDIDATES[run.name if isinstance(run, V21Run) else sweep.SMALL],
+                sweep.environment(),
+                valid,
+                prompts,
             ),
             rows,
             stage_a.SEED,
@@ -257,7 +268,7 @@ def counts(run, record, bundle):
     result = []
     for mode in stage_a.MODES:
         m = record["metrics"][mode]
-        expected = 452 if run == V21 and mode == "without_type" else 500
+        expected = 452 if isinstance(run, V21Run) and mode == "without_type" else 500
         if (
             m["cases"] != expected
             or len(record["answers"][mode]) != expected

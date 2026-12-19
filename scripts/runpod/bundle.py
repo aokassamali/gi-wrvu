@@ -63,7 +63,7 @@ def generated(cycle="20k"):
 
 
 def validation(cycle, bases):
-    if cycle == "v21":
+    if cycle in common.V21_RUNS:
         return common.safe(ROOT, "bench/out/v2/val-500.jsonl").read_bytes()
     raw = common.safe(ROOT, "bench/out/val.jsonl").read_bytes()
     if common.sha(raw) != ORIGINAL["val.jsonl"]:
@@ -91,7 +91,7 @@ def prepare(cycle="20k", winner=None):
         raise ValueError("Refusing redirected paths.")
     output.mkdir(mode=0o700, parents=True, exist_ok=True)
     parts = generated(cycle)
-    if cycle == "v21":
+    if cycle in common.V21_RUNS:
         source = "bench/out/v2.1/"
         meta = json.loads(common.safe(ROOT, source + "manifest.json").read_bytes())
         for path in (
@@ -119,7 +119,7 @@ def prepare(cycle="20k", winner=None):
         "winner": winner,
         "files": {k: common.sha(v) for k, v in sorted(parts.items())},
         "bytes": sum(map(len, parts.values())),
-        "sample": common.V21_VAL if cycle == "v21" else common.SAMPLE,
+        "sample": common.V21_VAL if cycle in common.V21_RUNS else common.SAMPLE,
         "bootstrap": {
             name: common.sha(common.safe(ROOT, "scripts/runpod/" + name).read_bytes())
             for name in ("guard.py", "channel.py")

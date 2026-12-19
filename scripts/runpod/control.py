@@ -20,7 +20,8 @@ GPUS = (
     "NVIDIA GeForce RTX 4090",
 )
 DISK = Decimal("0.015")  # $10/month, rounded up even for a 28-day month
-LIMITS = {"20k": 24, "50k": 16, "short": 2, "v21": 6}
+LIMITS = {"20k": 24, "50k": 16, "short": 2, "v21": 6, "v21-4b": 14}
+V21_BUDGETS = {"v21": Decimal(5), "v21-4b": Decimal(9)}
 
 
 def utc(stamp):
@@ -54,10 +55,13 @@ def request(cycle, gpu, dc, price, hours, now, digest, spent=Decimal(0)):
         or not re.fullmatch("[a-f0-9]{64}", digest)
     ):
         raise ValueError("Unexpected GPU, location or payload.")
-    if cycle == "v21" and (
-        gpu not in ("NVIDIA A40", "NVIDIA RTX A6000") or hourly(price) * hours > 5
+    if cycle in V21_BUDGETS and (
+        gpu not in ("NVIDIA A40", "NVIDIA RTX A6000")
+        or hourly(price) * hours > V21_BUDGETS[cycle]
     ):
-        raise ValueError("The v2.1 fit needs an approved GPU within $5.")
+        raise ValueError(
+            f"The v2.1 fit needs an approved GPU within ${V21_BUDGETS[cycle]}."
+        )
     if cycle == "short" and (
         gpu != "NVIDIA A40" or dc != "CA-MTL-1" or hourly(price) > Decimal("0.605")
     ):
@@ -149,8 +153,13 @@ def main():
     prep = commands.add_parser("prepare")
     choice = prep.add_mutually_exclusive_group()
     choice.add_argument("--approved-50k-winner")
-    choice.add_argument("--v21", action="store_true")
-    choice.add_argument("--short-only", action="store_true")
+    for cycle in common.V21_RUNS:
+        choice.add_argument(
+            "--" + cycle, dest="cycle", action="store_const", const=cycle
+        )
+    choice.add_argument(
+        "--short-only", dest="cycle", action="store_const", const="short"
+    )
     for name in (
         "plan",
         "resume-plan",
@@ -187,16 +196,7 @@ def main():
     args = parser.parse_args()
     if args.command == "prepare":
         winner = args.approved_50k_winner
-        src = bundle.prepare(
-            "v21"
-            if args.v21
-            else "short"
-            if args.short_only
-            else "50k"
-            if winner
-            else "20k",
-            winner,
-        )
+        src = bundle.prepare(args.cycle or ("50k" if winner else "20k"), winner)
         manifest = common.verify(src, src.name)
         print("Local manifest", (src / "manifest.json").relative_to(bundle.ROOT))
         print(

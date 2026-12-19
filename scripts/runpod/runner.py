@@ -224,7 +224,7 @@ def supervise(root, bundle, limit):
 
 
 def make_report(out, jobs, info):
-    without = 452 if common.V21 in jobs else 500
+    without = 452 if any(isinstance(job, common.V21Run) for job in jobs) else 500
     lines = ["# Synthetic validation", "", f"Queue outcome — {info['status']}", ""]
     for job in jobs:
         state = info["jobs"].get(job.key, "skipped")
