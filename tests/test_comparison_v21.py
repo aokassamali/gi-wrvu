@@ -305,3 +305,21 @@ def test_four_reader_table_compares_identical_rows_and_counts_invalid_answers():
         bad = [dict(large[0], **{key: "changed"}), large[1]]
         with pytest.raises(BenchmarkError):
             comparison.compare_logs(old, small, labels, extra=[(bad, [])])
+
+
+def test_differences_cover_all_display_groups_and_both_review_directions():
+    from scripts.m6b8 import differences
+
+    old = {
+        str(i): {key: [] for key in ("done", "history", "not_done", "planned")}
+        for i in (1, 2, 3, 10)
+    }
+    new = {
+        **old,
+        "1": dict(old["1"], history=["blue"]),
+        "10": dict(old["10"], done=["green"]),
+    }
+    changes = differences(old, new, {"1": False, "10": True}, {"1": True, "10": False})
+    assert changes == {"reading": [1, 10], "done": [10], "gained": [1], "lost": [10]}
+    with pytest.raises(ValueError):
+        differences(old, {}, {}, {})

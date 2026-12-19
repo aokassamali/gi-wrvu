@@ -106,7 +106,9 @@ def _reviewed(root, source):
     return folder, path
 
 
-def _score(root, catalog, reader, source, before, use_saved):
+def _score(
+    root, catalog, reader, source, before, use_saved, *, row_results=None, matcher=None
+):
     folder, path = _reviewed(root, source)
     answers = list(_rows(_file(folder, "review_gold_overrides.csv")))
     overrides = {_number(x["row_id"]): x for x in answers}
@@ -178,7 +180,8 @@ def _score(root, catalog, reader, source, before, use_saved):
                 "Use matcher, tfidf or a reader from the private predictions CSV."
             )
     norm = base_suppression(root, catalog)
-    matcher = Matcher(catalog)
+    if matcher is None:
+        matcher = Matcher(catalog)
     seen = set()
     counts = defaultdict(Counter)
     coded = defaultdict(Counter)
@@ -233,6 +236,8 @@ def _score(root, catalog, reader, source, before, use_saved):
             pred = baseline
         else:
             pred = norm(saved[reader][i], c)
+        if row_results is not None:
+            row_results[i] = pred in options
         for label in ["Overall", *labels]:
             coded[label][secondary in options] += 1
             counts[label][pred in options] += 1
