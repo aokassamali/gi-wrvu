@@ -160,3 +160,111 @@ def test_matcher_metrics_keep_pre_default_gold_separate():
     result = frozen.cpu_scores(rows, answers, n_golden=1)
     assert result["cases"] == 2 and result["exact"] == 1 and result["golden"] == 1
     assert result["groups"]["Overall"]["coded"] == 2
+
+
+def test_only_eval_inputs_and_single_approved_pod(tmp_path):
+    from decimal import Decimal
+
+    from scripts.m6b7 import workflow as w
+
+    names = w.names()
+    assert {n for n in names if n.endswith(".jsonl")} == {p.TEST}
+    assert all("private/" not in n and not n.endswith(".csv") for n in names)
+    assert len([n for n in names if n.endswith(".safetensors")]) == 2
+    assert "scripts/runpod/runner.py" in names
+    req = w.request(
+        "a" * 64, "NVIDIA A40", ["CA-MTL-1"], "0.59", Decimal(12), 1_800_000_000
+    )
+    assert req["body"]["env"]["M6B2_SECONDS"] == "18000"
+    assert req["body"]["gpu"]["count"] == 1
+    assert req["body"]["ports"] == ["22/tcp"]
+    assert (
+        req["body"]["disk"] == 40 and req["body"]["mounts"]["persistent"]["size"] == 60
+    )
+    for price in ("0.79", "-1"):
+        with pytest.raises(ValueError):
+            w.request(
+                "a" * 64,
+                "NVIDIA A40",
+                ["CA-MTL-1"],
+                price,
+                Decimal(12),
+                1_800_000_000,
+            )
+
+
+def test_remote_receipt_requires_exact_ids_and_eligible_counts():
+    from scripts.m6b7 import workflow as w
+
+    job = p.LARGE
+    modes = {"with_type": ["a", "b", "g"], "without_type": ["a", "g"]}
+    counts = {
+        "exact": 1,
+        "golden": 1,
+        "groups": {"Overall": {"exact": 1, "total": 2}},
+        "cases": 2,
+    }
+    record = {
+        "reader": job + "_v21_ft20k_long",
+        "manifest": "abc",
+        "finished": True,
+        "long": True,
+        "quantized": True,
+        "device": "NVIDIA A40",
+        "answers": {k: dict.fromkeys(ids, "{}") for k, ids in modes.items()},
+        "metrics": {
+            "with_type": counts,
+            "without_type": {
+                **counts,
+                "cases": 1,
+                "groups": {"Overall": {"exact": 1, "total": 1}},
+            },
+        },
+    }
+    w.check_record(record, job, "abc", modes, n_golden=1)
+    with pytest.raises(ValueError):
+        w.check_record(record, p.SMALL, "abc", modes, n_golden=1)
+    record["answers"]["with_type"]["alien"] = record["answers"]["with_type"].pop("b")
+    with pytest.raises(ValueError):
+        w.check_record(record, job, "abc", modes, n_golden=1)
+
+
+def test_collector_waits_for_every_verified_file(tmp_path, monkeypatch):
+    from scripts.m6b7 import workflow as w
+    from scripts.runpod import common
+
+    monkeypatch.setattr(w, "RESULTS", tmp_path)
+    calls = []
+
+    def send(verb, *args):
+        calls.append(verb)
+        raise AssertionError
+
+    status = {
+        "status": "complete",
+        "manifest": "f",
+        "jobs": {n: "finished" for n in w.MODELS},
+        "files": {},
+    }
+    with pytest.raises(ValueError):
+        w.collect_step("f", {}, status, send, tmp_path)
+    assert calls == []
+    status["files"] = {"unrelated": common.sha(b"")}
+    with pytest.raises(ValueError):
+        w.collect_step("f", {}, status, send, tmp_path)
+    assert "received" not in calls
+
+
+def test_progress_never_shows_raw_replies_or_mistakes(tmp_path, monkeypatch):
+    from scripts.m6b7 import workflow as w
+
+    monkeypatch.setattr(w, "OUT", tmp_path)
+    info = {
+        "status": "running",
+        "jobs": {p.SMALL: "finished", p.LARGE: "running"},
+        "progress": {p.SMALL: [0, 21, 20], p.LARGE: [0, 7, 0]},
+        "raw": "hidden reply",
+    }
+    w.progress({"ids": {"with_type": range(21), "without_type": range(20)}}, info)
+    view = (tmp_path / "progress.md").read_text()
+    assert "48/82" in view and "█" in view and "hidden reply" not in view
