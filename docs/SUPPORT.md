@@ -45,7 +45,7 @@ Only ask for the file named **GI-Log-problem-…zip**. The app never sends it. A
 
 - Open `report.json` first. Check app version and commit, macOS and chip, database, reference data, FileVault and backup. Flag levels are totals. Reader states, speed and timeout help distinguish a missing reader from a slow one.
 - Open `events.json` for the last 100 allowed events from the current log in UTC. Read from the last successful operation to the first error. A trace identifies Python modules and line numbers in that commit. It omits source, exception messages, arguments and local paths. Reproduce with the matching tag and synthetic entries.
-- Ask her to check the local model hash and test speed if a reader is unavailable. A timeout leaves the first reading in force. A failed download can resume from a partial file when a published download is configured. Keep her notes and files on her Mac.
+- Ask her to check the local model hash and test speed if a reader is unavailable. A timeout leaves the first reading in force. In **Settings → Second reader**, use **Download second reader** for a missing file or **Resume download** after an interruption. For an offline install, follow the [manual file instructions](LOCAL_READER.md#installed-mac-app). Keep her notes and files on her Mac.
 
 ## Recover and roll back
 

@@ -6,6 +6,30 @@ import pytest
 from giwrvu.desktop.download import download
 
 
+def test_release_download_has_an_immutable_public_revision():
+    import re
+
+    from giwrvu.desktop.reader import MODEL, PIN
+
+    revision = PIN["revision"]
+    assert re.fullmatch("[a-f0-9]{40}", revision)
+    assert PIN["url"] == (
+        f"https://huggingface.co/asadkass/gi-wrvu-readers/resolve/{revision}/{MODEL}"
+    )
+    assert re.fullmatch("[a-f0-9]{64}", PIN["sha256"])
+    assert PIN["bytes"] > 0
+
+
+def test_release_installer_and_walkthrough_target_the_same_tag():
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    script = (root / "scripts/install.sh").read_text()
+    version = re.search(r"GI_LOG_TAG:-(v\d+\.\d+\.\d+)", script).group(1)
+    assert f"/{version}/scripts/install.sh" in (root / "docs/INSTALL.md").read_text()
+
+
 class Stream(BytesIO):
     def __init__(self, data, offset=0):
         super().__init__(data[offset:])

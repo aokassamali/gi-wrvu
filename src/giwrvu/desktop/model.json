@@ -1,4 +1,6 @@
 {
   "sha256": "d8a2adeacbdca578cc319114db23a0256caad0f1c7ddd44e6607760da0b5a8ca",
-  "bytes": 2741241728
+  "bytes": 2741241728,
+  "revision": "9b3c7f3d7851dd6272100960dcb37e969172f4f4",
+  "url": "https://huggingface.co/asadkass/gi-wrvu-readers/resolve/9b3c7f3d7851dd6272100960dcb37e969172f4f4/giwrvu-qwen35-4b-v21-q4_k_m.gguf"
 }

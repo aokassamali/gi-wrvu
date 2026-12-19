@@ -8,10 +8,10 @@ GI Log opens in your browser. Your log stays on this Mac. Use it only if your ho
 2. Copy this whole line, paste it into Terminal and press **Return** once.
 
    ```sh
-   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/aokassamali/gi-wrvu/v0.11.0/scripts/install.sh)"
+   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/aokassamali/gi-wrvu/v0.11.1/scripts/install.sh)"
    ```
 
-3. Wait for **GI Log is ready**. Close Terminal. Open **Applications** in Finder and double-click **GI Log**. If it’s missing, press **Command–Space** and search for **GI Log**. If the Mac blocks it or asks you to change security settings, stop and ask for help.
+3. The optional second reader downloads during installation. The file is 2.55 GiB and may take several minutes. Wait for **GI Log is ready**. Close Terminal. Open **Applications** in Finder and double-click **GI Log**. If it’s missing, press **Command–Space** and search for **GI Log**. If the Mac blocks it or asks you to change security settings, stop and ask for help.
 4. Leave the GI Log icon running while you work in the browser. To stop it, click that icon in the Dock and press **Command–Q**. Closing the browser tab alone leaves it running.
 
 ## First time
@@ -23,7 +23,7 @@ Choose **Try demo** to practice with made-up cases. A banner tells you when you�
 ![The practice screen showing what to paste](screenshots/m11a-paste.png)
 
 - Put each case on its own line. Never paste a chart, patient details, names, record numbers, contact information or full dates. Choose the date separately. Read what you pasted even if no warning appears.
-- The second reader is optional. It checks the first reading on this Mac. If your helper has the reader file, choose **Open models folder**, copy the file there and choose **Check copied file**. Wait for **SHA-256 matches the release**. If the file is missing, you can keep going with the first reader.
+- The second reader checks the first reading on this Mac. When you see **SHA-256 matches the release**, choose **Continue**. If the connection broke, choose **Resume download**. If you installed an earlier version, choose **Update now** when opening GI Log, then **Settings → Second reader → Download second reader** if the file is missing. You can keep working with the first reader alone.
 - Choose **Test second reader**. It reads five made-up entries and sets a time limit for this Mac. Wait for **seconds per note**. If the test fails, finish setup with the first reader and ask your helper later.
 - Give the site a short nickname and choose how much of the date to save. The log reopens. Check the defaults in **Settings** and add your own contract figures there if you want pay estimates.
 - Before relying on values, have your helper [load the Medicare files](SUPPORT.md#medicare-files) and check **Settings → This Mac**. The database should say **OK**, reference data **Loaded** and FileVault **On**. Keep any backups and exports away from cloud folders.

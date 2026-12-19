@@ -124,6 +124,8 @@ Each miss by the frozen matcher or the 4B adapter appears in one category.
 
 ## Deployed reader
 
+The [public model card and files](https://huggingface.co/asadkass/gi-wrvu-readers) include both adapters and the 4-bit export. The Mac installer uses the [pinned revision and hash](../src/giwrvu/desktop/model.json). Both adapters were trained on synthetic data only. No physician entries or predictions are part of the distribution.
+
 The [app](notes/M6c.md) runs the 4B reader locally as a 2.55 GiB, 4-bit GGUF file (Q4_K_M). A grammar restricts its answers to catalog actions for the procedure type. Its displayed Done set matched the adapter’s on 1,010/1,055 log entries (95.73%). After startup, one application slot averaged 0.446 seconds per note over nine synthetic readings on an RTX 3070 under WSL.
 
 **Development data.** The [single local pass](notes/M6c_1.md) used the same 37 notes after they had informed matcher fixes. The first row preserves the original fresh comparison. The final four columns divide the disagreements.

@@ -4,7 +4,9 @@ The tracker works with its rule matcher alone. Comparisons use one local GGUF. T
 
 ## Installed Mac app
 
-Follow the [Mac installation guide](INSTALL.md). The installer verifies the [official b13132 runtime](https://github.com/ggml-org/llama.cpp/releases/tag/b13132) for the chip. Intel uses CPU only. Apple silicon uses the runtime’s automatic placement. The desktop app accepts only the [pinned 4-bit file](../src/giwrvu/desktop/model.json).
+Follow the [Mac installation guide](INSTALL.md). The installer verifies the [official b13132 runtime](https://github.com/ggml-org/llama.cpp/releases/tag/b13132) for the chip. Intel uses CPU only. Apple silicon uses the runtime’s automatic placement. From v0.11.1 the installer retrieves the [pinned 4-bit file](../src/giwrvu/desktop/model.json) from [Hugging Face](https://huggingface.co/asadkass/gi-wrvu-readers). It needs no account or token. Only the model file downloads. The app never sends notes to Hugging Face.
+
+An upgrade from v0.11.0 keeps your existing reader choice. If you have no reader yet, choose **Settings → Second reader → Download second reader**. A partial download changes the button to **Resume download**. A verified copy enables **Download again** in Settings. The working copy stays in place until the replacement passes its checks.
 
 For manual setup, open **Settings → Second reader → Use a file from this Mac → Open models folder**. Put `giwrvu-qwen35-4b-v21-q4_k_m.gguf` directly there. Choose **Check copied file**. Wait for a matching SHA-256, then select **Test second reader**. It averages five synthetic examples, then sets a limit of three times the slowest plus two seconds, rounded up and bounded to 5–300 seconds. Repeat on a new Mac. Clearing the folder and choosing **Save folder** disables the reader, including after restart.
 

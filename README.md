@@ -28,8 +28,10 @@ synthetic notes and caught three disagreements the matcher missed. The
 These frozen results measure action extraction before coding and saved defaults.
 Both physician worksheets now serve as development data.
 
-The app works with the matcher alone. To enable the optional local second
-reader, follow the [Linux and Mac instructions](docs/LOCAL_READER.md).
+The app works with the matcher alone. The [public model repository](https://huggingface.co/asadkass/gi-wrvu-readers)
+contains the two synthetic training adapters, the merged 4-bit reader and the
+model card. The Mac installer downloads only the 4-bit reader and verifies its
+SHA-256. Inference stays on the computer. See the [Linux and Mac instructions](docs/LOCAL_READER.md).
 The [M6c walkthrough](docs/notes/M6c.md) shows review choices, spot audits,
 the Accuracy page and the confirmed-label export.
 
