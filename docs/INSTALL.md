@@ -49,9 +49,13 @@ GI Log checks confirmed cases for possible identifiers again. A warning keeps th
 
 Check the site, service date and procedure type. GI Log remembers the last site and procedure type you saved. Paste your lines. **Look up without saving** previews them. **Save drafts and review** keeps them in your log. If an identifier warning appears, remove anything private and try again.
 
-![The review cards in the demo](screenshots/m11b-review-after.png)
+![One open demo case with a question and its two highlighted phrases](screenshots/m11d-review.png)
 
-Choose **Got it** to dismiss the introduction. **Help** shows the shortcuts and colour key. Click the included code count for details. Point to a suggestion to see the words it came from. Answer required questions, check the suggestions and confirm only what looks right. **Review later** saves a case for another day. Only confirmed work counts. Your coding team has the final say.
+Choose **Got it** to dismiss the introduction. Start with the yellow questions. Point to a code to see the words it came from. Click the included code count for details. On a **Take a look** case, check the suggested choice and use **Change** if needed. **Confirm all** applies only to ready cases. **Undo** reverses the last confirmation, including a group, until you confirm again or leave Review.
+
+Use **Later** to set a case aside. **Edit** lets you change units or search for a procedure by name or short form. When you add a procedure, **Written in the note?** starts at No. Choose Yes to see **Remember this phrase**. **More** on the card holds the private note, duration, complexity, report checklist and copy button. Only confirmed work counts.
+
+Under **More → Settings → My setup → Coding defaults**, **Assume one unless my note says more** starts off. Turn it on and save to see **Counted as 1** when the app would otherwise ask about a missing count on a count and duct check. You can change it on each case. Your coding team has the final say.
 
 ## Backups, updates and help
 
