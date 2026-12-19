@@ -121,6 +121,7 @@ def create_app(
         },
     )
     app.state.reader = worker
+    app.state.desktop = desktop
     app.add_middleware(
         TrustedHostMiddleware, allowed_hosts=[LOCAL, "localhost", "testserver"]
     )
@@ -423,6 +424,10 @@ def create_app(
         except ValueError as exc:
             return settings_page(request, error=str(exc))
         if group == "reader":
+            if desktop and not demo:
+                desktop.save(
+                    "disabled", "no" if fields.get("folder", "").strip() else "yes"
+                )
             worker.reload()
         return RedirectResponse(f"/settings?saved={group}#{group}", 303)
 

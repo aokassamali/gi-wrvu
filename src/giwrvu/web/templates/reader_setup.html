@@ -1,1 +1,11 @@
-<p>The second reader is optional. The first reader works without it.</p><button disabled>Test second reader</button>
+<section class="panel">
+  <p>The optional reader checks your words on this Mac. The first reader works on its own. The download is 2.55 GiB.</p>
+  {% include "reader_status.html" %}
+  <form class="bar" method="post" action="/reader/test">
+    {% if step %}<input type="hidden" name="setup" value="yes">{% endif %}
+    {% if desktop.reader.values().can_download %}<button formaction="/reader/download">{{ "Download second reader" if step else "Download again" }}</button>{% endif %}
+    <button>Test second reader</button>
+  </form>
+  <p class="subtle">The test runs five made-up notes and sets the time limit. Wait for a result or continue setup without a second reader.</p>
+  {% if not step %}<form class="bar" action="/reader/timeout" method="post"><label>Time limit in seconds <input name="seconds" type="number" min="5" max="300" required value="{{ desktop.reader.worker.timeout }}"></label><button>Save time limit</button></form>{% endif %}
+</section>

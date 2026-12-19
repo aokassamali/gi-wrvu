@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Thread
+from time import perf_counter
 
 from giwrvu import labels
 from giwrvu.catalog import CONTEXTS
@@ -61,6 +62,8 @@ class BackgroundReader:
         self.local = None
         self.identity = None
         self.stopped = False
+        self.required_hash = None
+        self.measure = None
         # A local server restart must not leave an unconfirmable draft.
         self._recover()
 
@@ -114,6 +117,8 @@ class BackgroundReader:
         identity = (path, stat.st_ino, stat.st_size, stat.st_mtime_ns)
         if self.identity != identity or self.local.process.poll() is not None:
             self._unload()
+            if self.required_hash and fingerprint(path) != self.required_hash:
+                return None
             self.local = LocalReader(
                 path, Protocol(self.catalog, self.root), timeout=self.timeout
             )
@@ -154,7 +159,10 @@ class BackgroundReader:
             reader = self._reader(folder)
             if not reader or self.stopped:
                 return
+            start = perf_counter()
             answer = self._predict(reader, row["raw_text"], row["family"])
+            if self.measure:
+                self.measure("reading" if answer else "timeout", perf_counter() - start)
             with connect(self.database) as db:
                 if (
                     not self.stopped

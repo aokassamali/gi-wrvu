@@ -19,23 +19,29 @@ from giwrvu.intake import connect
 def export_file(path):
     if sys.platform != "darwin" or os.environ.get("GI_LOG_FIXTURES"):
         return FileResponse(path, filename=path.name)
-    result = subprocess.run(
-        [
-            "/usr/bin/osascript",
-            "-e",
-            'POSIX path of (choose folder with prompt "Where should GI Log save this copy?")',
-        ],
-        capture_output=True,
-        check=False,
-        text=True,
-        timeout=300,
-    )
+    try:
+        result = subprocess.run(
+            [
+                "/usr/bin/osascript",
+                "-e",
+                'POSIX path of (choose folder with prompt "Where should GI Log save this copy?")',
+            ],
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=300,
+        )
+    except subprocess.TimeoutExpired:
+        path.unlink(missing_ok=True)
+        return RedirectResponse("/settings#support", 303)
     if result.returncode:
+        path.unlink(missing_ok=True)
         return RedirectResponse("/settings#support", 303)
     folder = Path(result.stdout.rstrip("\n"))
     if folder.resolve() != path.parent.resolve():
         with path.open("rb") as src, (folder / path.name).open("xb") as dest:
             shutil.copyfileobj(src, dest)
+        path.unlink()
     subprocess.run(["/usr/bin/open", "-R", folder / path.name], check=True)
     return RedirectResponse("/settings#support", 303)
 
@@ -93,11 +99,26 @@ class Desktop:
                 if request.method == "GET"
                 else PlainTextResponse("Choose Update now or Later first.", 409)
             )
-        if self.demo and path.startswith("/desktop/") and path != "/desktop/demo":
+        if (
+            self.demo
+            and path.startswith(("/desktop/", "/reader/"))
+            and path != "/desktop/demo"
+        ):
             return PlainTextResponse("Leave the demo first.", 403)
         return None
 
     def register(self, app, render, worker):
+        if not self.demo:
+            from giwrvu.desktop.reader import SHA, ReaderSetup
+
+            self.reader = ReaderSetup(self, worker)
+            worker.required_hash = SHA
+            worker.measure = lambda event, seconds: log(
+                self.store, event, seconds=seconds
+            )
+            self.reader.register(app, render)
+            self.reader.refresh()
+
         def redirect(url="/settings#support"):
             return RedirectResponse(url, 303)
 

@@ -1,0 +1,7 @@
+{% set result = desktop.reader.values() %}
+<div class="reader-status" role="status" {% if result.busy or "Checking" in result.check %}hx-get="/reader/status" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  <strong>{{ result.check }}</strong>
+  {% if result.status %}<p>{{ result.status }}</p>{% endif %}
+  {% if result.busy %}<progress max="100" value="{{ result.percent }}" aria-label="Reader progress"></progress> {{ result.percent }}%{% endif %}
+  {% if result.seconds %}<p>{{ result.seconds }} seconds per note · time limit {{ result.timeout }} seconds</p>{% endif %}
+</div>

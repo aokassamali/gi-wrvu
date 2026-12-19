@@ -12,13 +12,39 @@ from giwrvu.web.app import create_app
 
 
 @pytest.fixture
-def appdir(tmp_path):
+def appdir(tmp_path, monkeypatch):
+    # A TestClient must never prompt the developer to choose a real folder.
+    monkeypatch.setenv("GI_LOG_FIXTURES", str(tmp_path))
     store = Store(tmp_path)
     store.prepare()
     (tmp_path / "release.json").write_text(
         json.dumps({"version": "v0.11.0", "commit": "1" * 40})
     )
     return store
+
+
+def test_native_folder_dialog_saves_one_copy(appdir, monkeypatch):
+    from subprocess import CompletedProcess
+
+    from giwrvu.desktop import web as desktop
+
+    monkeypatch.delenv("GI_LOG_FIXTURES")
+    monkeypatch.setattr(desktop.sys, "platform", "darwin")
+    selected = appdir.home / "A folder with spaces"
+    selected.mkdir()
+    calls = []
+
+    def choose(args, **kw):
+        calls.append(args[0])
+        return CompletedProcess(args, 0, str(selected) + "\n")
+
+    monkeypatch.setattr(desktop.subprocess, "run", choose)
+    path = appdir.home / "exports" / "GI-Log-problem-test.zip"
+    path.write_bytes(b"demo")
+    desktop.export_file(path)
+    assert calls == ["/usr/bin/osascript", "/usr/bin/open"]
+    assert (selected / path.name).read_bytes() == b"demo"
+    assert not path.exists()
 
 
 def client(store, **options):
@@ -102,3 +128,44 @@ def test_identifier_guard_in_installed_app(appdir):
             assert "Nothing has been saved" in page.text
     with connect(appdir.db) as db:
         assert db.execute("SELECT count(*) FROM cases").fetchone()[0] == 0
+
+
+def test_wizard_test_speed_and_custom_timeout(appdir, monkeypatch):
+    from giwrvu.desktop import reader as tool
+    from giwrvu.extract.reader import Reading
+
+    calls = []
+
+    class Fake:
+        def read(self, text, context):
+            calls.append(context)
+            return Reading(frozenset())
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(tool.ReaderSetup, "open_test_reader", lambda self: Fake())
+    with client(appdir) as web:
+        web.post("/desktop/setup", data={"step": "4"})
+        assert web.post("/reader/test").status_code == 200
+        web.app.state.desktop.reader.wait()
+        assert calls == ["colon"] * 5
+        assert "seconds per note" in web.get("/reader/status").text
+        assert 5 <= web.app.state.reader.timeout <= 300
+        assert web.post("/reader/timeout", data={"seconds": "43"}).status_code == 200
+        assert web.app.state.reader.timeout == 43
+        assert web.post("/reader/timeout", data={"seconds": "0"}).status_code == 400
+    with client(appdir) as web:
+        assert web.app.state.reader.timeout == 43
+
+
+def test_settings_does_not_enable_unverified_reader(appdir):
+    from giwrvu.extract.local_reader import MODEL
+
+    folder = appdir.home / "models"
+    (folder / MODEL).write_bytes(b"damaged")
+    with client(appdir) as web:
+        web.post("/settings/reader", data={"folder": str(folder)})
+        web.app.state.reader.drain()
+        assert "does not match" in web.get("/reader/status").text.lower()
+        assert web.app.state.reader._reader(str(folder)) is None

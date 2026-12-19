@@ -366,6 +366,11 @@ def report(store, comment, version, commit):
             for r in db.execute("SELECT reader_state FROM case_readings")
             if r[0] in {"unavailable", "pending", "agreed", "disagreed"}
         )
+        prefs = dict(
+            db.execute(
+                "SELECT name,value FROM app_settings WHERE name IN ('desktop.seconds','desktop.timeout','reader.sha256')"
+            )
+        )
         enabled = bool(
             db.execute(
                 "SELECT 1 FROM app_settings WHERE name='reader.folder'"
@@ -378,7 +383,15 @@ def report(store, comment, version, commit):
         "chip": platform.machine(),
         "checks": checks(store),
         "flags": counts,
-        "second_reader": {"enabled": enabled, "states": states},
+        "second_reader": {
+            "enabled": enabled,
+            "states": states,
+            "seconds_per_note": float(prefs["desktop.seconds"])
+            if "desktop.seconds" in prefs
+            else None,
+            "timeout": int(prefs.get("desktop.timeout", 25)),
+            "hash_checked": "reader.sha256" in prefs,
+        },
         "description": text,
     }
     target = (
