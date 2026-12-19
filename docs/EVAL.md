@@ -97,7 +97,7 @@ The headline table gives exact matches on all 37. Excluding the combined entry g
 | 0.8B | 21/37 | 20/21 | 16 | 12 | 1 | 0 | 3 |
 | 4B | 25/37 | 25/25 | 12 | 6 | 3 | 1 | 2 |
 
-**What a second reader caught.** The frozen matcher and 4B agreed on 25 notes and were right on all 25. Their 12 disagreements contained all 5 matcher misses. The 4B reader got three of those five right. Both readers missed the other two.
+**What an AI double-check caught.** The frozen matcher and 4B agreed on 25 notes and were right on all 25. Their 12 disagreements contained all 5 matcher misses. The 4B reader got three of those five right. Both readers missed the other two.
 
 **Uncertainty.** The headline shows a 95% Wilson interval for each reader’s exact-match rate. The paired comparison counts only notes on which one reader was right and the other wrong, with matcher wins first. The two-sided exact McNemar results were 6 versus 3 (p = 0.5078) against 4B and 12 versus 1 (p = 0.0034) against 0.8B. These 37 notes cannot statistically distinguish the matcher from 4B. The rule fixed before scoring chose the matcher.
 

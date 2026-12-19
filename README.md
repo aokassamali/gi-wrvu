@@ -1,4 +1,4 @@
-# GI coding and wRVU tracker
+# GI Log
 
 This local project is for reviewing GI procedure codes and tracking work relative
 value units (wRVUs) against pay. It stores no patient data and does not provide
@@ -12,6 +12,12 @@ or Apple silicon. It includes a practice log and instructions for moving to
 a new Mac. The [support guide](docs/SUPPORT.md) covers local Medicare files,
 backup, recovery and privacy-safe diagnostics. Installations keep the log in
 the user's Library, outside the app and its replaceable releases.
+
+Sharing confirmed cases starts off. The [feedback guide](docs/SUPPORT.md#encrypted-feedback)
+explains the optional encrypted deliveries to Asad and the separate problem report.
+On Linux, try the installed Mac screens with `uv run --locked giwrvu preview-mac`.
+Open [the disposable preview](http://127.0.0.1:8011/). It uses synthetic data,
+never sends anything and removes its temporary log on Ctrl+C.
 
 ## Reader evaluation
 
@@ -64,8 +70,8 @@ uv run giwrvu serve --db private/demo-m5-1.sqlite3
 The ten synthetic cases use locally available Medicare files. With only the
 sample tables, the real code numbers have no matching work values. Review lets
 you resolve flags, edit lines, park cases, confirm drafts and reopen them.
-Only confirmed cases contribute to the confirmed total. Open Guide for the
-review guide and Settings to undo a saved “Right every time” choice. See the
+Only confirmed cases contribute to the confirmed total. Open More → Guide for the
+review guide and More → Settings → Advanced to undo a saved “Right every time” choice. See the
 [intake checks](docs/notes/M5a.md) and [current review walkthrough and flag counts](docs/notes/M5_1.md).
 
 ## Load and look up a fee schedule

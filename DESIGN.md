@@ -1,4 +1,4 @@
-# GI coding and wRVU tracker: design doc
+# GI Log design doc
  
 Dec 15, 2026 · @Asad
  
@@ -29,7 +29,7 @@ Each version is usable on its own, and v0 and v1 need nothing from her hospital.
 A case passes through seven steps, and only step 2 can involve the model.
  
 1. **Capture.** She types or pastes the day's cases, one per line, with site and date. No names or record numbers.
-2. **Extract.** The text becomes actions from a fixed catalog, for example "biliary stent placement, count 2, ducts: right and left hepatic". The rule matcher is primary. The optional second reader runs locally in the background after a draft is saved. Anything unrecognized is kept as "unmapped" and shown to her.
+2. **Extract.** The text becomes actions from a fixed catalog, for example "biliary stent placement, count 2, ducts: right and left hepatic". The rule matcher is primary. The optional AI double-check runs locally in the background after a draft is saved. Anything unrecognized is kept as "unmapped" and shown to her.
 3. **Code.** Each action maps to a candidate code and units through the reviewed action-to-code table.
 4. **Check.** Code applies the inclusion rules, the bundling-pair file, unit limits and required modifiers. Every change carries a reason she can read.
 5. **Value.** Code looks up work RVUs and applies the multiple-procedure rules according to her contract settings.
@@ -251,18 +251,18 @@ The month view shows W against the break-even W\* prorated to date.
  
 ## Interface
  
-The interface is a small web app served from her own laptop and opened in the browser.
+GI Log opens in a browser on her own laptop. The daily bar has Add cases, Review and Month. More opens Visits, Credentials, Guide, Settings and Accuracy. Add cases remembers the last saved site and procedure type. The preview does not change them.
  
 | Screen | What she does there | What it shows |
 | --- | --- | --- |
 | Add cases | Pastes text, drops a text file, or types cases one per line; picks site and date | A warning before saving if the text contains a long number or a full date |
 | Review | Confirms or edits each case; one key approves | One card per case: her words, the suggested codes, the reason for each change, wRVUs, and flags such as "unlisted" or "extent not stated" |
 | Accuracy | Checks confirmed readings by month | Agreement, disagreements, audit results, skipped checks and separate holdout results by review outcome |
-| Settings | Chooses a local models folder and manages saved phrases | Model file hash and personal wording by procedure type |
+| Settings | Chooses a local models folder and manages saved phrases | My setup starts open. This Mac, Help and Advanced open on demand. |
 | Month | Reads totals | Counts by procedure type, wRVUs against break-even, trend by month, and discrepancies once hospital reports exist |
 | Credentials | Records a payment, attaches a receipt | What is due and when, what each payment covered, education hours against each requirement |
  
-The Review screen matters most, because it is where a wrong code is caught before it reaches a claim. Its layout follows the mockup in docs/mockups/review.html, which uses made-up codes and values. A short guide appears on first use and stays available from a Help link, and every question on a card says in one line why it is asked. The screen never shows internal names such as variant, scope or attribute.
+The Review screen matters most, because it is where a wrong code is caught before it reaches a claim. Its layout follows the mockup in docs/mockups/review.html, which uses made-up codes and values. The short guide stays until she selects Got it. Help opens shortcuts and the colour key. Empty lists take no space. Included codes fold away unless a warning or question needs attention, and every question on a card says in one line why it is asked. The screen never shows internal names such as variant, scope or attribute.
  
 The app also teaches as it goes, because coding is not taught in training and she wants to understand her own credit. Three things serve that:
  
@@ -326,7 +326,7 @@ Exact match compares the displayed Done sets with the same plain-exam suppressio
 The app works with the model switched off.
  
 - **Stack:** Python 3.12, SQLite, FastAPI with server-rendered pages (Jinja and HTMX), pytest, uv. No JavaScript build step.
-- **Extraction order** starts with the rule matcher. The optional second reader may suggest actions for review.
+- **Extraction order** starts with the rule matcher. The optional AI double-check may suggest actions for review.
 - **The model's one job** is to return four JSON lists of action IDs. A grammar limits IDs to the procedure type, with temperature zero. Only the engine assigns codes and values.
 - **Model access** uses one Q4_K_M GGUF on Linux, Intel and Apple silicon. The app owns an authenticated llama.cpp process on loopback with logging disabled. The Mac app checks the release hash before use and can measure the local timeout on five synthetic entries. See the [reader guide](docs/LOCAL_READER.md).
 - **Reader choice** was settled at M6b-8. Keep the matcher primary and retain the unchanged Qwen3.5-4B v2.1 20k adapter for M6c.
@@ -336,7 +336,7 @@ The app works with the model switched off.
  
 ### Reader benchmark and fine-tuned model
  
-**M6b-8 decision.** The M6b-7 freeze is released. The matcher remains the primary reader. Keep Qwen3.5-4B, v2.1 trained on 20,000 synthetic notes, unchanged for use as the second reader in M6c. Retire Qwen3.5-0.8B from default paths and retain its historical results. No further training or sealed scoring is part of this decision.
+**M6b-8 decision.** The M6b-7 freeze is released. The matcher remains the primary reader. Keep Qwen3.5-4B, v2.1 trained on 20,000 synthetic notes, unchanged for use as the AI double-check in M6c. Retire Qwen3.5-0.8B from default paths and retain its historical results. No further training or sealed scoring is part of this decision.
 
 [The frozen comparison](docs/notes/M6b7.md) put the matcher first on the physician's 37 fresh notes and last on the synthetic benchmark. The ranking of the matcher against each model reversed. With type, the 4B model led the 0.8B model on both sets.
 
@@ -354,7 +354,7 @@ The 37 notes are now development data. The sealed synthetic set stays closed. Fr
  
 **Readers compared.** The rule matcher; a small open model used as it comes; the same model fine-tuned on generated training notes; and a small classifier. Training notes use a separate phrase bank, split from the test bank by phrase.
  
-**Role in the app.** The second reader can suggest procedures for text with no match. A disagreement with the matcher goes to the physician for review. Only the coding engine picks codes.
+**Role in the app.** The AI double-check can suggest procedures for text with no match. A disagreement with the matcher goes to the physician for review. Only the coding engine picks codes.
  
 **Learning from use.** Each new case records the original catalog hash including personal phrases and the model file hash when a second answer is available. A procedure type she supplies after an abstention enables a like-for-like comparison. The original abstention stays in corrections. Keep actions included in another line, record removed actions separately and mark each final action as `read`, `default` or `manual`. A manual addition starts as unwritten. Marking it written offers to remember selected words for that procedure type. Deleting a phrase affects subsequent cases. Her local dictionary never changes the repository catalog.
 
@@ -364,24 +364,24 @@ The 37 notes are now development data. The sealed synthetic set stays closed. Fr
  
 ### Support from a distance
  
-She will use the app in another city, so problems and feedback have to travel without anyone looking over her shoulder, and without patient text leaving the laptop.
+The installed app offers two separate choices. A report shares technical details once. Confirmed-case sharing requires explicit consent and starts off. Both paths encrypt locally to Asad’s pinned public key before upload.
  
 - **Rehearsal.** Every release is installed first on a spare Mac from a clean user account, and the test suite runs on a Mac build machine on every change.
 - **Self-check.** A command and a Settings button check the database, migrations, reference data, model file, backup and disk encryption, and say in plain words what is wrong.
-- **Problem report.** "Report a problem" writes one file she sends by message or email: app and system versions, the self-check, recent error logs, counts of flags and of how often each control is used, and her own comment. It contains no case text, notes, amounts or file names. Logs are written that way from the start.
-- **Feedback.** A "Feedback" link on every screen saves a short note tied to that screen. Notes travel in the problem report.
-- **Updates.** Opening the installed app checks for a newer stable GitHub release. She chooses Update now or Later before editing. Automatic installation is opt-in. The updater stages a fresh environment and verifies release assets, backs up the database, migrates and reopens with automatic recovery if startup fails. The installed app uses the internet only for this check, updates and pinned model downloads. None of these requests includes case data or personal settings.
-- **Training pack.** Sending case text and her corrections for retraining is a separate, explicit export that she chooses each time. Nothing is sent by default.
+- **Problem report.** Save problem ZIP and Send to Asad use the same archive of version information, technical checks, aggregate counts, recent events and an optional restricted comment. It excludes case text, personal phrases, amounts and file names. Logs are written that way from the start.
+- **Delivery.** The token lives in the Mac Keychain. GI Log checks the pinned private repository before creating each encrypted file. The receiver decrypts locally under `private/feedback/`. Only the public recipient is part of the release.
+- **Updates.** Opening the installed app checks for a newer stable GitHub release. She chooses Update now or Later before editing. Automatic installation is opt-in. The updater stages a fresh environment and verifies release assets, backs up the database, migrates and reopens with automatic recovery if startup fails. Update checks and downloads include no case data or personal settings.
+- **Confirmed-case sharing.** She can inspect the queue, opt in and pause. On opt-in and on open, scan the confirmed export again. Hold back any identifier warning. Encrypt eligible readings, review outcomes, saved phrase markers, holdouts and version information. Omit service dates, sites, private comments and finances. Save a receipt only on successful creation. Retry unsent versions on open. A restored log needs new consent. The local CSV export remains a separate choice.
  
  
 ## Privacy rules
  
-The app is built so that patient identifiers have nowhere to go and nothing leaves the laptop.
+Keep all patient identifiers out of GI Log. Case sharing is off until she chooses it.
  
 1. **No identifier fields.** No table has a name, record number or birth date column.
 2. **Imports drop identifiers.** Any imported column that looks like an ID or account number is discarded before the data is stored.
 3. **Free text is checked.** Possible names, record numbers, long digit runs and full dates trigger a warning before saving. Detection is a precaution and can miss identifiers.
-4. **Local only.** Local model, local database, no telemetry, and the data folder must not sit in a cloud-synced location.
+4. **Local by default.** The model and database stay local. Keep the data folder out of cloud sync. There is no telemetry. Only the two encrypted deliveries described above can send feedback to Asad.
 5. **Date precision is a setting.** Day, month or year, changeable later without losing data already stored at a coarser level.
 6. **Synthetic test data.** The repository has only synthetic examples. A developer checkout uses a git-ignored `private/` folder. The installed app keeps its data under `~/Library/Application Support/GI Log/` and uses a separate database for practice.
  
@@ -453,7 +453,7 @@ The first Codex batch is M0 to M2; each milestone is one small session with a te
 | M3 | wRVU calculator for a coded case, in both credit modes | Endoscopic families, multiple-procedure rule | Hand-worked examples match to 0.01 |
 | M4 | Action catalog, action-to-code table, the twelve rules, rule matcher, coverage report | Most extensive service, units, inclusion | The ten golden examples produce the draft codes; the coverage report runs on the 1,055 texts |
 | M5 | Case log and the four-screen interface, Review first | Screening vs diagnostic, discontinued procedures | A pasted day of cases can be reviewed in the browser: her text beside the codes, unsure items flagged, clear cases confirmed in bulk, flagged cases resolved one by one, and a confirmed case reopened |
-| M6 | M6a benchmarks the matcher. M6b compares it with trained readers. M6c adds Qwen3.5-4B as a second reader alongside the primary matcher | Why model output is constrained | A side-by-side report scores model and rule matcher on the golden set |
+| M6 | M6a benchmarks the matcher. M6b compares it with trained readers. M6c adds Qwen3.5-4B as an AI double-check alongside the primary matcher | Why model output is constrained | A side-by-side report scores model and rule matcher on the golden set |
 | M7 | Month view, pay math, call weeks, the monthly review, complex-case notes, a print summary, quick lookup | Productivity pay | Month totals and break-even match a spreadsheet check |
 | M8 | Clinic visits, consults and the 2027 visit-complexity modifier | Visit levels | Visits add to the month total |
 | M9 | Hospital monthly figures entered by hand and compared; optional line-by-line import | Billed vs performed | A month with hospital figures shows the gap in cases, wRVUs and pay; a synthetic line report produces a discrepancy list |
