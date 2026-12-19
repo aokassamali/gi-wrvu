@@ -1,0 +1,104 @@
+"""Exercise the installed pages with isolated data and offline services."""
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from giwrvu.desktop.storage import Store
+from giwrvu.desktop.web import Desktop
+from giwrvu.intake import connect
+from giwrvu.web.app import create_app
+
+
+@pytest.fixture
+def appdir(tmp_path):
+    store = Store(tmp_path)
+    store.prepare()
+    (tmp_path / "release.json").write_text(
+        json.dumps({"version": "v0.11.0", "commit": "1" * 40})
+    )
+    return store
+
+
+def client(store, **options):
+    state = Desktop(store, store.home, options, lambda: None)
+    return TestClient(create_app(store.db, desktop=state))
+
+
+def test_open_only_update_and_resume_wizard(appdir):
+    with client(appdir, available=["v0.12.0", "Friendlier buttons"]) as web:
+        start = web.get("/")
+        assert "Friendlier buttons" in start.text and "Later" in start.text
+        assert web.post("/add").status_code == 409
+        assert "Welcome" in web.post("/desktop/later").text
+        assert web.post("/desktop/setup", data={"step": 2}).url.path == "/setup"
+        assert web.post("/desktop/update").status_code == 409
+    with client(appdir) as web:
+        assert "What to paste" in web.get("/").text
+        for step in [3, 4, 5, 6, 7]:
+            page = web.post("/desktop/setup", data={"step": step})
+            assert page.status_code == 200
+        assert web.get("/").url.path == "/add"
+        page = web.get("/settings").text
+        for part in (
+            "v0.11.0",
+            "1111111",
+            "Back up now",
+            "Restore from a backup",
+            "Report a problem",
+            "Open setup",
+            "Try demo",
+            "Test second reader",
+        ):
+            assert part in page
+        assert web.post("/desktop/backup").status_code == 200
+        assert len(appdir.backups()) == 1
+        assert web.post("/desktop/auto", data={"auto": "yes"}).status_code == 200
+        problem = web.post("/desktop/report", data={"comment": "The page is blank"})
+        assert problem.status_code == 200
+        assert len(list((appdir.home / "exports").glob("*problem*.zip"))) == 1
+        assert (
+            web.post("/desktop/restore", data={"file": "../test.zip"}).status_code
+            == 400
+        )
+        assert (
+            web.post(
+                "/desktop/restore", data={"file": appdir.backups()[0].name}
+            ).status_code
+            == 200
+        )
+        assert (
+            json.loads((appdir.home / "request.json").read_text())["operation"]
+            == "restore"
+        )
+
+
+def test_demo_has_separate_data_and_cannot_restore_or_export_real_data(appdir):
+    from giwrvu.desktop.server import session
+
+    state = Desktop(appdir, appdir.home, {"demo": True}, lambda: None)
+    with TestClient(session(state)) as web:
+        assert "Synthetic examples" in web.get("/review").text
+        assert web.post("/desktop/backup").status_code == 403
+        assert web.post("/desktop/export").status_code == 403
+    with connect(appdir.db) as db:
+        assert not db.execute("SELECT 1 FROM cases").fetchone()
+    assert (appdir.home / "demo" / "demo.sqlite3").is_file()
+
+
+def test_identifier_guard_in_installed_app(appdir):
+    with client(appdir) as web:
+        for text in ("Jordan Fairvale", "MRN: 1234", "02/12/2027"):
+            page = web.post(
+                "/add",
+                data={
+                    "text": text,
+                    "site_id": 1,
+                    "context": "colon",
+                    "service_date": "2027-01-10",
+                },
+            )
+            assert "Nothing has been saved" in page.text
+    with connect(appdir.db) as db:
+        assert db.execute("SELECT count(*) FROM cases").fetchone()[0] == 0

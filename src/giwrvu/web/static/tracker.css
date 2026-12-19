@@ -618,3 +618,13 @@ dialog h2 { margin: 0; font-size: 18px; }
   .accuracy-summary > div { padding: 8px 12px; }
   nav.wrap { height: auto; flex-wrap: wrap; padding-block: 9px; }
 }
+
+.welcome { max-width: 650px; margin: 6vh auto; padding: 28px 36px; }
+.welcome h1 { font-size: 27px; letter-spacing: -.5px; }
+.welcome h2 { font-size: 18px; }
+.welcome .bar { padding: 12px 0; }
+.welcome p { font-size: 16px; line-height: 1.55; }
+.welcome .words { border-left: 3px solid var(--accent); padding: 10px 16px; background: var(--bg); }
+.welcome progress, .reader-status progress { width: 100%; accent-color: var(--accent); }
+#report + form textarea { display:block; width:100%; margin:8px 0; font:inherit; }
+details summary { color: var(--accent); cursor:pointer; }

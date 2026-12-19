@@ -27,7 +27,13 @@ from giwrvu.settings import PROJECT_ROOT, load_settings
 DEMO_SITE = "Demo site"
 
 
-def _reference_data(root: Path, database: Path) -> str:
+def _reference_data(root: Path, database: Path, *, synthetic_only=False) -> str:
+    if synthetic_only:
+        sample = root / "sample"
+        load_fee_schedule(sample / "fee_schedule.csv", database, "SAMPLE")
+        load_ptp_edits([sample / "ptp_edits.csv"], database, "2099Q1")
+        load_unit_limits(sample / "unit_limits.csv", database, "2099Q1")
+        return "SAMPLE"
     folder = root / "private/refdata"
     release = DEFAULT_RELEASE
     try:
@@ -37,11 +43,7 @@ def _reference_data(root: Path, database: Path) -> str:
     except FileNotFoundError:
         archive = folder / f"{release}.zip"
         if not archive.is_file():
-            sample = root / "sample"
-            load_fee_schedule(sample / "fee_schedule.csv", database, "SAMPLE")
-            load_ptp_edits([sample / "ptp_edits.csv"], database, "2099Q1")
-            load_unit_limits(sample / "unit_limits.csv", database, "2099Q1")
-            return "SAMPLE"
+            return _reference_data(root, database, synthetic_only=True)
         with TemporaryDirectory() as tmp, ZipFile(archive) as zipfile:
             zipfile.extractall(tmp)
             load_fee_schedule(find_source(Path(tmp), release), database, release)
@@ -70,7 +72,9 @@ def demo_settings(root: Path, database: Path):
     return golden["cases"], settings
 
 
-def seed(database: Path, root: Path = PROJECT_ROOT) -> tuple[int, str]:
+def seed(
+    database: Path, root: Path = PROJECT_ROOT, *, synthetic_only=False
+) -> tuple[int, str]:
     default = root / DATABASE_PATH
     if database.resolve() == default.resolve() or (
         database.exists() and default.exists() and database.samefile(default)
@@ -83,7 +87,7 @@ def seed(database: Path, root: Path = PROJECT_ROOT) -> tuple[int, str]:
         ).fetchone()
         if not site:
             raise ValueError("Choose a separate demo database.")
-    release = _reference_data(root, database)
+    release = _reference_data(root, database, synthetic_only=synthetic_only)
     day = date(2099 if release == "SAMPLE" else 2027, 1, 12)
     examples, settings = demo_settings(root, database)
     catalog = load_catalog(root / "catalog")

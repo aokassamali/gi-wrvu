@@ -23,6 +23,9 @@
       {% endfor %}
     </nav>
   </header>
-  <main class="wrap">{% block content %}{% endblock %}</main>
+  <main class="wrap">
+    {% if desktop and desktop.message %}<p class="panel" role="status">{{ desktop.message }}</p>{% endif %}
+    {% if desktop and demo %}<form method="post" action="/desktop/demo"><button>Leave demo</button></form>{% endif %}
+    {% block content %}{% endblock %}</main>
 </body>
 </html>

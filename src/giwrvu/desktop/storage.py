@@ -131,7 +131,7 @@ class Store:
             (stage / "archive").replace(dest)
         return dest
 
-    def restore(self, archive, *, move=False):
+    def restore(self, archive, *, move=False, rollback=False):
         """Run with the server stopped. Stage, validate and migrate before the swap."""
         with TemporaryDirectory(dir=self.home) as temp:
             stage = Path(temp) / "incoming"
@@ -163,14 +163,16 @@ class Store:
                         raise ValueError("Damaged backup.")
             path = stage / DATABASE
             validate(path)
-            migrate(path)
+            if not rollback:
+                migrate(path)
             if move:
                 with connect(path) as db:
                     db.execute(
                         "DELETE FROM app_settings WHERE name IN ('reader.folder','reader.sha256')"
                     )
             validate(path)
-            self.backup("before")
+            if not rollback:
+                self.backup("before")
             if self.spare.exists():
                 shutil.rmtree(self.spare)
             self.data.rename(self.spare)

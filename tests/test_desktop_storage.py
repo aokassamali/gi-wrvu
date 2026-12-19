@@ -131,3 +131,13 @@ def test_problem_zip_and_logs_exclude_values_and_error_messages(tmp_path):
             and "ValueError" in output
             and "v1.0.0" in output
         )
+
+
+def test_missing_reference_archive_leaves_data_untouched(tmp_path):
+    from giwrvu.desktop.reference import load_local
+
+    store = Store(tmp_path)
+    store.prepare()
+    with pytest.raises(FileNotFoundError):
+        load_local(store)
+    validate(store.db)

@@ -1,0 +1,228 @@
+"""One foreground owner for browser sessions, orderly shutdown and recovery."""
+
+import fcntl
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+from threading import Thread
+
+from giwrvu.desktop import updates
+from giwrvu.desktop.storage import Store, atomic
+from giwrvu.desktop.support import log
+from giwrvu.intake import connect
+
+ROLLBACK = "The update could not finish. Your previous version and data are back."
+
+
+def browse(url):
+    if sys.platform == "darwin" and not os.environ.get("GI_LOG_FIXTURES"):
+        subprocess.Popen(["/usr/bin/open", url])
+
+
+def check(installed, fixtures):
+    results = []
+
+    def read():
+        try:
+            results.append(updates.available(installed, fixtures))
+        except Exception:  # noqa: BLE001 - an offline launch must still work
+            results.append(None)
+
+    job = Thread(target=read, daemon=True)
+    job.start()
+    job.join(3.5)
+    return results[0] if results else None
+
+
+class Launcher:
+    def __init__(self, home):
+        self.home = home
+        self.store = Store(home)
+        self.stopped = False
+        self.process = None
+        self.ready = home / "ready"
+        self.request = home / "request.json"
+        self.fixtures = (
+            Path(os.environ["GI_LOG_FIXTURES"])
+            if os.environ.get("GI_LOG_FIXTURES")
+            else None
+        )
+
+    def stop(self, *_):
+        self.stopped = True
+        if self.process and self.process.poll() is None:
+            self.process.terminate()
+
+    def server(self, options):
+        """Do not mark an update complete until the new process has served its home page."""
+        home = self.home
+        self.ready.unlink(missing_ok=True)
+        self.request.unlink(missing_ok=True)
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        url = f"http://127.0.0.1:{port}/"
+        atomic(home / "open.json", json.dumps(options))
+        self.process = subprocess.Popen(
+            [
+                home / "current/.venv/bin/python",
+                "-I",
+                "-m",
+                "giwrvu.desktop.server",
+                home,
+                str(port),
+            ],
+            cwd=home,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        start = time.monotonic()
+        while self.process.poll() is None and time.monotonic() - start < 90:
+            if self.ready.exists():
+                marker = home / "pending.json"
+                if marker.exists():
+                    marker.replace(home / "rollback.json")
+                atomic(home / "url", url)
+                browse(url)
+                self.process.wait()
+                (home / "url").unlink(missing_ok=True)
+                if (
+                    self.request.exists()
+                    and not self.stopped
+                    and self.process.returncode == 0
+                ):
+                    return json.loads(self.request.read_text())
+                if (
+                    self.process.returncode not in (0, -signal.SIGTERM)
+                    and not self.stopped
+                ):
+                    raise RuntimeError("GI Log stopped.")
+                return None
+            time.sleep(0.1)
+        if self.process.poll() is None:
+            self.process.terminate()
+            self.process.wait(timeout=10)
+        raise RuntimeError("Unable to open the new version.")
+
+    def update(self, tag):
+        backup = self.store.backup("update")
+        folder = updates.fetch(self.home, tag, self.fixtures)
+        # Run release-specific preflight while the old store is still untouched.
+        subprocess.run(
+            [
+                folder / ".venv/bin/python",
+                "-I",
+                "-m",
+                "giwrvu.desktop.install",
+                self.home,
+                folder,
+                "--update",
+            ],
+            cwd=folder,
+            check=True,
+            timeout=1200,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        updates.begin(self.store, folder, backup)
+        log(self.store, "update")
+
+    def run(self):
+        signal.signal(signal.SIGTERM, self.stop)
+        signal.signal(signal.SIGINT, self.stop)
+        home = self.home
+        info = ROLLBACK if updates.recover(self.store) else ""
+        self.store.prepare()
+        log(self.store, "start")
+        try:
+            self.store.daily()
+        except Exception as exc:  # noqa: BLE001
+            log(self.store, "error", exc)
+            info = "The daily backup failed. Check free space and use Back up now."
+        release = json.loads((home / "current/release.json").read_text())
+        available = None if info else check(release["version"], self.fixtures)
+        with connect(self.store.db, read_only=True) as db:
+            auto = db.execute(
+                "SELECT 1 FROM app_settings WHERE name='desktop.auto' AND value='yes'"
+            ).fetchone()
+        action = {"operation": "update"} if available and auto else {}
+        demo = False
+        while not self.stopped:
+            op = action.get("operation")
+            try:
+                if op == "update" and available:
+                    self.update(available[0])
+                    info = "GI Log was updated. A backup was saved."
+                    available = None
+                if op == "demo":
+                    demo = not demo
+                if op in {"restore", "import"}:
+                    source = (
+                        home / "incoming.zip"
+                        if op == "import"
+                        else home / "backups" / action["file"]
+                    )
+                    if op == "restore" and source not in self.store.backups():
+                        raise ValueError("Unknown backup.")
+                    self.store.restore(source, move=op == "import")
+                    info = "Your data was restored. A copy of the previous log is in Backups."
+                    log(self.store, op)
+                if op == "rollback":
+                    (home / "rollback.json").rename(home / "pending.json")
+                    self.store.backup("before")
+                    updates.recover(self.store)
+                    info = "Previous version and its data restored. Your newer data is in Backups."
+            except Exception as exc:  # noqa: BLE001 - no exception messages in the log
+                log(self.store, "error", exc)
+                updates.recover(self.store)
+                info = (
+                    ROLLBACK
+                    if op == "update"
+                    else "Could not restore that copy. Your original log is still here."
+                )
+                available = None
+            finally:
+                (home / "incoming.zip").unlink(missing_ok=True)
+            if self.stopped:
+                break
+            try:
+                action = self.server(
+                    {"demo": demo, "available": available, "message": info}
+                )
+            except Exception as exc:
+                log(self.store, "error", exc)
+                if not updates.recover(self.store):
+                    raise
+                log(self.store, "rollback")
+                info = ROLLBACK
+                action = {}
+                available = None
+                continue
+            if not action:
+                break
+            info = ""
+            if action["operation"] != "update":
+                available = None
+        log(self.store, "stop")
+
+
+def main():
+    home = Path(sys.argv[1])
+    os.umask(0o077)
+    with (home / "lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if (home / "url").exists():
+                browse((home / "url").read_text())
+            return
+        Launcher(home).run()
+
+
+if __name__ == "__main__":
+    main()

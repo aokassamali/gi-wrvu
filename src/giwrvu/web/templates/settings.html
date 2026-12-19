@@ -2,6 +2,7 @@
 {% block content %}
   <div class="bar"><h1>Settings</h1></div>
   {% if error %}<p class="resolve" role="alert">{{ error }}</p>{% endif %}
+  {% if support %}{% include "support.html" %}{% endif %}
   <h2 class="group" id="contract">Contract</h2>
   <form class="panel preferences" method="post" action="/settings/contract" autocomplete="off">
     <div class="fields">
@@ -62,6 +63,7 @@
     </div>
   </form>
   <h2 class="group" id="reader">Second reader</h2>
+  {% if support %}{% include "reader_setup.html" %}{% endif %}
   <form class="panel preferences" method="post" action="/settings/reader" autocomplete="off">
     <label>Local models folder
       <input name="folder" value="{{ reader.get('reader.folder','') }}" placeholder="Leave empty to use only the first reader">

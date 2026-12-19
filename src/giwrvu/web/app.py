@@ -67,6 +67,7 @@ def create_app(
     root: Path = PROJECT_ROOT,
     second_reader=None,
     reader_timeout=25,
+    desktop=None,
 ) -> FastAPI:
     database = database or root / DATABASE_PATH
     initialize(database)
@@ -74,7 +75,23 @@ def create_app(
         demo = bool(
             db.execute("SELECT 1 FROM sites WHERE name=?", (DEMO_SITE,)).fetchone()
         )
-    settings = demo_settings(root, database)[1] if demo else load_settings(root)
+    settings = (
+        demo_settings(root, database)[1]
+        if demo
+        else load_settings(root, data=desktop.store.data if desktop else None)
+    )
+    if desktop and not demo:
+        with connect(database) as db:
+            prefs = dict(
+                db.execute(
+                    "SELECT name,value FROM app_settings WHERE name LIKE 'desktop.%'"
+                )
+            )
+        settings = replace(
+            settings,
+            date_precision=prefs.get("desktop.precision", settings.date_precision),
+        )
+        reader_timeout = int(prefs.get("desktop.timeout", reader_timeout))
     catalog = load_catalog(root / "catalog")
     reviewer = Review(database, catalog, settings)
     picker = Picker(catalog)
@@ -117,7 +134,18 @@ def create_app(
                 origin and origin != f"http://{request.headers['host']}"
             ) or request.headers.get("sec-fetch-site") == "cross-site":
                 return PlainTextResponse("Use the local Add cases page.", 403)
-        response = await call_next(request)
+        if desktop and (guard := desktop.guard(request)):
+            return guard
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            if not desktop:
+                raise
+            desktop.error(exc)
+            response = PlainTextResponse(
+                "GI Log could not finish. Go back to Settings to report the problem.",
+                500,
+            )
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "same-origin"
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -162,6 +190,7 @@ def create_app(
                 no_match=FLAGS["needs:unmapped"].sentence,
                 levels=LEVELS,
                 demo=demo,
+                desktop=desktop,
                 release=current_settings().fee_schedule_release
                 if demo
                 else settings.fee_schedule_release,
@@ -172,6 +201,11 @@ def create_app(
 
     @app.get("/")
     def home():
+        if desktop and not demo:
+            if desktop.available:
+                return RedirectResponse("/update", 303)
+            if desktop.step <= 6:
+                return RedirectResponse("/setup", 303)
         with connect(database) as db:
             filled = db.execute("SELECT 1 FROM cases LIMIT 1").fetchone()
         return RedirectResponse("/review" if filled else "/add", 303)
@@ -356,6 +390,7 @@ def create_app(
             saved=saved,
             model_name=MODEL,
             reader=reader,
+            support=desktop.settings() if desktop and not demo else None,
             aliases=aliases,
             contract=contract,
             month_names=month_name,
@@ -540,6 +575,8 @@ def create_app(
     )
 
     register_credentials(app, database, root, render)
+    if desktop:
+        desktop.register(app, render, worker)
 
     return app
 

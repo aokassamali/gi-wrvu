@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block content %}
+<section class="panel welcome">
+<span class="pill">Update available · {{ version }}</span>
+<h1>What changed in GI Log</h1>
+<p class="words">{{ changes }}</p>
+<p>Update now saves a backup first. GI Log will reopen when it’s ready.</p>
+<form method="post" action="/desktop/update" class="form-end"><button formaction="/desktop/later">Later</button><button class="primary">Update now</button></form>
+</section>{% endblock %}
