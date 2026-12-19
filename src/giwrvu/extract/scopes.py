@@ -6,7 +6,7 @@ from dataclasses import replace
 from giwrvu.catalog import SPECIAL
 from giwrvu.engine.models import Reason, Unmapped
 from giwrvu.extract.clinical_phrases import contextual_hits, diagnosis_hits
-from giwrvu.extract.phrases import BASE, SEGMENT_END, STOP, split_phrases
+from giwrvu.extract.phrases import BASE, SEGMENT_END, STOP, TODAY, split_phrases
 
 SP = re.compile(r"\b(?:s/p|sp|status[ \t]+post)\b", re.IGNORECASE)
 PAST = re.compile(
@@ -20,7 +20,15 @@ PLAN = re.compile(
     re.IGNORECASE,
 )
 WHOLE = re.compile(
-    r"\b(?:aborted|failed cannulation|unable to pass the scope|unable to reach the papilla|cancelled)\b",
+    r"\b(?:aborted|failed cannulation|cancelled)\b",
+    re.IGNORECASE,
+)
+ACCESS_FAILURE = re.compile(
+    r"\b(?:unable to (?:go past|reach|pass|advance)|could not reach)\b", re.IGNORECASE
+)
+REMOVAL_TOOL = re.compile(
+    r"\b(?:removal|removed|pulled)(?:[ \t]+of[ \t]+(?:the[ \t]+)?stent)?"
+    r"[ \t]+(?:with\b|w/)[ \t]*(?P<tool>(?:bx|biopsy)[ \t]+forceps?|snare|rat[ -]tooth(?:[ \t]+forceps?)?)\b",
     re.IGNORECASE,
 )
 QUOTED = re.compile(r"""["“][^"”\n]*["”]|(?<!\w)['‘][^'’\n]*['’](?!\w)""")
@@ -75,6 +83,11 @@ def timing(reader, original, text, context, case_year=None):
     # First read outside all tentative spans so an earlier word cannot switch
     # procedure type for the rest of the case.
     text = COLUMN.sub(lambda m: " " * len(m[0]), text)
+    # Exclude a named tool before either the tentative history pass or today's
+    # pass can mistake it for a procedure. Preserve all original offsets.
+    text = REMOVAL_TOOL.sub(
+        lambda m: m[0][: -len(m["tool"])] + " " * len(m["tool"]), text
+    )
     plans = plan_spans(text)
     active = mask(text, plans)
     outside, spans = reader.index.separate_history(active)
@@ -124,7 +137,8 @@ def timing(reader, original, text, context, case_year=None):
             today.append(past)
         else:
             history.append(past)
-    return mask(active, [h.span for h in history]), history, planned, today
+    current = mask(active, [h.span for h in history])
+    return TODAY.sub(lambda m: " " * len(m[0]), current), history, planned, today
 
 
 def qualify_time(result):
@@ -243,6 +257,20 @@ def whole_exam(text, phrases):
     hits = {m.span() for m in WHOLE.finditer(text) if m.start() not in scoped}
     # The catalog recognizes several equivalent failed-cannulation phrases.
     hits.update(p.failed_exam for p in phrases if p.failed_exam)
+    attempts = {p.context: p.access_failure for p in phrases if p.access_failure}
+    if ercp := attempts.pop("ercp", None):
+        hits.add(ercp)
+    for part in phrases:
+        if marker := attempts.get(part.context):
+            # Other exams remain performed. Give the attempt control a
+            # subject even when the exam itself came from the sheet.
+            for i, a in enumerate(part.actions):
+                if a.action_id == BASE.get(part.context):
+                    part.actions[i] = replace(
+                        a,
+                        span=a.span or marker,
+                        extra_flags=(*a.extra_flags, "check:attempted"),
+                    )
     for span in sorted(hits):
         p = next((p for p in phrases if p.start <= span[0] < p.end), None)
         if not p:
@@ -266,6 +294,7 @@ def diagnosis_only(result, text):
     if (
         not result.context
         or result.interrupted
+        or "check:attempted" in result.flags
         or NORMAL.search(text)
         or "needs:incomplete_exam" in result.flags
         or any(

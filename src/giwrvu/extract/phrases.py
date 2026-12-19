@@ -17,6 +17,8 @@ HISTORY_MARKER = re.compile(
 )
 # A decimal point inside a measurement is not a full stop.
 SEGMENT_END = re.compile(r"[\r\n|;]|(?<!\d)\.|\.(?!\d)")
+TODAY = re.compile(r"\b(?:here[ \t]+for|presents[ \t]+for|now)\b", re.IGNORECASE)
+HISTORY_END = re.compile(SEGMENT_END.pattern + "|" + TODAY.pattern, re.IGNORECASE)
 STOP = re.compile(
     r"\b(?:with|w|and|for|of|the|a|an|sp|s/p|hx|in|on|to|x|from|post|was|is|at|by|status)\b",
     re.IGNORECASE,
@@ -84,6 +86,7 @@ class Phrase:
     covered: list[Span] = field(default_factory=list)
     anatomy: list[Span] = field(default_factory=list)
     failed_exam: Span | None = None
+    access_failure: Span | None = None
 
     @property
     def start(self):
@@ -182,8 +185,11 @@ class AliasIndex:
         self.patterns = {name: [] for name in (*BASE, "any")}
         self.vocabulary = {"removed", *PROCEDURES, "flex", "sig"}
         history_starts = [HISTORY_MARKER.pattern]
+        other_patterns = set()
         for alias in catalog.aliases:
             words = WORD.findall(alias.pattern.casefold())
+            if alias.context != "egd":
+                other_patterns.add(tuple(words))
             self.vocabulary.update(words)
             self.patterns[alias.context].append((words, alias))
             # Keep a whole indication together when the marker is inside it.
@@ -192,6 +198,10 @@ class AliasIndex:
                 pattern = r"[ \t]+".join(map(re.escape, alias.pattern.split()))
                 history_starts.append(rf"\b{pattern}\b")
         self.history_start = re.compile("|".join(history_starts), re.IGNORECASE)
+        self.egd_only = {}
+        for words, alias in self.patterns["egd"]:
+            if tuple(words) not in other_patterns:
+                self.egd_only.setdefault(words[0], []).append((words, alias))
 
     def separate_history(self, text: str) -> tuple[str, list[Span]]:
         """Mask earlier segments without shifting offsets in the current case."""
@@ -201,7 +211,7 @@ class AliasIndex:
             if spans and marker.start() < spans[-1][1]:
                 continue
             start = marker.start()
-            boundary = SEGMENT_END.search(text, marker.end())
+            boundary = HISTORY_END.search(text, marker.end())
             end = boundary.start() if boundary else len(text)
             end = start + len(text[start:end].rstrip())
             spans.append((start, end))
@@ -222,7 +232,7 @@ class AliasIndex:
         limit = 2 if len(pattern) >= 7 and word[0] == pattern[0] else 1
         return _close(word, pattern, limit)
 
-    def hits(self, phrase: Phrase, context: str | None) -> list[Hit]:
+    def hits(self, phrase: Phrase, context: str | None, *, infer=False) -> list[Hit]:
         tokens = phrase.tokens
         candidates = []
         groups = (context, "any") if context else ("any",)
@@ -247,6 +257,22 @@ class AliasIndex:
 
         # A longer general phrase can contain a shorter context-specific one.
         # Resolve overlaps before returning the remaining hits in text order.
+        # A known EUS entry may also name an upper action or indication.
+        # Protect EUS spans, then let a longer borrowed indication win over
+        # a general word. Borrowed wording never votes on procedure type.
+        if context == "eus" and not infer:
+            native = [h for h in candidates if h.alias.context == "eus"]
+            for i, token in enumerate(tokens):
+                for pattern, alias in self.egd_only.get(token.word, ()):
+                    chunk = tokens[i : i + len(pattern)]
+                    if [t.word for t in chunk] != pattern or any(
+                        t.corrected for t in chunk
+                    ):
+                        continue
+                    if not any(
+                        h.start < chunk[-1].end and token.start < h.end for h in native
+                    ):
+                        candidates.append(Hit(alias, token.start, chunk[-1].end, False))
         candidates.sort(
             key=lambda h: (h.start - h.end, h.alias.context == "any", h.fuzzy)
         )

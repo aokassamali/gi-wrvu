@@ -119,6 +119,7 @@ ACTIONS = {
     "needs:primary": "Check for a missing action or remove the line.",
     "needs:unit_limit_exceeded": "Check the units across all lines and correct them in Edit codes.",
     "check:attempted": "Leave No selected unless you choose to count it.",
+    "check:default_held": "Choose Yes or No for this case.",
     "check:sp_read_as_done": "Use Looks right or Right every time.",
     "check:planned_mention": "Review the step under Planned.",
     "check:diagnosis_only": "Check the exam or use Edit codes.",

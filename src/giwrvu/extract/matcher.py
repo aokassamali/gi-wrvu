@@ -53,6 +53,10 @@ SIZE_UNITS = ("mm", "cm", "fr")
 DIMENSION = rf"{NUMBER}(?:\s*[-–]\s*{NUMBER})*\s*(?:{'|'.join(SIZE_UNITS)})"
 SIZE = re.compile(rf"\bx?{DIMENSION}(?:\s*[x×]\s*{DIMENSION})*\b", re.IGNORECASE)
 DUCT = re.compile(r"\b(biliary|bile duct|cbd|hepatic|pd|pancreatic)\b", re.IGNORECASE)
+PANCREATIC_DUCT = re.compile(
+    r"\b(?:erp|pd|pancreatic[ -]+(?:duct|sphincterotomy|stent|leak)s?)\b", re.IGNORECASE
+)
+BILIARY = re.compile(r"\b(?:biliary|bile|cbd|hepatic|bileducts?)\b", re.IGNORECASE)
 MINUTES = re.compile(r"\b(\d+)\s*(?:mins?|minutes?)\b", re.IGNORECASE)
 EXTENT = re.compile(r"\b(limited|complete)\b", re.IGNORECASE)
 ESOPHAGUS_ONLY = re.compile(r"\b(?:esophagoscopy|esophagus\s+only)\b", re.IGNORECASE)
@@ -205,6 +209,9 @@ def _qualify(text, phrases):
     for i, phrase in enumerate(phrases):
         following = phrases[i + 1] if i + 1 < len(phrases) else None
         scopes.negate(clean, phrase)
+        if marker := scopes.ACCESS_FAILURE.search(clean, phrase.start, phrase.end):
+            phrase.access_failure = marker.span()
+            phrase.covered.append(marker.span())
         for j, action in enumerate(phrase.actions):
             if action.not_done:
                 continue
@@ -270,6 +277,15 @@ class Matcher:
             if any(row.code and row.units_rule != "none" for row in rows)
         }
 
+    def _sites(self, text):
+        if not self.context_pattern:
+            return set()
+        return {
+            site
+            for hit in self.context_pattern.finditer(text)
+            if (site := self.context_sites.get(" ".join(hit[0].casefold().split())))
+        }
+
     def _context(self, text, phrases):
         if not self.context_pattern:
             return
@@ -285,17 +301,15 @@ class Matcher:
                     phrase.covered.append(hit.span())
         # The history mask is already in text. A site can be inside an
         # indication or another matched phrase, even though it left no gap.
-        sites = {
-            site
-            for hit in self.context_pattern.finditer(text)
-            if (site := self.context_sites.get(" ".join(hit[0].casefold().split())))
-        }
+        sites = self._sites(text)
         return sites.pop() if len(sites) == 1 else None
 
     def _infer(self, phrases):
         scores = {
             context: sum(
-                h.end - h.start for p in phrases for h in self.index.hits(p, context)
+                h.end - h.start
+                for p in phrases
+                for h in self.index.hits(p, context, infer=True)
             )
             for context in BASE
         }
@@ -389,7 +403,7 @@ class Matcher:
                     if alias.action_id == "_included" and alias.flag
                     else "",
                     fuzzy=hit.fuzzy,
-                    context=phrase.context,
+                    context="egd" if alias.context == "egd" else phrase.context,
                 )
             )
 
@@ -407,11 +421,16 @@ class Matcher:
         base = BASE[context]
         if base not in self.catalog.actions:
             return
+        # Retain a subject for the attempt question even if today's other
+        # action includes this exam. Display and inclusion still apply.
+        access_failure = any(p.access_failure for p in phrases)
         for phrase in phrases:
             for action in phrase.actions:
                 if action.not_done:
                     continue
-                if action.action_id == base or any(
+                if action.action_id == base:
+                    return
+                if not access_failure and any(
                     (base, "always") in row.absorbs
                     for row in self.catalog.actions.get(action.action_id, ())
                 ):
@@ -566,6 +585,9 @@ class Matcher:
                 for h in history
             ),
             has_sweep=bool(re.search(r"\b(?:sweep|stones?)\b", text, re.IGNORECASE)),
+            pancreatic_only=bool(PANCREATIC_DUCT.search(text))
+            and not BILIARY.search(text)
+            and "biliary" not in self._sites(text),
         )
         if scopes.diagnosis_only(result, text) and not any(
             r.key.startswith("needs:") for r in result.reasons

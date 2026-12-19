@@ -135,6 +135,7 @@ def acknowledgements(flags, *, has_choices=False):
         "needs:unlisted",
         "check:history_mention",
         "check:attempted",
+        "check:default_held",
         "check:sp_read_as_done",
         "check:not_coded",
         "check:extra_words",
@@ -497,6 +498,9 @@ def record(state, row, lines, operation, fields, catalog, database):
     elif operation == "attempt":
         require(actions.get(source, {}).get("attempt") and decision in ("yes", "no"))
         state.setdefault("attempts", {})[source] = decision == "yes"
+    elif operation == "held_defaults":
+        require("check:default_held" in reasons and decision in ("yes", "no"))
+        state["held_defaults"] = decision == "yes"
     elif operation == "sp_today":
         require(actions.get(source, {}).get("sp"))
         state.setdefault("sp_today", []).append(source)

@@ -81,6 +81,7 @@ class MatchResult:
     prior_ercp: bool = False
     has_sweep: bool = False
     interrupted: bool = False
+    pancreatic_only: bool = False
 
     def infer_sites(self, catalog):
         """Use the same evidence for named actions and a later manual pick."""

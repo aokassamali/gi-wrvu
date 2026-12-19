@@ -54,13 +54,13 @@ def contextual_hits(text, phrase, hits, catalog, *, diagnosis=None):
         hits[:] = [h for h in hits if not (match.start() <= h.start < match.end())]
         phrase.covered.append(match.span())
     if phrase.context == "ercp":
-        for finding in re.compile(r"\bstent in place\b", re.IGNORECASE).finditer(
-            text, start, end
-        ):
+        for finding in re.compile(
+            r"\b(stent) (?:in place|migrated)\b", re.IGNORECASE
+        ).finditer(text, start, end):
             hits[:] = [
                 h
                 for h in hits
-                if h.alias.action_id != "ercp_stent_place" or h.start != finding.start()
+                if h.alias.action_id != "ercp_stent_place" or h.end != finding.end(1)
             ]
             phrase.covered.append(finding.span())
         for finding in FINDING.finditer(text, start, end):

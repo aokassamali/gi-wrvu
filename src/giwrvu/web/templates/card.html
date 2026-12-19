@@ -38,7 +38,20 @@
       </div>
     {% endfor %}
     {% for flag in card.flags %}
-      {% if flag.note %}
+      {% if flag.key == "check:default_held" %}
+        <div class="resolve check">
+          <div class="question" {{ targets([card.subject]) }}>
+            {{ about([card.subject]) }}
+            <strong>{{ flag.message }}</strong>
+          </div>
+          {% if editable %}
+            {% call post(card,"held_defaults") %}
+              <button class="small" name="decision" value="no">No</button>
+              <button class="small" name="decision" value="yes">Yes</button>
+            {% endcall %}
+          {% endif %}
+        </div>
+      {% elif flag.note %}
         <div class="spnote pair" tabindex="0" data-words="{{ flag.words }}" data-lines="">
           <strong>“{{ flag.phrase }}”</strong>
           <span class="flag {{ flag.level }}">{{ flag.message }}</span>

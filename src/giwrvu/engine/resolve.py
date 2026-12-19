@@ -10,6 +10,7 @@ from giwrvu.engine.models import (
     DroppedLine,
     Reason,
 )
+from giwrvu.extract.display import displayed
 from giwrvu.preferences import REVIEWABLE, row_key
 from giwrvu.refdata.fee_schedule import Fee
 from giwrvu.settings import CodingSettings
@@ -23,6 +24,7 @@ FLAG_MESSAGES = {
     "check:debris_found": "Confirm that material was removed.",
     "check:implied_procedure": "Confirm the exam inferred from the procedure type.",
     "check:attempted": "You tried this and stopped. Count it as a discontinued procedure?",
+    "check:default_held": "Pancreatic only. Sweep and sphincterotomy were not added. Add them?",
     "check:sp_read_as_done": "Was this done today?",
     "check:planned_mention": "Review the planned step.",
     "check:diagnosis_only": "This note gives only a diagnosis. Was it an exam only, or was something done?",
@@ -197,16 +199,23 @@ SWEEP_NOTE = (
 )
 
 
-def _ercp_defaults(case, catalog, settings, match):
+def _ercp_defaults(case, catalog, settings, match, decisions):
+    # Check the displayed reading before any default can count as evidence.
+    done = displayed(case, catalog).actions
+    if not any(
+        row.family == "ercp" for name in done for row in catalog.actions.get(name, ())
+    ):
+        return
     ids = {a.action_id for a in case.actions}
+    _procedure_defaults(case, catalog, settings, match, decisions, ids)
+    if settings.ercp_image_interpretation_default and IMAGE not in ids:
+        case.actions.append(ActionInstance(IMAGE, origin="implied"))
+
+
+def _procedure_defaults(case, catalog, settings, match, decisions, ids):
     if match and (match.interrupted or "needs:incomplete_exam" in match.flags):
         return
-    if "_incomplete" in ids or not any(
-        r.family == "ercp"
-        for a in case.actions
-        if not a.not_done
-        for r in catalog.actions.get(a.action_id, ())
-    ):
+    if "_incomplete" in ids:
         return
     prior = bool(ids & {"ercp_stent_exchange", "ercp_stent_removal"}) or (
         match and match.prior_ercp
@@ -222,6 +231,13 @@ def _ercp_defaults(case, catalog, settings, match):
         ("ercp_sphincterotomy", settings.ercp_sphincterotomy_default and not prior),
     ):
         if add and name in catalog.actions and name not in ids:
+            if match and match.pancreatic_only:
+                answer = decisions.state.get("held_defaults") if decisions else None
+                if answer is None:
+                    key = "check:default_held"
+                    case.reasons.append(Reason(key, flag_message(key)))
+                if not answer:
+                    return
             case.actions.append(
                 ActionInstance(
                     name,
@@ -245,16 +261,6 @@ def _defaults(case, catalog, settings):
         "ducts": "both" if any_pancreatic else "biliary",
     }
     ids = {a.action_id for a in case.actions}
-    if (
-        settings.ercp_image_interpretation_default
-        and IMAGE not in ids
-        and any(
-            row.family == "ercp"
-            for name in ids
-            for row in catalog.actions.get(name, ())
-        )
-    ):
-        case.actions.append(ActionInstance(IMAGE, origin="implied"))
     extras = [
         name
         for name, rows in catalog.actions.items()
@@ -296,7 +302,7 @@ def resolve(
     reviewed=(),
     match=None,
 ) -> list[Candidate]:
-    _ercp_defaults(case, catalog, settings, match)
+    _ercp_defaults(case, catalog, settings, match, decisions)
     defaults = _defaults(case, catalog, settings)
     if decisions:
         decisions.defaults(case)
