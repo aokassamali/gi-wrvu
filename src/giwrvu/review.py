@@ -239,14 +239,12 @@ class Review:
                     self._rerun(db, row, lines, operation, fields)
                     if operation == "reader_audit" and fields.get("decision") == "skip":
                         current = _case(db, case_id)
-                        if _guard(current, _lines(db, current)) == "needs":
-                            raise ReviewError(
-                                "Resolve all needs before confirming this case."
+                        # Skipping the audit cannot resolve another required choice.
+                        if _guard(current, _lines(db, current)) != "needs":
+                            db.execute(
+                                "UPDATE cases SET status='confirmed',later_reason='' WHERE case_id=?",
+                                (case_id,),
                             )
-                        db.execute(
-                            "UPDATE cases SET status='confirmed',later_reason='' WHERE case_id=?",
-                            (case_id,),
-                        )
                 updated = _case(db, case_id)
                 after = _snapshot(updated, _lines(db, updated))
                 if before != after:

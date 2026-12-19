@@ -26,6 +26,7 @@
           <button name="decision" value="edit">Edit</button>
           <button name="decision" value="skip">Not now</button>
         {% endcall %}
+        {% if card.needs %}<small>Not now skips the quick check. Required questions still need an answer before confirmation.</small>{% endif %}
       </div>
     {% endif %}
     {% if editable and card.manual_actions %}{% include "written.html" %}{% endif %}

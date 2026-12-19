@@ -3,7 +3,7 @@
 ## What changed
 
 - The primary matcher now has an optional Qwen3.5-4B second reading on the same computer.
-- A disagreement requires a decision. A small sample of otherwise clear agreements gets a quick check.
+- A disagreement requires a decision. A small sample of agreements gets a quick check. [M6c.1](M6c_1.md) extended sampling to flagged cases.
 - SQLite records both readings, their versions, the final actions and sources, removed actions, review outcome, tier and holdout status.
 - Added saved personal phrases, a confirmed-label CSV export and a monthly Accuracy page.
 - The [reader evaluation](../EVAL.md) summarizes the frozen comparison. No training, Pod or repeat sealed scoring took place.
@@ -63,11 +63,11 @@ There were 960 agreements. Of the 95 disagreements, 33 were already needs, 46 we
 
 The first reading drives provisional codes. A disagreement can be parked. Confirmation is blocked until the physician selects the first or second reading or opens the editor with Neither. The engine applies her coding defaults and prices the result. A pending case cannot be confirmed in bulk. A missing model, a timeout or an unusable reply leaves no second reading.
 
-A SHA-256 of the case ID with separate purpose strings selects approximately 20% for holdout and one in twenty otherwise clear agreements for audit. Yes accepts the reading before ordinary confirmation. Edit opens the editor. Not now immediately confirms as silver, records a skip and does not count as audited. Accepted cases are silver. Edits, answered disagreements and completed audits are gold.
+A SHA-256 of the case ID with separate purpose strings selects approximately 20% for holdout and one in twenty agreements for audit. The original clear-only restriction ended in M6c.1. Yes accepts the reading before ordinary confirmation. Edit opens the editor. Not now records a skip and does not count as audited. It confirms as silver when no required questions remain. Accepted cases are silver. Edits, answered disagreements and completed audits are gold.
 
 Add a catalog action and mark whether it was written. The initial answer is No. If Yes, select whole words from the case and choose **Remember this phrase**. Only local SQLite changes. Remove a phrase in **Settings → My saved phrases**. Previously saved entries retain their original evidence. Holdout cases and phrases derived from them must stay out of shared aliases, rule development and training. Her explicit personal choice still works locally. The export marks both the source and uses of that wording.
 
-Accuracy uses confirmed cases only. It excludes defaults and unwritten additions before plain-exam suppression. It shows audited, disagreement, edited and accepted holdouts separately. Only paired cases enter agreement rates. After 20 completed audits the overall estimate weights the audited exact-match rate by the agreement share and the disagreement exact-match rate by the disagreement share. The audit sample comes from otherwise clear agreements, which can bias this estimate upward. Old cases without saved reading snapshots have no reconstructed predictions.
+Accuracy uses confirmed cases only. It excludes defaults and unwritten additions before plain-exam suppression. It shows audited, disagreement, edited and accepted holdouts separately. Only paired cases enter agreement rates. After 20 completed audits the overall estimate weights the audited exact-match rate by the agreement share and the disagreement exact-match rate by the disagreement share. Old cases without saved reading snapshots have no reconstructed predictions.
 
 ### Synthetic screenshots
 

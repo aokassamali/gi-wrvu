@@ -136,7 +136,7 @@ def test_plain_exam_hidden_for_agreement(work):
 
 
 @pytest.mark.parametrize("answer", ["yes", "edit"])
-def test_hash_audit_requires_clear_agreement_and_answer(work, answer):
+def test_hash_audit_requires_agreement_and_answer(work, answer):
     key = next(i for i in range(1, 500) if labels.sample(i, "audit"))
     assert labels.sample(key, "audit")
     for _ in range(key):
@@ -449,24 +449,56 @@ def test_personal_match_is_exact_and_version_independent_of_note(work):
     assert row(work, a)["alias_from_holdout"] and not row(work, b)["alias_from_holdout"]
 
 
-def test_audit_is_only_for_clear_cases_and_stays_skipped_after_reopening(work):
+def test_audit_includes_flagged_cases_and_stays_skipped_after_reopening(work):
     for n in range(1, 500):
         key = add(work, "colonoscopy | hx emr")
         if labels.sample(n, "audit"):
             break
     deliver(work, key, "colon_diagnostic")
-    assert not row(work, key)["audit"]
-    for n in range(key + 1, key + 500):
-        key = add(work)
-        if labels.sample(key, "audit"):
-            break
-    deliver(work, key, "colon_diagnostic")
+    assert row(work, key)["audit"]
+    assert "check:history_mention" in row(work, key)["reasons"]
     work.change(key, "reader_audit", decision="skip")
     work.change(key, "reopen")
     work.change(key, "confirm")
     with connect(work.database) as db:
         m = labels.accuracy(db)[0]
         assert m["skipped"] == 1 and m["audited"] == 0 and m["cases"] == 1
+
+
+@pytest.mark.parametrize("choice", ["yes", "edit", "skip"])
+def test_audit_never_downgrades_or_confirms_an_unresolved_need(work, choice):
+    while True:
+        key = add(work, "colonoscopy | halt")
+        if labels.sample(key, "audit"):
+            break
+    before = row(work, key)
+    assert before["flag_level"] == "needs"
+    deliver(work, key, *json.loads(before["first_reading"])["Done"])
+    selected = row(work, key)
+    assert selected["audit"] and selected["flag_level"] == "needs"
+    assert {"needs:incomplete_exam", "check:reader_audit"} <= set(
+        json.loads(selected["reasons"])
+    )
+    work.change(key, "reader_audit", decision=choice)
+    after = row(work, key)
+    assert after["status"] == "draft" and after["flag_level"] == "needs"
+    assert after["audit_skipped"] == (choice == "skip")
+    with pytest.raises(ReviewError):
+        work.change(key, "confirm")
+
+
+def test_agreement_sampling_is_independent_of_revision(work):
+    for _ in range(22):
+        key = add(work)
+        work.change(key, "later", reason="Review tomorrow")
+        deliver(work, key, "colon_diagnostic")
+        assert row(work, key)["audit"] == labels.sample(key, "audit")
+
+
+def test_accuracy_explains_which_agreements_are_sampled(work):
+    with TestClient(create_app(work.database, root=work.database.parent)) as web:
+        page = web.get("/accuracy").text
+        assert "1 in 20" in page and "including flagged cases" in page
 
 
 def test_disagreement_choosing_unwritten_work_is_not_a_written_match(work):

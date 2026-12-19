@@ -141,12 +141,7 @@ def receive(db, case_id, answer, model_version, catalog):
         "History": sorted(answer.history),
     }
     same = done == set(json.loads(record["first_reading"])["Done"])
-    audit = (
-        same
-        and case["flag_level"] == "clear"
-        and not case["revision"]
-        and sample(case_id, "audit")
-    )
+    audit = same and sample(case_id, "audit")
     db.execute(
         """UPDATE case_readings SET reader_state=?,second_reading=?,model_version=?,audit=?
                WHERE case_id=?""",
@@ -161,9 +156,10 @@ def receive(db, case_id, answer, model_version, catalog):
     if not same or audit:
         flags = json.loads(case["reasons"])
         flags.append(AUDIT if audit else DISAGREE)
+        level = "check" if audit and case["flag_level"] != "needs" else "needs"
         db.execute(
             "UPDATE cases SET reasons=?,flag_level=?,revision=revision+1 WHERE case_id=?",
-            (json.dumps(flags), "check" if audit else "needs", case_id),
+            (json.dumps(flags), level, case_id),
         )
 
 
