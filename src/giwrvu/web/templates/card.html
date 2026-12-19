@@ -10,11 +10,25 @@
   <div>
     <div class="coltitle">Your words {% if example %}<span class="pointer">↓ Hover the blue words</span>{% endif %}</div>
     <div class="words">{% for word in card.words %}{% if word.kind %}<span class="sp {{ word.kind }}"{% if word.words %} data-words="{{ word.words }}"{% endif %}{% if word.links %} data-lines="{{ word.links }}" tabindex="0"{% endif %}>{{ word.text }}</span>{% else %}{{ word.text }}{% endif %}{% endfor %}</div>
-    {% if card.reading %}
+    {% if card.waiting %}<small class="subtle" role="status">Comparing readings locally…</small>{% endif %}
+    {% if card.comparison %}
+      {% include "reading_choice.html" %}
+    {% elif card.reading %}
       <dl class="reading">{% for title, labels in card.reading.items() %}
         <div><dt>{{ title }}</dt><dd>{{ labels|join(' · ') or '—' }}</dd></div>
       {% endfor %}</dl>
     {% endif %}
+    {% if editable and card.audit %}
+      <div class="reader-audit">
+        <strong>Quick check: is this exactly what you did, as written?</strong>
+        {% call post(card,"reader_audit") %}
+          <button class="primary" name="decision" value="yes">Yes</button>
+          <button name="decision" value="edit">Edit</button>
+          <button name="decision" value="skip">Not now</button>
+        {% endcall %}
+      </div>
+    {% endif %}
+    {% if editable and card.manual_actions %}{% include "written.html" %}{% endif %}
     {% for item in card.timing %}
       <div class="resolve check">
         <div class="question" {{ targets([item]) }}>
@@ -130,7 +144,7 @@
     {% endif %}
     <button type="button" data-toggle="later" aria-controls="later-{{ card.id }}" aria-expanded="false">Review later</button>
     {% call post(card, "confirm") %}
-      <button class="primary" data-confirm{% if card.needs %} disabled{% endif %}>Confirm{% if card.needs %} · {{ card.needs }} left{% endif %}</button>
+      <button class="primary" data-confirm{% if card.needs or card.audit or card.comparison or card.waiting %} disabled{% endif %}>Confirm{% if card.needs %} · {{ card.needs }} left{% endif %}</button>
     {% endcall %}
   {% else %}
     {% call post(card, "reopen") %}<button>Reopen</button>{% endcall %}

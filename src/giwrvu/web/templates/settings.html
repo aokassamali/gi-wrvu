@@ -61,6 +61,29 @@
       <button class="primary">Save contract</button>
     </div>
   </form>
+  <h2 class="group" id="reader">Second reader</h2>
+  <form class="panel preferences" method="post" action="/settings/reader" autocomplete="off">
+    <label>Local models folder
+      <input name="folder" value="{{ reader.get('reader.folder','') }}" placeholder="Leave empty to use only the first reader">
+    </label>
+    <p class="subtle">Requires llama-server and <code>{{ model_name }}</code>. All readings stay on this computer.</p>
+    {% if reader.get("reader.sha256") %}
+      <p class="subtle">Model SHA-256 <code class="model-hash">{{ reader['reader.sha256'] }}</code></p>
+    {% elif reader.get("reader.folder") %}
+      <p class="subtle">No verified file yet. Refresh after a few seconds or check the folder and filename.</p>
+    {% endif %}
+    <button>Save folder</button>
+    {% if saved == 'reader' %}<span role="status">Saved</span>{% endif %}
+  </form>
+  <h2 class="group" id="aliases">My saved phrases</h2>
+  <div class="panel">
+    {% for alias in aliases %}
+      <form class="alias-row" method="post" action="/settings/aliases/{{ alias.alias_id }}/delete">
+        <span>{{ procedures[alias.context] }}</span><strong>{{ alias.phrase }}</strong>
+        <span>{{ alias.label }}</span><button class="small">Delete</button>
+      </form>
+    {% else %}No saved phrases yet.{% endfor %}
+  </div>
   <h2 class="group" id="coding">Coding defaults</h2>
   <form class="panel preferences" method="post" action="/settings/coding">
     <div class="fields">

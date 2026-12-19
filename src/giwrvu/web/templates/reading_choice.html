@@ -1,0 +1,19 @@
+<div class="reader-compare">
+  <strong>Which reading matches your words?</strong>
+  <p class="subtle">The first reading stays in use until you choose.</p>
+  {% for reading in card.comparison %}
+    <section>
+      <h3>{{ "First reading" if loop.first else "Second reading" }}</h3>
+      <dl class="reading">
+        {% for title, names in reading.items() if title == "Done" or names %}
+          <div><dt>{{ title }}</dt><dd>{{ names|join(" · ") or "None" }}</dd></div>
+        {% endfor %}
+      </dl>
+    </section>
+  {% endfor %}
+  {% call post(card, "reader_choice") %}
+    <button name="decision" value="first">Use first</button>
+    <button name="decision" value="second">Use second</button>
+    <button name="decision" value="neither">Neither · edit</button>
+  {% endcall %}
+</div>

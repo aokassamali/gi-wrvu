@@ -585,3 +585,36 @@ dialog h2 { margin: 0; font-size: 18px; }
 .reading dt { font-weight: 600; }
 .reading dd { margin: 0; }
 .sp.planned, .sp.not_done { border-bottom: 1px dashed currentColor; }
+
+.reader-compare, .reader-audit, .manual-reading { margin-top: 14px; padding: 14px; border-radius: 8px; border: 1px solid var(--line); }
+.reader-compare { background: #f6f9fd; border-color: #c5d8ee; }
+.reader-compare .subtle { margin: 3px 0 12px; }
+.reader-compare section { border-top: 1px solid #dae5f1; padding: 10px 0 4px; }
+.reader-compare h3, .accuracy h3 { margin: 0; font-size: 14px; color: var(--accent); }
+.reader-compare .reading { margin: 4px 0; }
+.reader-audit { background: #fff9e9; border-color: #f1da9d; }
+.reader-audit strong { display: block; margin-bottom: 12px; }
+.manual-reading { font-size: 14px; }
+.manual-reading label { display: grid; gap: 3px; }
+.model-hash { overflow-wrap: anywhere; }
+.alias-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 5px 0; }
+.alias-row button { margin-left: auto; }
+.accuracy > p { margin: 4px 0 16px; color: var(--muted); }
+.accuracy h2 { margin: 0; font-size: 18px; }
+.accuracy .panel { margin-bottom: 16px; }
+.accuracy .panel .bar { padding-top: 0; }
+.accuracy-summary { display: grid; grid-template-columns: 1fr 1.45fr 1.45fr; background: #f5f8fc; border-radius: 7px; margin: 6px 0 22px; }
+.accuracy-summary > div { padding: 14px 16px; }
+.accuracy-summary p, .accuracy-summary h3 { margin: 0 0 5px; }
+.accuracy small, .estimates span { color: var(--muted); }
+.accuracy table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.accuracy th, .accuracy td { border-top: 1px solid var(--line); padding: 9px 10px; font-size: 14px; text-align: right; }
+.accuracy th:first-child { text-align: left; }
+.accuracy thead th { color: var(--muted); font-size: 13px; }
+.accuracy tbody th { font-weight: 400; }
+.estimates p { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0; }
+@media (max-width: 980px) {
+  .accuracy-summary { grid-template-columns: 1fr; }
+  .accuracy-summary > div { padding: 8px 12px; }
+  nav.wrap { height: auto; flex-wrap: wrap; padding-block: 9px; }
+}

@@ -1,6 +1,6 @@
 {% from "forms.html" import post, pick, variant, options, entry, about, targets with context %}
 {% if partial %}<span id="pending" class="count" hx-swap-oob="true" aria-label="{{ pending }} flagged cases">{{ pending or '' }}</span>{% endif %}
-<div id="queue"{% if focus %} data-focus="case-{{ focus }}"{% endif %}>
+<div id="queue"{% if focus %} data-focus="case-{{ focus }}"{% endif %}{% if waiting %} data-reading="/review?case_id={{ selected.latest }}"{% endif %}>
 <div class="bar">
   <h1>Review</h1>
   {% if cards %}
@@ -20,8 +20,8 @@
     <div class="summary">
     <span class="pill totals">Draft total {{ draft }} · confirmed {{ confirmed }}</span>
     <form method="post" action="/review/{{ selected.latest }}/confirm_clear" hx-post="/review/{{ selected.latest }}/confirm_clear" hx-target="#queue" hx-swap="outerHTML">
-      <input type="hidden" name="expected" value="{{ counts['clear'] }}">
-      <button class="primary"{% if not counts['clear'] %} disabled{% endif %}>Confirm all clear ({{ counts['clear'] }})</button>
+      <input type="hidden" name="expected" value="{{ ready }}">
+      <button class="primary"{% if not ready %} disabled{% endif %}>Confirm all clear ({{ ready }})</button>
     </form>
     </div>
   {% endif %}

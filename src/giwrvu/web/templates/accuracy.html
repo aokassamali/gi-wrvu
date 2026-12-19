@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% macro rate(n, total) -%}
+  {% if total %}<strong>{{ n }}/{{ total }}</strong> <small>{{ "%.1f"|format(100*n/total) }}%</small>{% else %}—{% endif %}
+{%- endmacro %}
+{% block content %}
+<div class="accuracy">
+  <div class="bar"><h1>Accuracy</h1><span class="pill">Confirmed cases only</span></div>
+  <p>Exact matches use what you wrote. Coding defaults and additions marked unwritten are excluded.</p>
+  {% if estimate %}
+    <section class="panel estimates">
+      <h2>Estimated overall accuracy</h2>
+      {% for key in ("first","second") %}
+        <p><strong>{{ key|capitalize }} reading · {{ "%.1f"|format(100*estimate[key]) }}%</strong>
+        <span>{{ estimate.audit_right }}/{{ estimate.audited }} audited agreements{% if estimate.paired > estimate.agreed %} and
+        {{ estimate[key+'_only'] }}/{{ estimate.paired-estimate.agreed }} disagreements{% endif %} correct</span></p>
+      {% endfor %}
+      <small>Across all months, weighted by {{ estimate.agreed }} agreements and {{ estimate.paired-estimate.agreed }} disagreements in {{ estimate.paired }} paired cases.</small>
+    </section>
+  {% endif %}
+  {% for m in months %}
+    {% set different = m.paired-m.agreed %}
+    <section class="panel accuracy-month">
+      <div class="bar"><h2>{{ m.month }}</h2><span class="pill">{{ m.cases }} confirmed</span></div>
+      <div class="accuracy-summary">
+        <div><h3>Readers agreed</h3>{{ rate(m.agreed,m.paired) }}
+          <p>{{ m.cases-m.paired }} without two readings</p></div>
+        <div><h3>Disagreements · {{ different }}</h3>
+          <p>First right {{ m.first_only }} · Second right {{ m.second_only }} · Neither {{ m.neither }}</p></div>
+        <div><h3>Audits · {{ m.audited }} completed</h3>
+          <p>Confirmed {{ m.audit_confirmed }} · Corrected {{ m.audit_corrected }} · Skipped {{ m.skipped }}</p></div>
+      </div>
+      <h3>Holdout exact matches</h3>
+      <div class="scroll-table">
+      <table>
+        <thead><tr><th>How reviewed</th><th>Cases</th><th>First reading</th><th>Second reading</th></tr></thead>
+        <tbody>
+        {% for key, title in tiers.items() %}
+          <tr><th scope="row">{{ title }}</th><td>{{ m[key+'_cases'] }}</td>
+            <td>{{ rate(m[key+'_first'],m[key+'_cases']) }}</td>
+            <td>{{ rate(m[key+'_second'],m[key+'_paired']) }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </section>
+  {% else %}<p class="panel">No confirmed cases yet. <a href="/review">Review drafts</a></p>{% endfor %}
+  {% if months %}<p class="subtle">Holdouts are selected when cases are saved. Each reading is scored only when available. A dash means there are no cases to score.</p>{% endif %}
+</div>
+{% endblock %}

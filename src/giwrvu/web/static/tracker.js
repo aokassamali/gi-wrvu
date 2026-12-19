@@ -220,7 +220,11 @@ document.addEventListener("click", event => {
 let editing;
 document.addEventListener("htmx:beforeRequest", event => {
   if (event.detail.target.id === "queue") {
-    editing = event.target.closest(".editor")?.closest(".card").id;
+    const decision = event.detail.requestConfig.parameters.decision;
+    const editReading = event.target.closest(".reader-audit, .reader-compare") &&
+        (decision === "edit" || decision === "neither");
+    editing = (editReading || event.target.closest(".editor")) ?
+        event.target.closest(".card")?.id : undefined;
   }
 });
 document.addEventListener("htmx:afterSettle", event => {
@@ -230,7 +234,47 @@ document.addEventListener("htmx:afterSettle", event => {
   delete queue.dataset.focus;
   if (!card || queue.querySelector("[role=alert]")) return;
   if (editing === card.id) showPanel(card, "edit");
-  else card.focus();
+  else {
+    const compact = card.querySelector(".compact");
+    if (compact && card.querySelector(".manual-reading")) compact.open = true;
+    card.focus();
+  }
+});
+
+// Only poll while inference is pending. Leave unsaved edits and selections alone.
+if (document.getElementById("queue")) {
+  let polling = false;
+  function busy(queue) {
+    return document.hidden || !window.getSelection().isCollapsed ||
+        document.activeElement.matches("input,textarea,select") || picker?.open ||
+        queue.querySelector('.card [aria-expanded="true"], form.htmx-request');
+  }
+  document.addEventListener("htmx:beforeSwap", event => {
+    const queue = event.detail.target;
+    if (event.detail.elt === queue && queue?.dataset.reading && busy(queue)) {
+      event.detail.shouldSwap = false;
+    }
+  });
+  setInterval(async () => {
+    const queue = document.querySelector("#queue[data-reading]");
+    if (polling || !queue || busy(queue)) return;
+    polling = true;
+    try {
+      await htmx.ajax("GET", queue.dataset.reading, {source:queue, target:queue, swap:"outerHTML"});
+    } finally {
+      polling = false;
+    }
+  }, 1000);
+}
+
+document.addEventListener("selectionchange", () => {
+  const selection = window.getSelection();
+  if (!selection.rangeCount || selection.isCollapsed) return;
+  const words = selection.anchorNode.parentElement?.closest(".words");
+  if (!words || !words.contains(selection.focusNode)) return;
+  for (const input of words.closest(".card").querySelectorAll("input[name=phrase]")) {
+    input.value = selection.toString().trim();
+  }
 });
 
 document.querySelector("[data-print]")?.addEventListener("click", () => window.print());

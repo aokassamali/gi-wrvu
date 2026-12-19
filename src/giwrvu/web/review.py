@@ -8,6 +8,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import pairwise
 
+from giwrvu import labels
 from giwrvu.contract import releases
 from giwrvu.engine.choices import controls, review_lines
 from giwrvu.engine.resolve import flag_message
@@ -289,7 +290,13 @@ def _card(row, lines, number, catalog):
         "flags": [
             f
             for f in _case_flags(row, spans)
-            if f["key"] not in {"check:sp_read_as_done", "check:attempted"}
+            if f["key"]
+            not in {
+                "check:sp_read_as_done",
+                "check:attempted",
+                labels.AUDIT,
+                labels.DISAGREE,
+            }
         ],
         "lines": lines,
         "codes": " · ".join(line["display"] for line in active),
@@ -347,6 +354,39 @@ def _contract_prices(db, row, lines, contract, available):
     return dict(row, release=contract.fee_schedule_release, credited_unrounded=None)
 
 
+def _readings(record, row, catalog):
+    if not record or not catalog:
+        return {}
+    state = json.loads(row["review_state"])
+    question = labels.pending_question(record, state)
+
+    def describe(value):
+        return {
+            group: [catalog.actions[n][0].label for n in names if n in catalog.actions]
+            for group, names in json.loads(value).items()
+        }
+
+    return {
+        "waiting": record["reader_state"] == "pending",
+        "audit": question == labels.AUDIT,
+        "comparison": [
+            describe(record["first_reading"]),
+            describe(record["second_reading"]),
+        ]
+        if question == labels.DISAGREE
+        else [],
+        "manual_actions": [
+            dict(
+                a,
+                label=catalog.actions[a["action_id"]][0].label,
+                remembered=a["action_id"] in state.get("remembered", {}),
+            )
+            for a in json.loads(record["final_actions"])
+            if a["source"] == "manual" and a["action_id"] in catalog.actions
+        ],
+    }
+
+
 def review_page(db, case_id=None, catalog=None, *, contract=None):
     """One site and stored date per view. Select the latest intake by default."""
     sessions = [
@@ -383,11 +423,15 @@ def review_page(db, case_id=None, catalog=None, *, contract=None):
         lines = review_lines(row, lines)
         if contract:
             row = _contract_prices(db, row, lines, contract, available)
-        cards.append(_card(row, lines, len(cards) + 1, catalog))
+        card = _card(row, lines, len(cards) + 1, catalog)
+        card.update(_readings(labels.get(db, row["case_id"]), row, catalog))
+        cards.append(card)
     return {
         "sessions": sessions,
         "selected": selected,
         "cards": cards,
+        "waiting": any(card.get("waiting") for card in cards),
+        "ready": sum(c["group"] == "clear" and not c.get("waiting") for c in cards),
         "counts": Counter(card["group"] for card in cards),
         "groups": {**LEVELS, "confirmed": "Confirmed", "review_later": "Review later"},
         "draft": _subtotal(cards, False),

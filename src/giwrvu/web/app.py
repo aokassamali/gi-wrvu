@@ -1,6 +1,7 @@
 """Server-rendered case entry and review on the local loopback interface."""
 
 from calendar import month_name
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -14,7 +15,8 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from giwrvu import agreements
+from giwrvu import agreements, labels
+from giwrvu import second_reader as readers
 from giwrvu.catalog import load_catalog
 from giwrvu.contract import (
     DATE_BASES,
@@ -25,6 +27,7 @@ from giwrvu.contract import (
 )
 from giwrvu.credentials.ledger import due_count
 from giwrvu.demo import DEMO_SITE, demo_settings
+from giwrvu.extract.local_reader import MODEL
 from giwrvu.intake import connect, initialize, intake
 from giwrvu.preferences import coding_defaults, extent_options, save_coding_defaults
 from giwrvu.refdata.fee_schedule import DATABASE_PATH
@@ -58,7 +61,13 @@ def _warning_parts(text, findings):
     yield text[cursor:], False
 
 
-def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> FastAPI:
+def create_app(
+    database: Path | None = None,
+    *,
+    root: Path = PROJECT_ROOT,
+    second_reader=None,
+    reader_timeout=25,
+) -> FastAPI:
     database = database or root / DATABASE_PATH
     initialize(database)
     with connect(database) as db:
@@ -71,7 +80,19 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
     picker = Picker(catalog)
     prompts = Prompts(root / "catalog/prompts.csv")
     guidebook = Guide(root / "catalog/learn.csv")
+    worker = readers.BackgroundReader(
+        database, root, catalog, second_reader, reader_timeout
+    )
+
+    @asynccontextmanager
+    async def lifespan(app):
+        try:
+            yield
+        finally:
+            await run_in_threadpool(worker.close)
+
     app = FastAPI(
+        lifespan=lifespan,
         openapi_url=None,
         docs_url=None,
         redoc_url=None,
@@ -82,6 +103,7 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
             "auto_configure": False,
         },
     )
+    app.state.reader = worker
     app.add_middleware(
         TrustedHostMiddleware, allowed_hosts=[LOCAL, "localhost", "testserver"]
     )
@@ -243,6 +265,7 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
             for card in cards:
                 card["checklist"] = prompts.checklist(card["asked"])
             return entry(request, **fields, cards=cards)
+        worker.enqueue(result.case_ids)
         target = f"/review?case_id={result.case_ids[0]}"
         if request.headers.get("HX-Request") == "true":
             return Response(headers={"HX-Redirect": target})
@@ -275,6 +298,19 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
     def review(request: Request, case_id: int | None = None):
         return queue(request, case_id)
 
+    @app.get("/accuracy")
+    def accuracy(request: Request):
+        with connect(database, read_only=True) as db:
+            months = labels.accuracy(db)
+        return render(
+            request,
+            "accuracy.html",
+            "Accuracy",
+            months=months,
+            estimate=labels.estimate(months),
+            tiers=labels.TIERS,
+        )
+
     @app.post("/settings/guide")
     def dismiss_guide(request: Request):
         with connect(database) as db:
@@ -291,6 +327,14 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
 
     def settings_page(request, *, saved="", error=""):
         with connect(database) as db:
+            reader = readers.settings(db)
+            aliases = [
+                dict(r, label=catalog.actions[r["action_id"]][0].label)
+                for r in db.execute(
+                    "SELECT * FROM personal_aliases ORDER BY context,phrase"
+                )
+                if r["action_id"] in catalog.actions
+            ]
             contract = read_contract(db, settings)
             coding = coding_defaults(db, settings)
             available = releases(db)
@@ -310,6 +354,9 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
             status=400 if error else 200,
             error=error,
             saved=saved,
+            model_name=MODEL,
+            reader=reader,
+            aliases=aliases,
             contract=contract,
             month_names=month_name,
             releases=available,
@@ -332,14 +379,19 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
             with connect(database) as db:
                 if group == "coding":
                     save_coding_defaults(db, catalog, fields)
+                elif group == "reader":
+                    readers.configure(db, fields.get("folder", ""))
                 elif group == "agreed":
                     reviewer.update_agreements(db, fields)
                 else:
                     save_contract(db, settings, fields)
         except ValueError as exc:
             return settings_page(request, error=str(exc))
+        if group == "reader":
+            worker.reload()
         return RedirectResponse(f"/settings?saved={group}#{group}", 303)
 
+    @app.post("/settings/reader")
     @app.post("/settings/agreed")
     @app.post("/settings/contract")
     @app.post("/settings/coding")
@@ -347,6 +399,12 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
         group = request.url.path.rsplit("/", 1)[-1]
         fields = {k: v for k, v in (await request.form()).items() if isinstance(v, str)}
         return await run_in_threadpool(save_preferences, request, group, fields)
+
+    @app.post("/settings/aliases/{alias_id}/delete")
+    def delete_alias(alias_id: int):
+        with connect(database) as db:
+            db.execute("DELETE FROM personal_aliases WHERE alias_id=?", (alias_id,))
+        return RedirectResponse("/settings#aliases", 303)
 
     @app.post("/settings/comparisons/{answer_id}/undo")
     def undo_comparison(answer_id: int):
@@ -467,6 +525,8 @@ def create_app(database: Path | None = None, *, root: Path = PROJECT_ROOT) -> Fa
             error = str(exc)
         except (ValueError, OverflowError):
             error = "Check the values and try again."
+        if not error and operation == "context":
+            await run_in_threadpool(worker.enqueue, [case_id])
         if not error and request.headers.get("HX-Request") != "true":
             return RedirectResponse(f"/review?case_id={case_id}#case-{case_id}", 303)
         return await run_in_threadpool(
