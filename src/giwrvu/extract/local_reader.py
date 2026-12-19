@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import platform
 import re
 import secrets
 import shutil
@@ -154,8 +155,23 @@ class LocalReader:
                     "-c",
                     str(2048 * slots),
                     "-ngl",
-                    "0" if cpu else "auto",
+                    "0"
+                    if cpu
+                    or (
+                        platform.system() == "Darwin" and platform.machine() == "x86_64"
+                    )
+                    else "auto",
                     "--no-context-shift",
+                    # Qwen's recurrent state cannot rewind a whole note without a
+                    # checkpoint *inside* the prefix. Keep these in RAM per slot.
+                    "-b",
+                    "128",
+                    "-ub",
+                    "128",
+                    "--checkpoint-min-step",
+                    "128",
+                    "--ctx-checkpoints",
+                    "4",
                     "--cache-ram",
                     "0",
                 ],

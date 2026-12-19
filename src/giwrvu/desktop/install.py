@@ -2,6 +2,7 @@
 
 import json
 import os
+import platform
 import shlex
 import struct
 import subprocess
@@ -10,6 +11,7 @@ import tempfile
 import zlib
 from pathlib import Path
 
+from giwrvu.desktop import assets
 from giwrvu.desktop.storage import Store
 from giwrvu.desktop.updates import activate
 
@@ -127,6 +129,8 @@ def build_app(home, folder):
 
 def main():
     home, folder = map(Path, sys.argv[1:3])
+    if sys.platform == "darwin":
+        assets.server(folder, platform.machine())
     if "--update" in sys.argv:
         return
     store = Store(home)

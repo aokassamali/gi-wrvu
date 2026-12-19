@@ -63,6 +63,7 @@ def exercise(folder):
     if mac:
         run("/usr/bin/codesign", "--verify", app)
         assert (app / "Contents/Resources/applet.icns").stat().st_size > 0
+        run(home / "current/runtime/llama-b13132/llama-server", "--version")
     process = subprocess.Popen(
         [app / "Contents/MacOS/applet" if mac else home / "launch"], env=env
     )
@@ -80,6 +81,8 @@ def exercise(folder):
         url = wait_url(home, url)
         assert "Welcome" in page()
         assert "v90.1.0" in page("settings")
+        if mac:
+            run(home / "current/runtime/llama-b13132/llama-server", "--version")
         print("Updated on", sys.platform, flush=True)
         page("desktop/backup", choice="now")
         backup = next((home / "backups").glob("manual-*.zip"))

@@ -12,6 +12,7 @@ from urllib.request import ProxyHandler, build_opener
 import uvicorn
 
 from giwrvu.demo import seed
+from giwrvu.desktop.assets import runtime
 from giwrvu.desktop.storage import Store, atomic
 from giwrvu.desktop.support import log
 from giwrvu.desktop.web import Desktop
@@ -30,6 +31,8 @@ def session(state):
 
 def main():
     os.umask(0o077)
+    if sys.platform == "darwin":
+        os.environ["PATH"] = f"{runtime(PROJECT_ROOT)}:/usr/bin:/bin:/usr/sbin:/sbin"
     logging.disable(logging.CRITICAL)
     home, port = Path(sys.argv[1]), int(sys.argv[2])
     store = Store(home)
