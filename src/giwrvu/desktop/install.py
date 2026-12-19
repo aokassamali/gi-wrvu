@@ -71,6 +71,9 @@ on reopen
     end try
 end reopen
 on idle
+    if (do shell script "if test -f " & quoted form of (workDir & "/ci-quit") & "; then echo quit; fi") is "quit" then
+        quit
+    end if
     if jobID is not "" then
         try
             do shell script "kill -0 " & jobID
