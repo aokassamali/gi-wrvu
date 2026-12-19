@@ -1,0 +1,179 @@
+action_id,context,phrase
+ercp_diagnostic,ercp,diagnostic cholangiography without therapy
+ercp_diagnostic,ercp,"ducts filled with contrast and inspected, no treatment needed"
+ercp_brushing,ercp,brush cytology of the biliary stricture obtained
+ercp_brushing,ercp,duct washings collected for cytology
+ercp_biopsy,ercp,biopsy forceps used inside the bile duct
+ercp_biopsy,ercp,tissue taken from the papilla with forceps
+ercp_sphincterotomy,ercp,biliary sphincter opened with the sphincterotome
+ercp_sphincterotomy,ercp,precut needle-knife access followed by a full cut
+ercp_sphincterotomy,ercp,sphincter of the pancreatic duct divided
+ercp_manometry,ercp,sphincter of Oddi pressures measured
+ercp_manometry,ercp,biliary sphincter manometry catheter study
+ercp_stone_removal,ercp,stones delivered from the duct with a retrieval balloon
+ercp_stone_removal,ercp,"duct swept clean, debris and sludge came out"
+ercp_stone_removal,ercp,stone basket used to remove calculi from the common bile duct
+ercp_lithotripsy,ercp,mechanical lithotripter used to break the stone
+ercp_lithotripsy,ercp,intraductal shock wave fragmentation of a bile duct stone
+ercp_cholangioscopy,ercp,SpyGlass passed into the common duct to inspect the stricture
+ercp_cholangioscopy,ercp,looked directly inside the pancreatic duct with a mini scope
+ercp_stent_place,ercp,one plastic stent positioned in the common bile duct
+ercp_stent_place,ercp,uncovered metal biliary stent released across the tumor
+ercp_stent_place,ercp,5 Fr pancreatic duct stent left for pancreatitis prevention
+ercp_stent_place,ercp,two side-by-side stents placed in the right and left ducts
+ercp_stent_removal,ercp,previous biliary stent grasped and withdrawn
+ercp_stent_removal,ercp,"pancreatic stent taken out, none replaced"
+ercp_stent_exchange,ercp,existing stent pulled and a new one put back in the same duct
+ercp_stent_exchange,ercp,plastic stents replaced with fresh ones
+ercp_stent_exchange,ercp,routine three-month stent change performed
+ercp_dilation,ercp,biliary stricture stretched with a dilating balloon
+ercp_dilation,ercp,ampulla enlarged with a large balloon after the cut
+ercp_dilation,ercp,pancreatic duct stricture balloon dilated
+ercp_ablation,ercp,radiofrequency probe applied inside the bile duct tumor
+ercp_ablation,ercp,endobiliary ablation of ingrown tumor in the stent
+ampullectomy,ercp,ampullary adenoma removed with a snare
+ampullectomy,ercp,endoscopic resection of the papilla of Vater
+eus_exam,eus,diagnostic endoscopic ultrasound with no tissue taken
+eus_exam,eus,radial ultrasound exam of the esophagus and stomach wall
+eus_exam,eus,pancreas and bile duct examined by ultrasound endoscope
+eus_fna,eus,ultrasound-guided needle aspiration of a pancreatic mass
+eus_fna,eus,needle passed into the lymph node under EUS for cytology
+eus_fna,eus,core biopsy needle used on the liver through the stomach
+eus_fna,eus,cyst fluid aspirated with a needle for analysis
+eus_injection,eus,alcohol injected at the celiac plexus under ultrasound
+eus_injection,eus,steroid and anesthetic injected around the celiac trunk
+eus_injection,eus,fiducial markers deployed in the tumor with a needle
+eus_cyst_drainage,eus,pancreatic fluid collection drained into the stomach with a metal stent
+eus_cyst_drainage,eus,cystgastrostomy created under ultrasound guidance
+eus_cyst_drainage,eus,double pigtail stents placed through the stomach into the pseudocyst
+eus_lower_exam,eus,rectal ultrasound exam for staging without sampling
+eus_lower_exam,eus,lower endoscopic ultrasound of a rectal mass
+eus_lower_fna,eus,needle sampling of a perirectal node under rectal ultrasound
+necrosectomy,eus,necrotic debris removed from the cavity with a snare and net
+necrosectomy,eus,scope passed through the stent to clean out the dead tissue
+eus_gastrojejunostomy,eus,stomach connected to the jejunum with a stent under ultrasound
+eus_gastrojejunostomy,eus,EUS gastrojejunal anastomosis for malignant obstruction
+edge_access,eus,stent placed from the pouch into the excluded stomach to allow later ERCP
+edge_access,eus,gastrogastric access created under ultrasound for bypass anatomy
+eus_hepaticogastrostomy,eus,left liver duct punctured from the stomach and stented
+eus_hepaticogastrostomy,eus,liver duct to stomach drainage stent placed under ultrasound
+eus_choledochoduodenostomy,eus,common bile duct stented directly into the duodenal bulb under ultrasound
+eus_gallbladder_drainage,eus,gallbladder drained through the duodenal wall with a stent
+eus_gallbladder_drainage,eus,ultrasound-guided gallbladder stent for cholecystitis in a non-surgical patient
+eus_pd_drainage,eus,pancreatic duct punctured through the stomach and drained
+eus_pd_drainage,eus,ultrasound-guided access to the pancreatic duct with stent
+eus_portal_pressure,eus,portal vein pressure measured with a needle under ultrasound
+transmural_stent_removal,egd,metal drainage stent removed from the stomach wall after the collection resolved
+transmural_stent_removal,egd,pigtail stents pulled from the cystgastrostomy
+upper_diagnostic,egd,"diagnostic upper endoscopy, nothing treated"
+upper_diagnostic,egd,"esophagus, stomach and duodenum inspected, normal"
+upper_submucosal_injection,egd,saline injected under the lesion to raise it
+upper_submucosal_injection,egd,tumor site tattooed for the surgeon
+upper_biopsy,egd,biopsies of the stomach for H pylori
+upper_biopsy,egd,esophageal biopsies taken with forceps
+upper_biopsy,egd,duodenal biopsies obtained
+upper_tube_placement,egd,feeding tube guided through the nose into the jejunum
+upper_tube_placement,egd,decompression tube placed by endoscope
+upper_variceal_injection,egd,cyanoacrylate injected into a bleeding gastric varix
+upper_variceal_injection,egd,esophageal varices injected with sclerosing agent
+upper_variceal_banding,egd,esophageal varices banded
+upper_variceal_banding,egd,rubber bands applied to three variceal columns
+upper_dilation_gastroduodenal,egd,pyloric stenosis balloon dilated
+upper_dilation_gastroduodenal,egd,duodenal stricture dilated with a balloon
+upper_dilation_gastroduodenal,egd,anastomotic narrowing after gastric bypass stretched
+upper_peg,egd,percutaneous feeding gastrostomy placed with the endoscope
+upper_peg,egd,PEG tube inserted through the abdominal wall
+upper_foreign_body,egd,meat impaction cleared from the esophagus
+upper_foreign_body,egd,coin removed from the stomach with a net
+upper_foreign_body,egd,migrated esophageal stent retrieved
+upper_dilation_wire,egd,esophageal stricture dilated with bougies over a wire
+upper_dilation_wire,egd,guidewire placed and dilators passed through the esophagus
+upper_dilation_balloon,egd,esophageal stricture balloon dilated through the scope
+upper_dilation_balloon,egd,TTS balloon dilation of a lower esophageal ring to 20 mm
+upper_dilation_balloon_large,egd,pneumatic dilation of the lower esophageal sphincter with a 30 mm balloon
+upper_dilation_balloon_large,egd,achalasia balloon dilation to 35 mm
+upper_dilation_retrograde,egd,esophagus dilated from below through the gastrostomy
+upper_hot_biopsy,egd,small gastric lesion removed with hot biopsy forceps
+upper_snare,egd,gastric polyp snared and retrieved
+upper_snare,egd,duodenal polyp removed by snare
+upper_endomicroscopy,egd,confocal probe used to examine the Barrett segment
+upper_endomicroscopy,egd,optical endomicroscopy of the esophageal lining
+upper_emr,egd,endoscopic mucosal resection of a gastric lesion
+upper_emr,egd,nodule in Barrett esophagus resected after banding
+upper_emr,egd,duodenal adenoma lifted and removed in pieces
+upper_bleeding_control,egd,bleeding duodenal ulcer treated with injection and cautery
+upper_bleeding_control,egd,visible vessel clipped
+upper_bleeding_control,egd,oozing controlled with hemostatic spray
+upper_stretta,egd,radiofrequency energy delivered to the lower esophageal sphincter for reflux
+upper_stent,egd,esophageal stent placed for a malignant stricture
+upper_stent,egd,covered stent deployed across the leak
+upper_stent,egd,duodenal stent placed across a tumor
+upper_ablation,egd,Barrett esophagus treated with radiofrequency ablation
+upper_ablation,egd,argon plasma coagulation of gastric vascular ectasia
+upper_ablation,egd,cryotherapy applied to residual tumor
+poem,egd,peroral endoscopic myotomy completed
+poem,egd,esophageal myotomy through a tunnel for achalasia
+esd_upper,egd,gastric lesion removed in one piece by submucosal dissection
+esd_upper,egd,esophageal ESD of an early cancer
+gpoem,egd,gastric peroral myotomy of the pylorus
+gpoem,egd,pylorus muscle cut through a tunnel for delayed emptying
+zenker_septotomy,egd,septum of the Zenker diverticulum cut with the endoscope
+zenker_septotomy,egd,cricopharyngeal myotomy for a pharyngeal pouch
+endovac,egd,sponge on suction placed into the leak
+endovac,egd,vacuum therapy sponge exchanged in the esophagus
+endoscopic_suturing,egd,defect closed with endoscopic sutures
+endoscopic_suturing,egd,stent anchored with a suture to prevent migration
+full_thickness_resection,egd,full-thickness resection of a gastric subepithelial tumor with the clip device
+pegj,egd,jejunal feeding tube placed through the abdominal wall
+pegj,egd,existing gastrostomy converted to a gastrojejunal tube
+endoflip,egd,FLIP balloon measurement of esophageal distensibility
+endoflip,egd,EndoFLIP of the pylorus before treatment
+bravo_interpretation,egd,wireless pH capsule recording reviewed and reported
+tif,egd,incisionless fundoplication performed endoscopically
+sleeve_gastroplasty,egd,stomach narrowed with a row of endoscopic sutures for weight loss
+sleeve_gastroplasty,egd,endoscopic sleeve created
+peg_replacement,egd,worn-out gastrostomy tube exchanged for a new one
+peg_replacement,egd,gastrostomy tube replaced through the existing tract
+fistula_closure,egd,gastrocutaneous fistula closed with a clip and sutures
+fistula_closure,egd,fistula between the pouch and stomach closed endoscopically
+perforation_closure,egd,duodenal perforation sutured closed endoscopically
+unlisted_other,egd,per-oral plication of a dilated esophagus
+colon_diagnostic,colon,"diagnostic colonoscopy to the cecum, no findings treated"
+colon_diagnostic,colon,normal colonoscopy with good prep
+colon_foreign_body,colon,foreign object removed from the sigmoid colon
+colon_biopsy,colon,colon biopsies taken with forceps
+colon_biopsy,colon,small polyp removed by cold biopsy forceps
+colon_biopsy,colon,ileal and colonic biopsies for inflammatory bowel disease
+colon_submucosal_injection,colon,lesion site tattooed with ink
+colon_submucosal_injection,colon,submucosal saline lift given before deciding against resection
+colon_bleeding_control,colon,bleeding polypectomy site treated with clips and epinephrine
+colon_bleeding_control,colon,diverticular bleed controlled with a clip
+colon_hot_biopsy,colon,small polyp destroyed with hot biopsy forceps
+colon_snare,colon,polyp snared and removed
+colon_snare,colon,cold snare polypectomy of two polyps in the transverse colon
+colon_snare,colon,pedunculated polyp removed with hot snare after a loop
+colon_dilation,colon,colonic stricture dilated with a balloon
+colon_dilation,colon,anastomotic stricture balloon dilation in the rectum
+colon_ablation,colon,argon plasma coagulation of angioectasias in the right colon
+colon_ablation,colon,residual polyp tissue ablated
+colon_stent,colon,colonic stent placed across an obstructing cancer
+colon_stent,colon,metal stent deployed in the descending colon
+colon_emr,colon,endoscopic mucosal resection of a flat polyp in the cecum
+colon_emr,colon,large sessile polyp lifted and removed piecemeal with a snare
+colon_emr,colon,EMR of a 30 mm lateral spreading lesion
+colon_decompression,colon,colonic decompression tube placed for pseudo-obstruction
+colon_decompression,colon,sigmoid volvulus decompressed with the scope
+colon_banding,colon,hemorrhoids banded at colonoscopy
+esd_lower,colon,rectal tumor removed en bloc by submucosal dissection
+esd_lower,colon,colonic ESD of a large lesion
+full_thickness_resection,colon,full-thickness resection device used on a non-lifting polyp
+sig_diagnostic,sig,"flexible sigmoidoscopy to the descending colon, normal"
+sig_biopsy,sig,sigmoidoscopy with biopsies of the rectum
+sig_snare,sig,rectal polyp snared during sigmoidoscopy
+sig_banding,sig,hemorrhoid banding at flexible sigmoidoscopy
+sig_ablation,sig,argon plasma treatment of radiation proctitis at sigmoidoscopy
+sig_stent,sig,rectosigmoid stent placed at sigmoidoscopy
+sig_dilation,sig,rectal stricture dilated at sigmoidoscopy
+sig_emr,sig,rectal lesion removed by mucosal resection at sigmoidoscopy
+sig_bleeding_control,sig,rectal bleeding site clipped at sigmoidoscopy
+sig_decompression,sig,sigmoid decompression with tube placement

@@ -97,6 +97,8 @@ One SQLite file holds everything, and no table has a field for a patient name, r
  
 Four further fields support the review rules: `sites.pos_code` (place of service), `cases.sedation_minutes`, `cases.extent_reached` (for a reduced or discontinued exam) and `case_lines.comparator_code` (for unlisted codes).
  
+Three more support the monthly review: `cases.duration_minutes`, `cases.complex` and `cases.complex_reason`. Visits are stored in a `visits` table, one row per visit, and the hospital's own monthly figures in `hospital_months`.
+ 
 ## Coding engine
  
 The engine is a closed action catalog plus twelve rules in code, each with its own test.
@@ -124,7 +126,7 @@ The 18 December catalog adds four actions. `esophageal_manometry` is the pressur
  
 13. **Unlisted codes.** An unlisted code carries no modifiers, appears once per site per session, and stores a comparison code and a one-line description of the procedure.
 14. **Temporary codes first.** Where a Category III code describes the service, it is used before any unlisted code.
-15. **Reduced or discontinued exam.** She chooses modifier 52 (reduced) or 53 (discontinued) and records how far the exam got. For Medicare, an incomplete screening or diagnostic colonoscopy takes 53. Modifier 52 triggers no automatic change in credit.
+15. **Reduced or discontinued exam.** For a colonoscopy that does not reach the cecum, the extent decides: past the splenic flexure it is the colonoscopy code with modifier 53; short of the splenic flexure it is reported with the matching flexible sigmoidoscopy code and no modifier. This follows her hospital's coding tips. For any other procedure she chooses modifier 52 (reduced) or 53 (discontinued). In every case she records how far the exam got. Modifier 52 triggers no automatic change in credit.
 16. **Removal plus placement.** A stent removed and another placed in the same duct is flagged as a possible exchange.
 17. **Sweep with nothing removed.** Stone removal is reported only when stones, sludge or debris came out. A bare "sweep" is flagged for her to confirm.
 18. **Sedation.** Sedation codes are added only when she ticks "sedation by me" and enters the minutes. Cases with an anesthesia team get none.
@@ -132,11 +134,11 @@ The 18 December catalog adds four actions. `esophageal_manometry` is the pressur
  
 ### Her defaults
  
-These are settings she can change, and each one shows as a "check" flag when the app applies it.
+These are settings she can change. A saved default is applied without a flag and shown as a quiet note on the line.
  
 - **EUS extent:** complete, unless her text says limited.
-- **Separate-service modifier:** 59. XS is the more specific alternative.
-- **Modifier 51:** added to secondary procedure lines, never to add-on, imaging or unlisted lines. The exact placement is for the coding team to confirm.
+- **Separate-service modifier:** by situation, following her hospital's coding tips: 59 when the same code is repeated (a second stent), XS when a different code was done on a separate lesion or structure. The setting can also force 59 or XS everywhere.
+- **Modifier 51:** off or on. When on, it is added to secondary procedure lines, never to add-on, imaging or unlisted lines. The exact placement is for the coding team to confirm.
 - **ERCP image interpretation:** on for every ERCP, with the code chosen by the ducts imaged.
  
 The physician confirmed two more defaults on 18 December 2026. Both start on and can be switched off independently in Settings.
@@ -221,7 +223,7 @@ The month total is confirmed case credit plus visit credit plus call-week credit
 W_{\text{call}} = 0.75 \times A_{\text{weekly, prior year}}
 ```
  
-In her first year, A is the weekly equivalent of the benchmark median, entered as a setting.
+A comes from the first of these that is available: the weekly figure the hospital gives her, entered as a setting; her own log, when it has confirmed work in every month of the previous contract year, as that year's case and visit credit (without call-week credit) divided by 52; otherwise the weekly equivalent of the benchmark median, entered as a setting. The month view says which source it used. A call week is seven days from its start date, counts in the month and contract year of that date, and is added on top of any work logged during the week. These conventions are the app's defaults until the hospital confirms its own.
  
 Performance pay uses the contract rate r per wRVU, the scorecard incentive s (0 to 0.05) and base salary B, all read from settings:
  
@@ -235,6 +237,12 @@ The month view shows W against the break-even W\* prorated to date.
  
 **Unlisted work.** Each month lists the cases coded with an unlisted code, with their comparison codes and the comparison work values. Unlisted codes carry no value in the fee schedule, so this list is her material for agreeing credit with her employer.
  
+**Monthly review.** When a month falls short, the question is why. The month view breaks the total down by procedure type (cases, wRVUs, wRVUs per case, share of the total) against the average of the three months before, and lists what earned nothing: unlisted lines, lines with no value, and cases still unconfirmed. A print view puts the totals, the breakdown, the unlisted list and the complex cases on one page to bring to the hospital.
+ 
+**Complex cases.** A case can carry its duration in minutes and a mark that it was more complex than usual, with a short reason. Neither changes the coding. The month view shows wRVUs per hour by procedure type and lists the marked cases, which is her material for showing that some work takes longer than its code suggests.
+ 
+**Hospital figures.** The hospital reports totals, not codes. She enters its monthly case count and wRVU total, and the month view shows the gap in cases, wRVUs and pay. A line-by-line comparison is possible only if she can obtain a report by case and code.
+ 
 ## Interface
  
 The interface is a small web app served from her own laptop and opened in the browser, with four screens.
@@ -246,7 +254,13 @@ The interface is a small web app served from her own laptop and opened in the br
 | Month | Reads totals | Counts by procedure type, wRVUs against break-even, trend by month, and discrepancies once hospital reports exist |
 | Credentials | Records a payment, attaches a receipt | What is due and when, what each payment covered, education hours against each requirement |
  
-The Review screen matters most, because it is where a wrong code is caught before it reaches a claim. Its layout follows the mockup in docs/mockups/review.html, which uses made-up codes and values.
+The Review screen matters most, because it is where a wrong code is caught before it reaches a claim. Its layout follows the mockup in docs/mockups/review.html, which uses made-up codes and values. A short guide appears on first use and stays available from a Help link, and every question on a card says in one line why it is asked. The screen never shows internal names such as variant, scope or attribute.
+ 
+The app also teaches as it goes, because coding is not taught in training and she wants to understand her own credit. Three things serve that:
+ 
+- **Questions name their subject.** Every question quotes the words it is about, and a question that compares two things quotes both.
+- **For your report.** Each question carries one line on what the procedure report should state so the code is supported. A case collects these into a short checklist.
+- **Guide.** A page of short entries explains the basics, each modifier and the rules by procedure type, with one example each. A modifier on a code line links to its entry.
  
 ### Review, compare and flags
  
@@ -258,9 +272,9 @@ Nothing counts toward a total until she has confirmed it, and anything the app i
  
 | Level | Shown when | What she does |
 | --- | --- | --- |
-| Needs her | Text the app could not map; a procedure with no dedicated code; two codes that can never be billed together; a missing detail the code depends on, such as the number of stents or the ducts imaged; a code with no value in the fee schedule | Opens the case and resolves it before confirming |
-| Check | A phrase read by the model instead of the rule matcher; a catalog entry the coding team has not reviewed; a modifier the app added; a default it assumed, such as a complete EUS exam or her own image interpretation; a code she changed that now differs from the rule | Confirms after a look |
-| Clear | Rule-matched, reviewed entry, nothing adjusted | Confirms in bulk |
+| Needs her | Text with no match in a case where no procedure was named; a procedure with no dedicated code; two codes that can never be billed together; a missing detail the code depends on, such as the number of stents or the ducts imaged; a code with no value in the fee schedule | Opens the case and resolves it before confirming |
+| Check | A phrase read by the model instead of the rule matcher; a catalog entry that comes from neither a published coding sheet nor her own confirmation; words with no match beside a coded procedure; a modifier added by a rule, such as separate site; an assumption that is not one of her saved defaults, such as an organ taken from her words; a code she changed that now differs from the rule | Confirms after a look |
+| Clear | Rule-matched, reviewed entry, nothing adjusted | Confirms in bulk. Her saved defaults, modifiers fixed by the catalog, a procedure type she picked herself and choices she marked "every time" raise no flag |
  
 **Review queue.** Flagged cases sort first. "Confirm all clear" applies only to cases with no flags. A case can be parked as "review later" with a short reason.
  
@@ -271,6 +285,23 @@ Nothing counts toward a total until she has confirmed it, and anything the app i
 **Pending work stays visible.** The Month screen lists unconfirmed and parked cases separately with their provisional wRVUs, so a total is never mistaken for final.
  
 **Stored as.** `cases.status` is draft, review\_later or confirmed, and `cases.note` holds her private note. Each case line stores the character span of the phrase it came from, its flag level and its flag reasons.
+ 
+### Credentials, payments and education
+ 
+The Credentials screen answers three questions: what is due next, what she has paid and not yet been reimbursed for, and whether her education hours are on track. The app holds no renewal rules of its own. She enters each credential's expiry date, cycle and requirements, because those belong to the issuer and change.
+ 
+**Credentials.** Each has a name, issuer, kind (license, registration, certification, membership, profile attestation or permit), expiry date, cycle in months, a lead time in days, a link to the renewal page and whether the hospital reimburses it. Status is worked out from today's date: fine, due soon (inside the lead time) or overdue. The app stores no license or registration numbers and no passwords.
+ 
+**Payments.** A payment records the date, amount, the period it covers and an optional receipt file. Saving one offers to move the credential's expiry date to the end of that period. For a reimbursable credential the payment also tracks when it was submitted for reimbursement and when and how much was paid back, and the screen totals what is still owed to her.
+ 
+**Education.** Each entry has a date, title, hours, a category she names and an optional certificate file. A credential can carry one or more hour requirements, each with a number of hours, an optional category and a period. Progress is the hours logged in that period that match the category.
+ 
+**Calendar.** One calendar file holds an all-day event on each expiry date, with reminders at the lead time and one week before. Event identifiers stay the same between exports, so importing a newer file updates the events already in her calendar. On her Mac the file is the fallback. The app writes the same events straight into a calendar she picks in the Calendar app, using the Mac's own scripting, and updates them whenever a credential changes. Her calendar account then carries them to her phone. The app touches only the events it created.
+ 
+**Files.** Receipts and certificates are copied into the app's private data folder, never the repository, and are included in the backup.
+ 
+**Stored as.** `credentials` gains kind, reimbursable and notes. `payments` gains submitted\_on, reimbursed\_on and reimbursed\_amount. A new `education_requirements` table holds credential, hours, category, period start and period end.
+ 
  
 ## Model and runtime
 
@@ -286,10 +317,36 @@ The app works with the model switched off; the model only improves how much free
 - **Extraction order:** a rule matcher (alias dictionary plus fuzzy matching) runs first. The model handles only the text the matcher leaves unmapped.
 - **The model's one job:** turn text into a JSON list of actions from the catalog, with schema-constrained output and temperature 0. It never outputs a code or a value.
 - **Model access:** an OpenAI-compatible endpoint, so the server is swappable: llama.cpp on the development PC, an MLX or Ollama server on the MacBook.
-- **Model choice:** made at M6 by scoring candidates on the golden set, not before.
+- **Model choice:** made at M6 by scoring candidates on the reader benchmark and the confirmed cases, not before.
 - **Development:** Windows PC under WSL2, with Codex in VS Code.
 - **Deployment (January):** her MacBook with 24GB memory. The app runs as a login service, checks at startup that disk encryption is on, and writes a nightly encrypted backup to a folder she chooses.
 - **Capture inbox (later):** a plain-text note or email she writes at work, with no identifiers, pulled into the Add cases screen. The database and model stay on the laptop.
+ 
+### Reader benchmark and fine-tuned model
+ 
+The rule matcher reads about 99% of her past notes, but its phrase list was tuned on those same notes, so that figure is a best case. M6 measures how each reader does on wording it has not seen, and trains a small model for the part the rules miss.
+ 
+**Benchmark.** Notes are generated from the catalog: a set of procedures is drawn, then written out in one of several styles (her shorthand, comma lists, full sentences, report-style lines) with optional history mentions, steps that were attempted and not done, sizes and typos. The right answer is known because the procedures were chosen first, and no patient text is involved. Test phrasing comes from a held-out phrase bank that is never added to the matcher's phrase list and never used for training.
+ 
+**Scoring.** A reader takes text and returns a set of catalog actions. It is scored on exact match of the set, precision and recall per action, how often it codes a history or not-done mention, and how often it abstains. Scores are broken down by style and by whether the phrase shares wording with the phrase list. The ten confirmed cases and her real log are scored alongside.
+ 
+**Readers compared.** The rule matcher; a small open model used as it comes; the same model fine-tuned on generated training notes; and a small classifier. Training notes use a separate phrase bank, split from the test bank by phrase.
+ 
+**Role in the app.** The model never picks a code. It suggests procedures for text with no match, and where it disagrees with the matcher the case gets a check flag. The model that ships is the one that beats the matcher on unseen wording without doing worse on the confirmed cases.
+ 
+**Learning from use.** A phrase she maps by hand is remembered on her laptop and matched from then on. Every case she confirms or corrects is a labelled example. A new model version replaces the old one only if it scores at least as well on the benchmark, the confirmed cases and her own corrections.
+ 
+### Support from a distance
+ 
+She will use the app in another city, so problems and feedback have to travel without anyone looking over her shoulder, and without patient text leaving the laptop.
+ 
+- **Rehearsal.** Every release is installed first on a spare Mac from a clean user account, and the test suite runs on a Mac build machine on every change.
+- **Self-check.** A command and a Settings button check the database, migrations, reference data, model file, backup and disk encryption, and say in plain words what is wrong.
+- **Problem report.** "Report a problem" writes one file she sends by message or email: app and system versions, the self-check, recent error logs, counts of flags and of how often each control is used, and her own comment. It contains no case text, notes, amounts or file names. Logs are written that way from the start.
+- **Feedback.** A "Feedback" link on every screen saves a short note tied to that screen. Notes travel in the problem report.
+- **Updates.** "Check for update" fetches a tagged release, backs up the database, applies it and can roll back. It is the only time the app contacts the internet, and only when she clicks.
+- **Training pack.** Sending case text and her corrections for retraining is a separate, explicit export that she chooses each time. Nothing is sent by default.
+ 
  
 ## Privacy rules
  
@@ -360,7 +417,7 @@ The real golden set runs locally; synthetic rewrites of it run in CI.
  
 ## Milestones
  
-The first Codex batch is M0 to M2; each milestone is one small session with a test that proves it is done.
+The first Codex batch is M0 to M2; each milestone is one small session with a test that proves it is done. After M5 the build order is M7, M8, M9 and then M6: the month view and the hospital comparison serve her main purpose, and the rule matcher already reads most of her text without the model.
  
 | # | Build | Concept learned | Done when |
 | --- | --- | --- | --- |
@@ -370,12 +427,12 @@ The first Codex batch is M0 to M2; each milestone is one small session with a te
 | M3 | wRVU calculator for a coded case, in both credit modes | Endoscopic families, multiple-procedure rule | Hand-worked examples match to 0.01 |
 | M4 | Action catalog, action-to-code table, the twelve rules, rule matcher, coverage report | Most extensive service, units, inclusion | The ten golden examples produce the draft codes; the coverage report runs on the 1,055 texts |
 | M5 | Case log and the four-screen interface, Review first | Screening vs diagnostic, discontinued procedures | A pasted day of cases can be reviewed in the browser: her text beside the codes, unsure items flagged, clear cases confirmed in bulk, flagged cases resolved one by one, and a confirmed case reopened |
-| M6 | Local model extraction behind the same interface | Why model output is constrained | A side-by-side report scores model and rule matcher on the golden set |
-| M7 | Month view, pay math, call weeks | Productivity pay | Month totals and break-even match a spreadsheet check |
+| M6 | M6a: reader benchmark from the catalog and the matcher's score on it. M6b: fine-tune small models and compare. M6c: the winning model in the app as a second reader | Why model output is constrained | A side-by-side report scores model and rule matcher on the golden set |
+| M7 | Month view, pay math, call weeks, the monthly review, complex-case notes, a print summary, quick lookup | Productivity pay | Month totals and break-even match a spreadsheet check |
 | M8 | Clinic visits, consults and the 2027 visit-complexity modifier | Visit levels | Visits add to the month total |
-| M9 | Hospital report import and comparison | Billed vs performed | A sample report produces a discrepancy list |
+| M9 | Hospital monthly figures entered by hand and compared; optional line-by-line import | Billed vs performed | A month with hospital figures shows the gap in cases, wRVUs and pay; a synthetic line report produces a discrepancy list |
 | M10 | Credentials ledger, payment history, receipts, calendar file export, education hours |  | Due dates appear in her calendar from the exported file |
-| M11 | Mac deployment: login service, backup, encryption check, capture inbox |  | The app starts at login on the MacBook |
+| M11 | Mac deployment and support from a distance: login service, backup, encryption check, self-check, problem report, feedback notes, one-click update, tests on a Mac build machine |  | The app starts at login on the MacBook |
 | M12 | Historical log import with counts by year and type |  | Counts match her spreadsheet |
  
 ## Open items
