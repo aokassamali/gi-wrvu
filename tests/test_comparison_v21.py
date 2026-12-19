@@ -227,7 +227,9 @@ def test_local_inference_uses_only_the_received_adapter_and_current_prompts(
 
     monkeypatch.setattr(pilot_v2, "_generate", generate)
     m6b5.infer(tmp_path, cat, model, {"run": asdict(job)})
-    assert capsys.readouterr().out == "Local inference 3/3 · 1.5 s\n"
+    out = capsys.readouterr().out
+    assert "Local inference 3/3 · 1.5 s" in out and "100.0%" in out and "█" in out
+    assert "12345" not in out and "square" not in out and "invalid reply" not in out
     assert (
         "invalid reply"
         not in (folder / subdir / "full_log_predictions.csv").read_text()

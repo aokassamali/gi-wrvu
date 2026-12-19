@@ -34,7 +34,7 @@ The maintainer is a data analyst who is new to medical billing and to production
 - **Reasons:** any function that drops, changes or flags a code returns a short machine-readable reason and a plain-language sentence.
 - **Settings:** read from `private/data/settings.toml`; keep a documented example at `sample/settings.example.toml`.
 - **Layout:** follow the tree in the "Repository" section of `DESIGN.md`.
-- **Commits:** small, one logical change each, prefixed with the milestone (`M1: load fee schedule`). Commit locally. Do not push.
+- **Long runs:** Share a live visual progress view or a terminal command to watch progress when starting a long job. Keep private text out of the display.\n- **Commits:** small, one logical change each, prefixed with the milestone (`M1: load fee schedule`). Commit locally. Do not push.
 
 ## At the end of every milestone
 

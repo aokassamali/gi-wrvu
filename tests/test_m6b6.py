@@ -77,3 +77,23 @@ def test_v21_4b_separate_caps_and_single_gpu():
             1_800_000_000,
             "b" * 64,
         )
+
+
+@pytest.mark.parametrize("cycle", ["v21", "v21-4b"])
+def test_v21_progress_displays_the_eligible_validation_total(cycle):
+    from scripts.runpod import progress
+
+    jobs = common.plan(cycle)
+    key = jobs[0].key
+    status = {
+        "manifest": "sample",
+        "status": "running",
+        "jobs": {key: "running"},
+        "progress": {key: [20_000, 500, 200]},
+    }
+    for doc in progress.render(jobs, status, "sample", "12:34 PST"):
+        assert "700 / 952 validated" in doc
+        assert "452 without type" in doc and "Validating" in doc
+    status["progress"][key][2] = 453
+    with pytest.raises(ValueError):
+        progress.render(jobs, status, "sample", "12:34 PST")

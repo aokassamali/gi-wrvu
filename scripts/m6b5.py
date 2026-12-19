@@ -101,9 +101,12 @@ def infer(root, catalog, model, record):
         def progress():
             nonlocal reported
             count = len(state["answers"]["with_type"])
-            if count >= reported + 128 or count == len(rows):
+            if count >= reported + 32 or count == len(rows):
                 reported = count
+                width = 24 * count // len(rows)
+                bar = "█" * width + "░" * (24 - width)
                 print(
+                    f"{bar} {count / len(rows):5.1%}  "
                     f"Local inference {count}/{len(rows)} · {state['seconds']:.1f} s",
                     file=console,
                     flush=True,

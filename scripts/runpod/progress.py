@@ -42,9 +42,12 @@ def render(jobs, info, digest, stamp, *, offline=False, cost=""):
     if info.get("manifest") != digest:
         raise ValueError("Different queue.")
 
+    v21 = all(isinstance(job, common.V21Run) for job in jobs)
+    without_type = 452 if v21 else 500
+
     def counts(job):
         trained, a, b = info.get("progress", {}).get(job.key, [0, 0, 0])
-        if not (0 <= trained <= job.size and 0 <= a <= 500 and 0 <= b <= 500):
+        if not (0 <= trained <= job.size and 0 <= a <= 500 and 0 <= b <= without_type):
             raise ValueError("Invalid progress.")
         return trained, a + b
 
@@ -59,14 +62,15 @@ def render(jobs, info, digest, stamp, *, offline=False, cost=""):
     title = f"{100 * done / total:.1f}% · {done:,} / {total:,} notes"
     scope = "Replacement · " if jobs == common.plan("short") else ""
     caption = f"{scope}{status} · {stamp} {cost}"
-    md = ["# M6b2 training", caption, "", f"## {title}", ""]
+    label = "Benchmark v2.1" if v21 else "M6b2"
+    md = [f"# {label} training", caption, "", f"## {title}", ""]
     refresh = '<meta http-equiv="refresh" content="45">' if status != "Complete" else ""
     page = [
         '<!doctype html><html lang="en"><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
         refresh,
-        "<title>M6b2 progress</title><style>" + CSS + "</style><body>",
-        "<b>M6B2 &nbsp; / &nbsp; RUNPOD</b><h1>Training progress</h1><small>"
+        f"<title>{label} progress</title><style>" + CSS + "</style><body>",
+        f"<b>{label.upper()} &nbsp; / &nbsp; RUNPOD</b><h1>Training progress</h1><small>"
         + html.escape(caption)
         + "</small>",
         f'<header><div><strong>{title}</strong><small>Training only</small></div><progress value="{done}" max="{total}"></progress></header>',
@@ -92,7 +96,7 @@ def render(jobs, info, digest, stamp, *, offline=False, cost=""):
             bar = "█" * width + "░" * (18 - width)
             detail = f"{n:,} / {job.size:,} · {phase.capitalize()}"
             if scored:
-                detail += f" · {scored:,} / 1,000 validated"
+                detail += f" · {scored:,} / {500 + without_type:,} validated"
             md.append(f"{name:20} {bar} {100 * pct:5.1f}%  {detail}")
             page.append(
                 f"<article><div><strong>{name}</strong><b>{100 * pct:.1f}%</b></div>"
@@ -101,8 +105,9 @@ def render(jobs, info, digest, stamp, *, offline=False, cost=""):
         md.extend(["```", ""])
         page.append("</section>")
     note = (
-        "The top count excludes both gates and validation. Training updates at saved checkpoints, "
-        "usually every 512 notes. Validation uses 500 notes in each mode."
+        "The top count covers training only. Training updates at saved checkpoints, "
+        "usually every 512 notes. "
+        f"Validation uses 500 notes with type and {without_type} without type."
     )
     md.append(note)
     page.append("<footer>" + note + "</footer></body></html>")
