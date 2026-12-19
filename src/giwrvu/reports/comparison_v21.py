@@ -17,6 +17,8 @@ from giwrvu.reports.coverage import context_for_sheet
 from giwrvu.settings import DEFAULT_SHEET_CONTEXTS, load_settings
 
 READER = "qwen35_08b_v21_ft20k_long"
+READER_4B = "qwen35_4b_v21_ft20k_long"
+FOLDERS = {READER: "m6b5", READER_4B: "m6b6"}
 LOG_FIELDS = [
     "log_row",
     "sheet",
@@ -82,7 +84,8 @@ def _source(root):
     return log, reviewed, extra
 
 
-def export(root, catalog, predict):
+def export(root, catalog, predict, *, reader=READER):
+    folder = local(root, "private/review/" + FOLDERS[reader])
     log, reviewed, extra = _source(root)
     matcher = Matcher(catalog)
     rows = [{k: r[k] for k in ("id", "text", "context")} for r in log.values()]
@@ -90,7 +93,6 @@ def export(root, catalog, predict):
     if outputs.keys() != {r["id"] for r in rows + extra}:
         raise BenchmarkError("Incomplete local predictions.")
     allowed = set(catalog.actions)
-    folder = local(root, "private/review/m6b5")
     invalid = []
     with sheet._write(
         review._file(folder, "full_log_predictions.csv"), "utf-8-sig"
@@ -129,13 +131,13 @@ def export(root, catalog, predict):
         for i in reviewed:
             pred = outputs.get("sheet-" + i, outputs[i])
             writer.writerow(
-                [i, READER, *_fields(pred, allowed), "no" if pred.abstained else "yes"]
+                [i, reader, *_fields(pred, allowed), "no" if pred.abstained else "yes"]
             )
 
 
 def saved_review(root, reader, catalog):
     names = {
-        READER: "m6b5/review_predictions.csv",
+        **{key: f"{folder}/review_predictions.csv" for key, folder in FOLDERS.items()},
         PILOT_READER: "m6b4/pilot_predictions.csv",
     }
     if reader not in names:
@@ -159,18 +161,30 @@ class Comparison:
     dev: dict
 
 
-def compare_logs(old, current, labels, invalid=()):
-    invalid = set(invalid)
+def compare_logs(old, current, labels, invalid=(), *, extra=()):
+    """Align each v2.1 export with the pilot and the same updated matcher."""
+    streams = [(current, invalid), *extra]
+    exclusions = [set(bad) for _, bad in streams]
+    columns = 1 + len(streams)
     changes = reviewed_changes = 0
     agreements = defaultdict(Counter)
     dev = defaultdict(Counter)
     candidates = {}
-    for n, (past, row) in enumerate(zip(old, current, strict=True), 1):
+    aligned = zip(old, *(rows for rows, _ in streams), strict=True)
+    for n, (past, *rows) in enumerate(aligned, 1):
+        row = rows[0]
         i = str(n)
         if row["log_row"] != i or any(
-            past[k] != row[k] for k in ("log_row", "sheet", "reviewed")
+            past[k] != r[k] for r in rows for k in ("log_row", "sheet", "reviewed")
         ):
             raise BenchmarkError("Log rows changed since the pilot.")
+        if any(
+            review._ids(r.get("matcher_" + k, ""))
+            != review._ids(row.get("matcher_" + k, ""))
+            for r in rows[1:]
+            for k in FIELDS
+        ):
+            raise BenchmarkError("Different matcher readings in the v2.1 exports.")
         reviewed = row["reviewed"] == "yes"
         if any(
             review._ids(past.get("matcher_" + k, ""))
@@ -180,15 +194,16 @@ def compare_logs(old, current, labels, invalid=()):
             changes += 1
             reviewed_changes += reviewed
         matcher = review._ids(row["matcher_done"])
-        pilot = review._ids(past["pilot_done"])
-        model = None if i in invalid else review._ids(row["pilot_done"])
+        models = [review._ids(past["pilot_done"])]
+        for r, bad in zip(rows, exclusions, strict=True):
+            models.append(None if i in bad else review._ids(r["pilot_done"]))
         for group in ("All", "Reviewed" if reviewed else "Unreviewed", row["sheet"]):
             counts = agreements[group]
             counts["rows"] += 1
-            counts["pilot"] += matcher == pilot
-            counts["model"] += matcher == model
+            for j, guess in enumerate(models):
+                counts[j] += matcher == guess
         if not reviewed and past["agree"] == "no":
-            candidates[i] = (matcher, pilot, model)
+            candidates[i] = (matcher, *models)
     for label in labels:
         key = label["right_reader"]
         i = label["log_row"]
@@ -205,18 +220,29 @@ def compare_logs(old, current, labels, invalid=()):
     return Comparison(
         changes,
         reviewed_changes,
-        {k: (v["rows"], v["pilot"], v["model"]) for k, v in agreements.items()},
-        {k: (v["rows"], v[0], v[1], v[2]) for k, v in dev.items()},
+        {
+            k: (v["rows"], *(v[j] for j in range(columns)))
+            for k, v in agreements.items()
+        },
+        {k: (v["rows"], *(v[j] for j in range(columns + 1))) for k, v in dev.items()},
     )
 
 
-def logs(root):
+def logs(root, *, include_4b=False):
     def read(name):
         return review._rows(local(root, "private/review/" + name))
 
+    def stream(reader):
+        folder = FOLDERS[reader]
+        return read(f"{folder}/full_log_predictions.csv"), (
+            r["log_row"] for r in read(f"{folder}/invalid_ids.csv")
+        )
+
+    small, invalid = stream(READER)
     return compare_logs(
         read("m6b4/full_log_predictions.csv"),
-        read("m6b5/full_log_predictions.csv"),
+        small,
         read("second_dev_labels.csv"),
-        (r["log_row"] for r in read("m6b5/invalid_ids.csv")),
+        invalid,
+        extra=[stream(READER_4B)] if include_4b else [],
     )
