@@ -12,9 +12,11 @@ from time import perf_counter
 from giwrvu.catalog import load_catalog
 from giwrvu.extract.local_reader import LocalReader, Protocol, model_file
 from giwrvu.ml.snapshots import local
-from giwrvu.reports import comparison_v21, real_notes
+from giwrvu.refdata.fee_schedule import DATABASE_PATH
+from giwrvu.reports import comparison_v21, coverage, real_notes
 from giwrvu.reports.review_sheet import _write
 from giwrvu.settings import PROJECT_ROOT as ROOT
+from giwrvu.settings import load_settings
 
 DEST = local(ROOT, "private/review/m6c")
 SLOTS = 4
@@ -146,6 +148,11 @@ def compare(log, reviewed, catalog, state):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--flags",
+        action="store_true",
+        help="Use saved answers only, without inference.",
+    )
     parser.add_argument("--seconds", type=int, default=840)
     args = parser.parse_args()
     os.umask(0o077)
@@ -158,6 +165,36 @@ def main():
         json.dumps([rows, protocol.prompts.lists]).encode()
     ).hexdigest()
     cache = local(DEST, "predictions.json")
+    if args.flags:
+        state = json.loads(cache.read_bytes())
+        result = json.loads(local(DEST, "equivalence.json").read_bytes())
+        if (
+            not result["passed"]
+            or state["source"] != source
+            or state["model"] != result["model"]
+        ):
+            raise ValueError("Missing verified results.")
+        settings = load_settings(ROOT)
+        with local(ROOT, "private/data/case_text.csv").open(
+            encoding="utf-8-sig", newline=""
+        ) as f:
+            report = coverage.measure(
+                f,
+                catalog,
+                settings.sheet_contexts,
+                settings=settings,
+                database=ROOT / DATABASE_PATH,
+                release="RVU27A",
+                second_done=state["answers"],
+            )
+        print("Disagreements by type", dict(report.disagreements))
+        print(
+            "Total",
+            report.disagreements.total(),
+            "levels",
+            dict(report.flags.total.levels),
+        )
+        return
     used = memory()
     start = perf_counter()
     reader = LocalReader(path, protocol, slots=SLOTS, timeout=40)

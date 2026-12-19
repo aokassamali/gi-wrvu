@@ -59,6 +59,7 @@ class Counts:
 @dataclass
 class Coverage:
     flags: FlagCensus = field(default_factory=FlagCensus)
+    disagreements: Counter = field(default_factory=Counter)
     total: Counts = field(default_factory=Counts)
     sheets: dict[str, Counts] = field(default_factory=lambda: defaultdict(Counts))
     unmapped: Counter[str] = field(default_factory=Counter)
@@ -142,6 +143,7 @@ def measure(
     settings=None,
     database=None,
     release=None,
+    second_done=None,
 ) -> Coverage:
     reader = csv.DictReader(source, strict=True)
     if not {"sheet", "year", "text"}.issubset(reader.fieldnames or []):
@@ -169,7 +171,7 @@ def measure(
         report.references.append(
             "**Missing reference data** — " + ", ".join(missing) + "."
         )
-    for row in reader:
+    for index, row in enumerate(reader, 1):
         if None in row or None in row.values():
             raise ValueError("Malformed coverage row.")
         context = context_for_sheet(row["sheet"], row["text"], sheet_contexts)
@@ -189,9 +191,13 @@ def measure(
         line_flags = [line.flags for line in case.lines] + [
             d.line.flags for d in case.dropped
         ]
-        report.flags.add(
-            row["sheet"], set(case.flags) - REFERENCE_FLAGS, line_flags=line_flags
-        )
+        flags = set(case.flags) - REFERENCE_FLAGS
+        if second_done is not None and set(second_done[str(index)]) != set(
+            case.reading["Done"]
+        ):
+            report.disagreements[context] += 1
+            flags.add("needs:readers_disagree")
+        report.flags.add(row["sheet"], flags, line_flags=line_flags)
         coded = [
             action
             for action in result.actions
