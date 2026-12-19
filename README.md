@@ -5,6 +5,21 @@ value units (wRVUs) against pay. It stores no patient data and does not provide
 billing advice. You can look up Medicare fee schedule rows, check practitioner
 pair edits and unit limits, and calculate wRVUs for an already-coded case.
 
+## Reader evaluation
+
+The matcher read the most physician notes correctly. Qwen3.5-4B led on
+synthetic notes and caught three disagreements the matcher missed. The
+[evaluation](docs/EVAL.md) explains why the matcher remains primary.
+
+| Frozen reader | Physician notes | Synthetic, with type | No alias overlap, with type | Golden readings |
+| --- | ---: | ---: | ---: | ---: |
+| **Matcher** | **32/37 (86.49%)** | 2,478/5,000 (49.56%) | 686/2,483 (27.63%) | 8/10 |
+| Qwen3.5-4B | 29/37 (78.38%) | **4,572/5,000 (91.44%)** | **2,271/2,483 (91.46%)** | 7/10 |
+| Qwen3.5-0.8B | 21/37 (56.76%) | 4,148/5,000 (82.96%) | 1,903/2,483 (76.64%) | 7/10 |
+
+These frozen results measure action extraction before coding and saved defaults.
+Both physician worksheets now serve as development data.
+
 ## Install and test
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then run
