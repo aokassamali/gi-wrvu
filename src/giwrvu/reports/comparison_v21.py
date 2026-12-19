@@ -84,7 +84,7 @@ def _source(root):
     return log, reviewed, extra
 
 
-def export(root, catalog, predict, *, reader=READER):
+def export(root, catalog, predict, *, reader):
     folder = local(root, "private/review/" + FOLDERS[reader])
     log, reviewed, extra = _source(root)
     matcher = Matcher(catalog)

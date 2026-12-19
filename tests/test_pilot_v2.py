@@ -164,7 +164,8 @@ def test_review_batch_is_typed_and_never_saves_replies(monkeypatch, tmp_path, ca
     monkeypatch.setattr(pilot_v2, "_trained", lambda root, config: "hash")
     rows = [{"id": "1", "text": "toy", "context": "colon"}]
 
-    def generate(root, template, by_mode, state, checkpoint):
+    def generate(root, template, by_mode, state, checkpoint, *, run):
+        assert run is pilot_v2.RUN
         assert by_mode == {"with_type": rows}
         assert template is prompts
         print("batch progress")
@@ -182,3 +183,47 @@ def test_review_batch_is_typed_and_never_saves_replies(monkeypatch, tmp_path, ca
     assert pilot_v2.reviewed(tmp_path, None, rows) == {"1": {"piece"}}
     assert not capsys.readouterr().out
     assert not list(tmp_path.iterdir())
+
+
+def test_bench_defaults_to_matcher_and_requires_explicit_legacy_models():
+    import argparse
+
+    from giwrvu.bench import add_bench
+    from giwrvu.reports.benchmark_v2 import PILOT_READER
+
+    parser = argparse.ArgumentParser()
+    add_bench(parser.add_subparsers())
+    assert parser.parse_args(["bench", "real-notes"]).reader == "matcher"
+    for op in ("zero", "pilot-v2"):
+        with pytest.raises(SystemExit):
+            parser.parse_args(["bench", op])
+    assert (
+        parser.parse_args(["bench", "pilot-v2", "--reader", PILOT_READER]).reader
+        == PILOT_READER
+    )
+    assert parser.parse_args(["bench", "zero", "--models", "qwen35_4b"]).models == [
+        "qwen35_4b"
+    ]
+
+
+def test_no_implicit_small_adapter_or_training_queue(monkeypatch):
+    import inspect
+    import sys
+
+    from giwrvu.ml.pilot_v2 import _generate
+    from giwrvu.reports.comparison_v21 import export
+    from scripts import m6b5
+    from scripts.runpod import bundle, control
+
+    for f, key in (
+        (_generate, "run"),
+        (export, "reader"),
+        (m6b5.downloaded, "cycle"),
+        (m6b5.verified, "cycle"),
+        (bundle.prepare, "cycle"),
+    ):
+        assert inspect.signature(f).parameters[key].default is inspect.Parameter.empty
+    monkeypatch.setattr(sys, "argv", ["control", "prepare"])
+    monkeypatch.setattr(bundle, "prepare", lambda *_: pytest.fail("No implicit queue"))
+    with pytest.raises(SystemExit):
+        control.main()

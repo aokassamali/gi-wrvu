@@ -286,6 +286,8 @@ def run_one(root, name, rows, prompts, bases, max_batch):
 
 
 def stage_a(root, catalog, names, max_batch=None):
+    if not names:
+        raise BenchmarkError("Select the models to run.")
     offline(root)
     import torch
 
@@ -296,7 +298,7 @@ def stage_a(root, catalog, names, max_batch=None):
     prompts = Prompts(catalog, sets)
     bases = action_bases(catalog, sets)
     failed = []
-    for name in names or CANDIDATES:
+    for name in names:
         print(f"Starting {name}", flush=True)
         try:
             run_one(root, name, rows, prompts, bases, max_batch)

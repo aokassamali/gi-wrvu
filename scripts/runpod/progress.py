@@ -130,7 +130,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("bundle", "host", "fingerprint", "pod", "deadline", "started"):
         parser.add_argument("--" + name, required=True)
-    parser.add_argument("--cycle", choices=control.LIMITS, default="20k")
+    parser.add_argument("--cycle", choices=control.LIMITS, required=True)
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--hourly", type=Decimal, required=True)
     args = parser.parse_args()

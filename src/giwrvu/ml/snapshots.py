@@ -81,8 +81,8 @@ if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("models", nargs="*", help=", ".join(CANDIDATES))
-    names = parser.parse_args().models or list(CANDIDATES)
+    parser.add_argument("models", nargs="+", help=", ".join(CANDIDATES))
+    names = parser.parse_args().models
     if not set(names) <= CANDIDATES.keys():
         parser.error("Choose a listed candidate.")
     try:

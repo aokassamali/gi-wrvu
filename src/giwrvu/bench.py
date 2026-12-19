@@ -21,7 +21,10 @@ from giwrvu.reports.review_sheet import ReviewError, review_import, review_sheet
 def add_bench(commands):
     command = commands.add_parser("bench", help="Benchmark readers on synthetic notes.")
     operations = command.add_subparsers(dest="operation", required=True)
-    operations.add_parser("pilot-v2", help="Run the single offline v2 5k LoRA pilot.")
+    pilot = operations.add_parser(
+        "pilot-v2", help="Reproduce the archived v2 5k pilot."
+    )
+    pilot.add_argument("--reader", choices=(PILOT_READER,), required=True)
     build = operations.add_parser("build", help="Generate synthetic notes.")
     build.add_argument("--split", choices=("test", "train", "val"), required=True)
     build.add_argument("--n", type=int, default=5000)
@@ -57,7 +60,7 @@ def add_bench(commands):
     zero = operations.add_parser(
         "zero", help="Run M6b2 Stage A on validation notes only."
     )
-    zero.add_argument("--models", nargs="+", choices=tuple(CANDIDATES))
+    zero.add_argument("--models", nargs="+", choices=tuple(CANDIDATES), required=True)
     zero.add_argument(
         "--max-batch", type=int, help="Reduce batch size on a shared GPU."
     )

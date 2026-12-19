@@ -122,7 +122,7 @@ def _trained(root, config):
     ).hexdigest()
 
 
-def _generate(root, prompts, rows_by_mode, state, write, *, run=RUN):
+def _generate(root, prompts, rows_by_mode, state, write, *, run):
     offline(root)
     checkpoint = sweep.timed(state, write)
     apply_limits(state, run.name, available_mib())
@@ -169,7 +169,7 @@ def validate(root, catalog, data):
             mode: [row for row in rows if eligible(row, mode == "with_type")]
             for mode in MODES
         }
-        _generate(root, prompts, by_mode, state, lambda: save(path, state))
+        _generate(root, prompts, by_mode, state, lambda: save(path, state), run=RUN)
         state["complete"] = True
         save(path, state)
     return report(root, catalog, rows, state["answers"])
@@ -184,7 +184,7 @@ def reviewed(root, catalog, rows):
     _trained(root, config)
     state = sweep.initial(RUN, None)
     with redirect_stdout(StringIO()):
-        _generate(root, prompts, {"with_type": rows}, state, lambda: None)
+        _generate(root, prompts, {"with_type": rows}, state, lambda: None, run=RUN)
     return {
         i: _done(raw, prompts.ids) for i, raw in state["answers"]["with_type"].items()
     }

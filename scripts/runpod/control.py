@@ -151,7 +151,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     prep = commands.add_parser("prepare")
-    choice = prep.add_mutually_exclusive_group()
+    choice = prep.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--20k", dest="cycle", action="store_const", const="20k")
     choice.add_argument("--approved-50k-winner")
     for cycle in common.V21_RUNS:
         choice.add_argument(
@@ -171,7 +172,7 @@ def main():
         "collect",
     ):
         cmd = commands.add_parser(name)
-        cmd.add_argument("--cycle", choices=LIMITS, default="20k")
+        cmd.add_argument("--cycle", choices=LIMITS, required=True)
         cmd.add_argument("--bundle", required=True)
         if name != "plan":
             cmd.add_argument("--pod", required=True)
@@ -196,7 +197,7 @@ def main():
     args = parser.parse_args()
     if args.command == "prepare":
         winner = args.approved_50k_winner
-        src = bundle.prepare(args.cycle or ("50k" if winner else "20k"), winner)
+        src = bundle.prepare("50k" if winner else args.cycle, winner)
         manifest = common.verify(src, src.name)
         print("Local manifest", (src / "manifest.json").relative_to(bundle.ROOT))
         print(

@@ -26,7 +26,7 @@ ORIGINAL = {
 }
 
 
-def generated(cycle="20k"):
+def generated(cycle):
     # Keep these source definitions intact without transitively importing the app,
     # its settings loader, fee schedule, web layer or the rule matcher on the Pod.
     support = {
@@ -84,7 +84,7 @@ def verify_bootstrap(manifest):
     )
 
 
-def prepare(cycle="20k", winner=None):
+def prepare(cycle, winner=None):
     jobs = common.plan(cycle, winner)
     output = OUT / cycle
     if output.resolve() != output:

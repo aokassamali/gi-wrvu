@@ -17,7 +17,7 @@ from giwrvu.reports.v2_metrics import rate
 from scripts.runpod import bundle, common, transfer
 
 
-def downloaded(root, digest, cycle="v21"):
+def downloaded(root, digest, cycle):
     job = common.V21_RUNS[cycle]
     if not re.fullmatch("[a-f0-9]{64}", digest):
         raise ValueError("Invalid manifest ID.")
@@ -46,7 +46,7 @@ def downloaded(root, digest, cycle="v21"):
     return models / job.key, out / job.key / "record.json"
 
 
-def verified(root, digest, cycle="v21"):
+def verified(root, digest, cycle):
     model, path = downloaded(root, digest, cycle)
     src = bundle.OUT / cycle / digest
     manifest = common.verify(src, digest)
@@ -194,7 +194,7 @@ def report_rows(validations, reviews, logs):
 
 def pod_validation(record):
     """Use the verified Pod counts directly, including the distractor denominators."""
-    result = benchmark_v2.Validation(record.get("reader", comparison_v21.READER))
+    result = benchmark_v2.Validation(record.get("reader", "Archived model"))
     for mode, heading in zip(("with_type", "without_type"), result.modes, strict=True):
         for name, group in record["metrics"][mode]["groups"].items():
             result.modes[heading][name] = benchmark_v2.Counts(**group)
@@ -256,7 +256,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("verify", "export", "report"))
     parser.add_argument("--bundle", required=True)
-    parser.add_argument("--cycle", choices=common.V21_RUNS, default="v21")
+    parser.add_argument("--cycle", choices=common.V21_RUNS, required=True)
     parser.add_argument(
         "--previous-bundle", help="Verified 0.8B manifest for the 4B report."
     )
@@ -276,7 +276,7 @@ def main():
             print("Saved private predictions.")
         else:
             previous = (
-                verified(root, args.previous_bundle)[1]
+                verified(root, args.previous_bundle, "v21")[1]
                 if args.previous_bundle
                 else None
             )
