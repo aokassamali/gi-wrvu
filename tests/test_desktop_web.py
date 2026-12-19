@@ -263,3 +263,69 @@ def test_manual_model_copy_in_open_wizard(appdir, monkeypatch):
         assert web.post("/reader/download").status_code == 400
         assert web.post("/settings/reader", data={"folder": ""}).status_code == 200
         assert "second reader is on" not in web.get("/reader/status").text
+
+
+def test_verified_installer_download_does_not_ask_for_a_second_copy(
+    appdir, monkeypatch
+):
+    import hashlib
+
+    from giwrvu.desktop import reader
+
+    monkeypatch.delenv("GI_LOG_FIXTURES")
+    data = b"synthetic model"
+    monkeypatch.setattr(reader, "SHA", hashlib.sha256(data).hexdigest())
+    monkeypatch.setitem(reader.PIN, "bytes", len(data))
+    monkeypatch.setitem(reader.PIN, "url", "https://example.org/model")
+    downloads = []
+
+    def fake(url, path, sha, size, *, progress):
+        downloads.append(url)
+        path.parent.mkdir(exist_ok=True, parents=True)
+        path.write_bytes(data)
+        progress(size, size)
+
+    monkeypatch.setattr(reader, "download", fake)
+    reader.prepare_model(appdir, update=False)
+    with client(appdir) as web:
+        web.app.state.desktop.reader.wait()
+        wizard = web.post("/desktop/setup", data={"step": "3"})
+        assert "SHA-256 matches" in wizard.text
+        assert "Download second reader" not in wizard.text
+        assert "Download again" not in wizard.text
+        assert "Download again" in web.get("/settings").text
+        assert "Download again" not in web.get("/reader/status?setup=yes").text
+        assert not web.app.state.desktop.reader.busy
+    assert downloads == ["https://example.org/model"]
+
+
+def test_reader_setup_offers_to_resume_after_interruption(appdir, monkeypatch):
+    import hashlib
+
+    from giwrvu.desktop import reader
+
+    data = b"synthetic model"
+    monkeypatch.setattr(reader, "SHA", hashlib.sha256(data).hexdigest())
+    monkeypatch.setitem(reader.PIN, "bytes", len(data))
+    monkeypatch.setitem(reader.PIN, "url", "https://example.org/model")
+    target = reader.managed(appdir.home)
+    target.parent.mkdir(parents=True)
+    part = target.with_suffix(".gguf.part")
+    part.write_bytes(data[:3])
+
+    def resume(url, path, sha, size, *, progress):
+        assert part.read_bytes() == data[:3]
+        path.write_bytes(data)
+        part.unlink()
+        progress(size, size)
+
+    monkeypatch.setattr(reader, "download", resume)
+    with client(appdir) as web:
+        wizard = web.post("/desktop/setup", data={"step": "3"})
+        assert "Resume download" in wizard.text
+        web.post("/reader/download", data={"setup": "yes"})
+        web.app.state.desktop.reader.wait()
+        result = web.get("/reader/status?setup=yes").text
+        assert "SHA-256 matches" in result and "100%" in result
+        assert "Resume download" not in result
+        assert "Download again" in web.get("/reader/status").text

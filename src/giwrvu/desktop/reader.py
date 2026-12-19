@@ -215,9 +215,12 @@ class ReaderSetup:
 
     def register(self, app, render):
         @app.get("/reader/status")
-        def status(request: Request):
+        def status(request: Request, setup: str = ""):
             return render(
-                request, "reader_status.html", "Reader status", reader=self.current()
+                request,
+                "reader_status.html",
+                "Reader status",
+                step=self.desktop.step if setup == "yes" else None,
             )
 
         @app.post("/reader/timeout")
@@ -243,7 +246,8 @@ class ReaderSetup:
     def values(self):
         prefs = self.current()
         digest = prefs.get("reader.sha256")
-        if not model_file(prefs.get("reader.folder")):
+        selected = model_file(prefs.get("reader.folder"))
+        if not selected:
             check = "Off · no local file selected."
         elif digest == SHA:
             check = "SHA-256 matches the release."
@@ -251,6 +255,8 @@ class ReaderSetup:
             check = "This file does not match the release. The second reader is off."
         else:
             check = "Checking the file…"
+        path = managed(self.store.home)
+        partial = path.with_suffix(path.suffix + ".part")
         return {
             "check": check,
             "status": self.status,
@@ -259,4 +265,6 @@ class ReaderSetup:
             "timeout": self.worker.timeout,
             "seconds": self.desktop.prefs().get("desktop.seconds"),
             "can_download": bool(PIN.get("url")),
+            "verified": bool(selected and digest == SHA),
+            "partial": partial.is_file() and not partial.is_symlink(),
         }

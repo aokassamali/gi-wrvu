@@ -1,8 +1,18 @@
 {% set result = desktop.reader.values() %}
-<div class="reader-status" role="status" {% if result.busy or "Checking" in result.check %}hx-get="/reader/status" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+<div class="reader-status" role="status" {% if result.busy or "Checking" in result.check %}hx-get="/reader/status{% if step %}?setup=yes{% endif %}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
   <strong>{{ result.check }}</strong>
   {% if result.status %}<p>{{ result.status }}</p>{% endif %}
   {% if result.busy %}<progress max="100" value="{{ result.percent }}" aria-label="Reader progress"></progress> {{ result.percent }}%{% endif %}
-  {% if not result.busy and step==3 and result.check.startswith("SHA-256 matches") %}<progress max="100" value="100" aria-label="Download verified"></progress> 100%{% endif %}
+  {% if not result.busy and step==3 and result.verified %}<progress max="100" value="100" aria-label="Download verified"></progress> 100%{% endif %}
   {% if result.seconds %}<p>{{ result.seconds }} seconds per note · time limit {{ result.timeout }} seconds</p>{% endif %}
+  {% if not result.busy %}
+    <form class="bar" method="post" action="/reader/test">
+      {% if step %}<input type="hidden" name="setup" value="yes">{% endif %}
+      {% if result.can_download and (not step or not result.verified) %}
+        <button formaction="/reader/download">{% if result.partial %}Resume download{% elif result.verified %}Download again{% else %}Download second reader{% endif %} · 2.55 GiB</button>
+      {% endif %}
+      {% if step==3 and result.verified %}<p>The file is ready. Continue to test its speed.</p>
+      {% else %}<button {% if not result.verified %}disabled{% endif %}>Test second reader</button>{% endif %}
+    </form>
+  {% endif %}
 </div>
