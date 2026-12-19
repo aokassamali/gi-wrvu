@@ -1,7 +1,9 @@
 """Check the published aggregate tables against the stage notes, without reading data."""
 
 import re
+from math import comb, sqrt
 from pathlib import Path
+from statistics import NormalDist
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = (ROOT / "docs/EVAL.md").read_text()
@@ -27,8 +29,13 @@ def test_headline_matches_frozen_counts_and_readme():
     for col, reader in enumerate(("Matcher", "Qwen3.5-0.8B", "Qwen3.5-4B")):
         headline = table(PAGE.split("## What counted")[0])[reader]
         assert headline == table((ROOT / "README.md").read_text())[reader]
+        frozen = decisions[reader][2]
+        hits, n = map(int, frozen.split()[0].split("/"))
+        z = NormalDist().inv_cdf(0.975)
+        centre = (hits + z * z / 2) / (n + z * z)
+        half = z * sqrt(hits * (n - hits) / n + z * z / 4) / (n + z * z)
         assert [v.replace(",", "") for v in headline] == [
-            decisions[reader][2],
+            f"{frozen} · {centre - half:.2%}–{centre + half:.2%}",
             typed["Overall"][col],
             typed["alias_overlap none"][col],
             typed["Golden"][col].split()[0],
@@ -77,6 +84,38 @@ def test_sealed_and_agreement_tables():
     agreement = table(note.split("## Fresh agreement")[1].split("## Run records")[0])
     for name in ("4B", "0.8B"):
         assert data[name] == [v.split()[0] for v in agreement["Qwen3.5-" + name]]
+        a, b = map(int, data[name][3:5])
+        paired = 2 * sum(comb(a + b, i) for i in range(min(a, b) + 1)) / 2 ** (a + b)
+        assert f"{a} versus {b} (p = {paired:.4f})" in PAGE
+
+
+def test_error_categories_and_combined_reader_totals():
+    categories = rows(PAGE.split("## Error categories")[1].split("## ")[0])[2:]
+    assert len(categories) == 10
+    assert categories[-1] == ["Total misses", "5", "8"]
+    for i, reader in enumerate(("Matcher", "Qwen3.5-4B"), 1):
+        misses = sum(int(row[i]) for row in categories[:-1])
+        assert misses == int(categories[-1][i])
+        headline = table(PAGE.split("## What counted")[0])[reader][0]
+        assert int(headline.split("/")[0]) + misses == 37
+    assert "all 5 matcher misses" in PAGE
+
+
+def test_deployed_result_keeps_the_frozen_pair_separate():
+    runtime = (NOTES / "M6c.md").read_text()
+    development = (NOTES / "M6c_1.md").read_text()
+    section = PAGE.split("## Deployed reader")[1].split("## Compute")[0]
+    for figure in ["Q4_K_M", "2.55 GiB", "95.73%", "0.446"]:
+        assert figure in runtime and figure in section
+    pairs = table(section)
+    for key in ("Frozen matcher + adapter", "Current matcher + GGUF"):
+        assert pairs[key] == table(development)[key]
+        m, r, agree, right, diff, first, second, both, neither = (
+            int(item.split("/")[0]) for item in pairs[key]
+        )
+        assert agree + diff == 37
+        assert diff == first + second + both + neither
+        assert right + first + both == m and right + second + both == r
 
 
 def test_sweep_and_validation_tables():
