@@ -169,3 +169,75 @@ def test_settings_does_not_enable_unverified_reader(appdir):
         web.app.state.reader.drain()
         assert "does not match" in web.get("/reader/status").text.lower()
         assert web.app.state.reader._reader(str(folder)) is None
+
+
+def test_reader_pin_upgrade_stages_before_switch_and_preserves_opt_out(
+    appdir, monkeypatch
+):
+    import hashlib
+
+    from giwrvu import second_reader
+    from giwrvu.desktop import reader
+
+    old = appdir.home / "previous"
+    old.mkdir()
+    (old / reader.MODEL).write_bytes(b"old")
+    with connect(appdir.db) as db:
+        second_reader.configure(db, str(old))
+        db.execute(
+            "INSERT INTO app_settings VALUES('reader.sha256',?)",
+            (hashlib.sha256(b"old").hexdigest(),),
+        )
+    monkeypatch.delenv("GI_LOG_FIXTURES")
+    monkeypatch.setattr(reader, "SHA", hashlib.sha256(b"new").hexdigest())
+    monkeypatch.setitem(reader.PIN, "url", "https://example.org/model")
+
+    def bad(*a, **kw):
+        raise OSError("offline")
+
+    monkeypatch.setattr(reader, "download", bad)
+    with pytest.raises(OSError):
+        reader.prepare_model(appdir, update=True)
+    with connect(appdir.db) as db:
+        assert second_reader.settings(db)["reader.folder"] == str(old)
+
+    def good(_, path, *args, **kw):
+        path.parent.mkdir(exist_ok=True, parents=True)
+        path.write_bytes(b"new")
+
+    monkeypatch.setattr(reader, "download", good)
+    reader.prepare_model(appdir, update=True)
+    with connect(appdir.db) as db:
+        assert second_reader.settings(db)["reader.folder"] == str(old)
+    with client(appdir) as web:
+        setup = web.app.state.desktop.reader
+        setup.wait()
+        assert setup.current()["reader.folder"] == str(
+            reader.managed(appdir.home).parent
+        )
+        assert "SHA-256 matches" in web.get("/reader/status").text
+        assert web.post("/settings/reader", data={"folder": ""}).status_code == 200
+    monkeypatch.setattr(reader, "retrieve", bad)
+    reader.prepare_model(appdir, update=True)
+    with client(appdir) as web:
+        web.app.state.desktop.reader.wait()
+        assert web.app.state.desktop.reader.current() == {}
+
+
+def test_first_download_failure_leaves_a_usable_matcher(appdir, monkeypatch):
+    from giwrvu.desktop import reader
+
+    monkeypatch.delenv("GI_LOG_FIXTURES")
+    monkeypatch.setitem(reader.PIN, "url", "https://example.org/model")
+
+    def bad(*a, **kw):
+        raise OSError("offline")
+
+    monkeypatch.setattr(reader, "download", bad)
+    reader.prepare_model(appdir, update=False)
+    with client(appdir) as web:
+        assert "Welcome" in web.get("/").text
+        assert web.post("/reader/download").status_code == 200
+        web.app.state.desktop.reader.wait()
+        assert "first reader" in web.get("/reader/status").text
+        assert web.app.state.desktop.reader.current() == {}

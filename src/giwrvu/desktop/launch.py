@@ -173,8 +173,8 @@ class Launcher:
                     info = "Your data was restored. A copy of the previous log is in Backups."
                     log(self.store, op)
                 if op == "rollback":
-                    (home / "rollback.json").rename(home / "pending.json")
                     self.store.backup("before")
+                    (home / "rollback.json").rename(home / "pending.json")
                     updates.recover(self.store)
                     info = "Previous version and its data restored. Your newer data is in Backups."
             except Exception as exc:  # noqa: BLE001 - no exception messages in the log

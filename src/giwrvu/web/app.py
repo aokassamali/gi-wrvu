@@ -106,6 +106,8 @@ def create_app(
         try:
             yield
         finally:
+            if desktop and desktop.reader:
+                await run_in_threadpool(desktop.reader.close)
             await run_in_threadpool(worker.close)
 
     app = FastAPI(
@@ -425,6 +427,8 @@ def create_app(
             return settings_page(request, error=str(exc))
         if group == "reader":
             if desktop and not demo:
+                if desktop.reader.busy:
+                    desktop.reader.cancelled.set()
                 desktop.save(
                     "disabled", "no" if fields.get("folder", "").strip() else "yes"
                 )

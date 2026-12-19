@@ -12,6 +12,7 @@ import zlib
 from pathlib import Path
 
 from giwrvu.desktop import assets
+from giwrvu.desktop.reader import prepare_model
 from giwrvu.desktop.storage import Store
 from giwrvu.desktop.updates import activate
 
@@ -129,12 +130,14 @@ def build_app(home, folder):
 
 def main():
     home, folder = map(Path, sys.argv[1:3])
+    store = Store(home)
     if sys.platform == "darwin":
         assets.server(folder, platform.machine())
     if "--update" in sys.argv:
+        prepare_model(store, update=True)
         return
-    store = Store(home)
     store.prepare()
+    prepare_model(store, update=False)
     fixtures = os.environ.get("GI_LOG_FIXTURES")
     launcher = home / "launch"
     launcher.write_text(

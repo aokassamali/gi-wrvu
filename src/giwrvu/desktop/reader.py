@@ -2,9 +2,10 @@
 
 import json
 import math
+import os
 from contextlib import closing
 from pathlib import Path
-from threading import Lock, Thread
+from threading import Event, Lock, Thread
 from time import perf_counter
 
 from fastapi import Form, Request
@@ -53,6 +54,32 @@ def retrieve(home, progress=None, *, force=False):
     return path
 
 
+def prepare_model(store, *, update):
+    """Stage a verified version. Only the activated release can change the DB."""
+    if os.environ.get("GI_LOG_FIXTURES") or not PIN.get("url"):
+        return
+    if update:
+        with connect(store.db, read_only=True) as db:
+            prefs = second_reader.settings(db)
+        if prefs.get("reader.folder") and prefs.get("reader.sha256") != SHA:
+            retrieve(store.home)
+        return
+    last = -1
+
+    def show(done, total):
+        nonlocal last
+        if (percent := 100 * done // total) != last:
+            print(f"Optional reader · {percent}%", end="\r", flush=True)
+            last = percent
+
+    try:
+        retrieve(store.home, show)
+        print("Optional reader downloaded and verified.")
+    except Exception as exc:  # noqa: BLE001 - setup works without the optional reader
+        log(store, "error", exc)
+        print("The first reader is ready. Resume the optional download in Setup.")
+
+
 class ReaderSetup:
     def __init__(self, desktop, worker):
         self.desktop = desktop
@@ -63,6 +90,8 @@ class ReaderSetup:
         self.status = ""
         self.thread = None
         self.lock = Lock()
+        self.cancelled = Event()
+        self.testing = None
 
     def current(self):
         with connect(self.store.db, read_only=True) as db:
@@ -71,10 +100,21 @@ class ReaderSetup:
     def refresh(self):
         prefs = self.current()
         folder = prefs.get("reader.folder")
-        if folder:
+        staged = managed(self.store.home)
+        if self.desktop.prefs().get("desktop.disabled") == "yes":
+            return
+        if (
+            folder
+            and prefs.get("reader.sha256")
+            and prefs.get("reader.sha256") != SHA
+            and staged.is_file()
+            and not staged.is_symlink()
+        ):
+            self.start(lambda: self.use(staged))
+        elif folder:
             self.worker.reload()
-        elif self.desktop.prefs().get("desktop.disabled") != "yes":
-            for path in (managed(self.store.home), self.store.home / "models" / MODEL):
+        else:
+            for path in (staged, self.store.home / "models" / MODEL):
                 if path.is_file() and not path.is_symlink():
                     self.start(lambda path=path: self.use(path))
                     break
@@ -82,6 +122,8 @@ class ReaderSetup:
     def use(self, path):
         if fingerprint(path) != SHA:
             raise ValueError("Model hash mismatch")
+        if self.cancelled.is_set():
+            return
         with connect(self.store.db) as db:
             second_reader.configure(db, str(path.parent))
             db.execute(
@@ -89,12 +131,20 @@ class ReaderSetup:
             )
         self.desktop.save("disabled", "no")
         self.worker.reload()
-        self.status = "Download verified. The second reader is on."
+        self.status = "File verified. The second reader is on."
+
+    def close(self):
+        self.cancelled.set()
+        if self.testing:
+            self.testing.close()
+        if self.thread:
+            self.thread.join(timeout=1)
 
     def start(self, fn):
         with self.lock:
             if self.busy:
                 return
+            self.cancelled.clear()
             self.busy = True
             self.percent = 0
 
@@ -105,6 +155,7 @@ class ReaderSetup:
                     log(self.store, "error", exc)
                     self.status = "Could not finish. Check the file or connection and try again. You can continue with the first reader."
                 finally:
+                    self.testing = None
                     self.busy = False
 
             self.thread = Thread(target=job, daemon=True)
@@ -118,6 +169,8 @@ class ReaderSetup:
         self.status = "Downloading the second reader…"
 
         def progress(n, size):
+            if self.cancelled.is_set():
+                raise InterruptedError
             self.percent = min(99, 100 * n // size)
 
         self.use(retrieve(self.store.home, progress, force=True))
@@ -143,13 +196,18 @@ class ReaderSetup:
         self.worker.drain()
         elapsed = []
         with closing(self.open_test_reader()) as reader:
+            self.testing = reader
             for note in EXAMPLES:
+                if self.cancelled.is_set():
+                    return
                 start = perf_counter()
                 if not reader.read(note, "colon"):
                     raise ValueError("Invalid test reading.")
                 elapsed.append(perf_counter() - start)
                 self.percent = len(elapsed) * 20
         mean = sum(elapsed) / len(elapsed)
+        if self.cancelled.is_set():
+            return
         self.timeout(min(300, max(5, math.ceil(3 * max(elapsed) + 2))))
         self.desktop.save("seconds", f"{mean:.2f}")
         log(self.store, "test", seconds=mean)

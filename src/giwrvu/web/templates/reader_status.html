@@ -3,5 +3,6 @@
   <strong>{{ result.check }}</strong>
   {% if result.status %}<p>{{ result.status }}</p>{% endif %}
   {% if result.busy %}<progress max="100" value="{{ result.percent }}" aria-label="Reader progress"></progress> {{ result.percent }}%{% endif %}
+  {% if not result.busy and step==3 and result.check.startswith("SHA-256 matches") %}<progress max="100" value="100" aria-label="Download verified"></progress> 100%{% endif %}
   {% if result.seconds %}<p>{{ result.seconds }} seconds per note · time limit {{ result.timeout }} seconds</p>{% endif %}
 </div>
