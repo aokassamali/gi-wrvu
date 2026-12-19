@@ -163,23 +163,26 @@ def test_review_order_escaping_line_links_and_confirmation_controls(client, proj
     ]
     assert "Local site" in html and "Jan 2099" in html and "2099-01-12" not in html
     assert "<script>alert" not in html and "&lt;" in html and "&gt;" in html
-    assert 'class="line dropped"' in html and "Z0001" in html and "Included" in html
+    assert 'class="line omitted"' in html and "Z0001" in html and "Included" in html
     assert 'class="sp history"' in html and "sp emr" in html
     assert 'class="sp size"' in html and "18 mm" in html
     assert 'class="sp unmapped"' in html and 'class="sp not_coded"' in html
     assert "Circle" in html and "Z0004" in html and "4.00" in html
-    assert "Draft total" in html and "7.00" in html and "confirmed 0.00" in html
+    assert (
+        review.context["draft"] == "7.00 wRVU"
+        and "0.00 wRVU confirmed this month" in html
+    )
     assert "check:unreviewed" not in html and "needs:unmapped" not in html
     assert "<details" in html and "<summary" in html
-    assert "Confirm all clear (1)" in html
+    assert "Confirm all 1" in html
     # The two script tags are distinct unmapped spans with separate decisions.
-    assert re.search(r"<button[^>]*disabled[^>]*>Confirm.*2 left", html)
+    assert re.search(r"<button[^>]*disabled[^>]*>Answer to confirm", html)
     assert re.search(r"<button[^>]*data-confirm[^>]*>Confirm</button>", html)
-    assert "Edit codes" in html and "Review later" in html
+    assert "Add a procedure" in html and ">Later</button>" in html
     assert "It was done today, add it" in html
     assert "Pick a procedure" in html and "Not a procedure" in html
     spans = re.findall(r'<span class="sp coded"[^>]*data-lines="([^"]+)"', html)
-    lines = re.findall(r'<tr class="line[^"]*"[^>]*data-lines="(\d+)"', html)
+    lines = re.findall(r'<div class="line[^"]*"[^>]*data-lines="(\d+)"', html)
     assert spans and lines and any(i in group.split() for group in spans for i in lines)
     assert client.post("/review").status_code == 405
 
@@ -212,9 +215,13 @@ def test_review_uses_snapshots_and_separate_date_site_totals(client, project):
         "/add", data={**form("snare"), "site_id": "2", "service_date": "2099-02-01"}
     )
     latest = client.get("/review").text
-    assert "4.00" in latest and "confirmed 0.00" in latest and "Z0002" not in latest
+    assert (
+        "4.00" in latest
+        and "0.00 wRVU confirmed this month" in latest
+        and "Z0002" not in latest
+    )
     first = client.get("/review?case_id=1").text
-    assert "confirmed 2.00" in first and "check:new_key" not in first
+    assert "2.00 wRVU confirmed this month" in first and "check:new_key" not in first
     assert "Review this item." in first
     assert "Z0004" not in first
 
@@ -255,7 +262,7 @@ def test_server_restricts_binding_and_cli_selects_database(project, monkeypatch)
 
 def test_review_htmx_choices_and_conflicts(client, project):
     client.post("/add", data=form("hazy"))
-    assert "Confirm · 2 left" in client.get("/review").text
+    assert "Question 1 of 2" in client.get("/review").text
     assert client.post("/review/1/confirm").status_code == 409
     response = client.post(
         "/review/1/not_procedure",
@@ -266,11 +273,11 @@ def test_review_htmx_choices_and_conflicts(client, project):
     assert 'class="sp not_coded"' in response.text and "<html" not in response.text
     assert client.post("/review/1/confirm", data={"revision": "0"}).status_code == 409
     assert client.post("/review/1/screening", data={"screening": "none"}).is_success
-    assert "confirmed 1.00" in client.post("/review/1/confirm").text
+    assert "1.00 wRVU confirmed this month" in client.post("/review/1/confirm").text
     assert "Reopen" in client.get("/review").text
-    assert "confirmed 0.00" in client.post("/review/1/reopen").text
+    assert "0.00 wRVU confirmed this month" in client.post("/review/1/reopen").text
     later = client.post("/review/1/later", data={"reason": "<script>ask</script>"})
-    assert "Review later" in later.text and "&lt;script&gt;ask" in later.text
+    assert "Set aside" in later.text and "&lt;script&gt;ask" in later.text
     assert "Resume" in later.text
     with connect(project[1]) as db:
         assert db.execute("SELECT status FROM cases").fetchone()[0] == "review_later"
@@ -300,8 +307,8 @@ def test_review_has_targeted_controls_and_catalog_search(client):
         "Reduced",
         "Discontinued",
         "Looks right",
-        "Edit codes",
-        "Add action",
+        "Enter a code or modifier",
+        "Add a procedure",
         "Enter code",
     ):
         assert item in page
@@ -336,7 +343,11 @@ def test_bulk_confirmation_count_is_validated(client, project):
         == 409
     )
     result = client.post("/review/1/confirm_clear", data={"expected": "1"})
-    assert "confirmed 1.00" in result.text and "Confirm all clear (0)" in result.text
+    assert (
+        "1.00 wRVU confirmed this month" in result.text
+        and "All caught up" in result.text
+        and "Confirm all " not in result.text
+    )
 
 
 def test_missing_question_falls_back_to_catalog_labels(client):
@@ -352,7 +363,7 @@ def test_prompt_uses_matching_rows_with_why_and_immediate_save(client, project):
         "How much of the shape?",
         "Entire shape",
         "One corner",
-        "Why?",
+        "Why this matters",
         "The shape can change.",
     ):
         assert label in page
@@ -379,7 +390,7 @@ def test_picker_suggestions_and_plain_miss(client):
     client.post("/add", data=form("Colonoscopy snarrrre"))
     page = client.post("/review/1/screening", data={"screening": "none"}).text
     assert "Some words beside this procedure had no match" in page
-    assert 'class="sp extra">snarrrre' in page
+    assert re.search(r'class="sp extra"[^>]*>snarrrre', page)
     assert "Pick a procedure" in page and "Not a procedure" in page
     assert "data-confirm disabled" not in page
     assert (
@@ -395,19 +406,19 @@ def test_picker_suggestions_and_plain_miss(client):
 def test_review_remember_and_undo(client, project):
     data = {**form("shape complete"), "context": "eus"}
     original = (project[0] / "catalog/actions.csv").read_bytes()
-    assert "Right every time" in client.post("/add", data=data).text
+    assert "Yes, every time" in client.post("/add", data=data).text
     with connect(project[1]) as db:
         key = db.execute(
             "SELECT line_id FROM case_lines WHERE action_id='shape'"
         ).fetchone()[0]
     saved = client.post("/review/1/always", data={"line_id": key})
-    assert saved.status_code == 200 and "Right every time" not in saved.text
-    assert "Right every time" not in client.post("/add", data=data).text
+    assert saved.status_code == 200 and "Yes, every time" not in saved.text
+    assert "Yes, every time" not in client.post("/add", data=data).text
     settings = client.get("/settings").text
     assert "Shape" in settings and "Undo" in settings and "Z0007" in settings
     assert 'hx-post="/settings/reviews/1/undo"' in settings
     assert ">Undo</button>" not in client.post("/settings/reviews/1/undo").text
-    assert "Right every time" in client.post("/add", data=data).text
+    assert "Yes, every time" in client.post("/add", data=data).text
     assert (project[0] / "catalog/actions.csv").read_bytes() == original
 
 
@@ -439,14 +450,14 @@ def test_context_plain_text_and_site_option_label(client):
     page = client.post(
         "/add", data=form("option | north pole\ntoken of the stomach and duodenum")
     ).text
-    assert "Organ taken from your words: First side" in page
+    assert "Organ taken from your words · First side" in page
     assert "stomach and duodenum" in page
     assert 'class="sp extra"' not in page and 'class="sp not_coded"' not in page
 
 
 def test_saved_default_note_and_separate_status_review(client):
     html = client.post("/add", data={**form("shape"), "context": "eus"}).text
-    assert "Added by your default" in html and "Right every time" in html
+    assert "Added by your default" in html and "Yes, every time" in html
     assert "Confirm the assumed default." not in html
     html = client.post(
         "/review/1/variant", data={"source": "shape@0", "variant": "limited"}
@@ -458,7 +469,7 @@ def test_saved_default_note_and_separate_status_review(client):
 def test_comparison_remember_and_undo_from_settings(client, project, decision):
     data = form("option | north pole")
     page = client.post("/add", data=data).text
-    assert "Use this every time" in page and 'name="remember"' in page
+    assert "Yes, every time" in page and 'name="remember"' in page
     assert 'name="decision" value="leave"' in page
     with connect(project[1]) as db:
         key = db.execute(
@@ -562,7 +573,7 @@ def test_pair_uses_original_phrases_and_labels_not_the_absorbed_spans(client):
     assert keys == {"14-22", "25-30"}
     for phrase, key in [("Triangle", "14-22"), ("token", "25-30")]:
         assert re.search(rf'<span [^>]*data-words="{key}"[^>]*>{phrase}</span>', page)
-    assert "For your report: Record both shapes." in pair
+    assert "In your report · Record both shapes." in pair
     assert checklist(page).count("Record both shapes.") == 1
     parent_id = re.search(
         r'action="/review/1/inclusion".*?name="line_id" value="(\d+)"', page, re.DOTALL
@@ -584,9 +595,9 @@ def test_subject_for_count_and_default_and_deduplicated_documents(client):
     page = client.post("/add", data={**form("Pin"), "context": "ercp"}).text
     (count,) = [q for q in questions(page) if "How many?" in q]
     assert 'About "Pin" · Pin' in count and "How many? Pin" in count
-    assert "For your report: Record the number." in count
+    assert "In your report · Record the number." in count
     assert any('About "Image"' in q for q in questions(page))
-    assert page.count("For your report: Record the number.") == 2
+    assert page.count("In your report · Record the number.") == 2
     assert checklist(page).count("Record the number.") == 1
     for data in ({"count": "1"}, {"duct": "biliary"}):
         page = client.post(
@@ -1364,7 +1375,7 @@ def test_four_reading_groups_and_timing_controls(client):
     html = client.get("/review").text
     assert "<dt>Done</dt>" in html
     assert "<dt>Not done</dt>" not in html and "<dt>Planned</dt>" not in html
-    assert "sp EMR" in html and "sp_always" in html and "Right every time" in html
+    assert "sp EMR" in html and "sp_always" in html and "Yes, every time" in html
     client.post("/add", data=form("Colonoscopy | attempted EMR"))
     html = client.get("/review").text
     assert "<dt>Not done</dt>" in html
@@ -1386,7 +1397,7 @@ def test_daily_navigation_compact_review_and_last_used_choices(client, project):
     with connect(project[1]) as db:
         db.execute("INSERT INTO sites(name) VALUES ('Second')")
     body = client.post("/add", data={**form("Colonoscopy | token"), "site_id": 2}).text
-    assert "1 included code" in body and '<details class="review-help">' in body
+    assert "1 code already included" in body and '<details class="review-help">' in body
     assert "How to review a day" in body
     assert "How to review a day" not in client.post("/settings/guide").text
     add = client.get("/add").context

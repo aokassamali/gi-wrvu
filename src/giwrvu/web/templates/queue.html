@@ -1,64 +1,88 @@
-{% from "forms.html" import post, pick, variant, options, entry, about, targets with context %}
+{% from "forms.html" import post, pick, variant, options, entry, about, targets, heading with context %}
 {% if partial %}<span id="pending" class="count" hx-swap-oob="true" aria-label="{{ pending }} flagged cases">{{ pending or '' }}</span>{% endif %}
-<div id="queue"{% if focus %} data-focus="case-{{ focus }}"{% endif %}{% if waiting %} data-reading="/review?case_id={{ selected.latest }}"{% endif %}>
-<div class="bar">
-  <h1>Review</h1>
-  {% if cards %}
-    {% if sessions|length > 1 %}
-      <form class="session" action="/review">
-        <select name="case_id" aria-label="Date and site">
+<div id="queue" data-move="{{ move }}"{% if focus %} data-focus="case-{{ focus }}"{% endif %}{% if waiting %} data-reading="/review?case_id={{ selected.latest }}"{% endif %}>
+  <div class="review-top">
+    <div class="review-title">
+      <h1>{% if not cards %}Review{% elif remaining %}{{ remaining }} case{{ 's' if remaining != 1 }} to review{% else %}All caught up{% endif %}</h1>
+      {% if cards %}<a class="month-credit" href="/month?month={{ month }}">{{ month_total }} confirmed this month</a>{% endif %}
+    </div>
+    {% if cards %}
+    <div class="review-sub">
+      {% if undo %}
+        <form class="undo" method="post" action="/review/{{ undo.id }}/undo" hx-post="/review/{{ undo.id }}/undo" hx-target="#queue" hx-swap="outerHTML">
+          <input type="hidden" name="undo" value="{{ undo.token }}">
+          <span role="status">{{ undo.message }}</span> <button class="link" data-undo>Undo</button>
+        </form>
+      {% elif remaining %}<span>Nothing counts until you confirm it.</span>
+      {% else %}<a href="/month?month={{ month }}">Go to Month</a>{% endif %}
+      {% if sessions|length > 1 %}
+        <form class="session" action="/review">
+          <select name="case_id" aria-label="Date and site">
           {% for session in sessions %}<option value="{{ session.latest }}" {% if session == selected %}selected{% endif %}>{{ session.label }}</option>{% endfor %}
-        </select>
-        <button class="small">Show</button>
-      </form>
-    {% else %}
-      <span class="pill">{{ selected.label }}</span>
+          </select><button>Show</button>
+        </form>
+      {% endif %}
+    </div>
     {% endif %}
-    {% for key, label in levels.items() %}
-      <span class="pill"><span class="dot {{ key }}"></span>{{ label }} {{ counts[key] }}</span>
-    {% endfor %}
-    <div class="summary">
-    <span class="pill totals">Draft total {{ draft }} · confirmed {{ confirmed }}</span>
-    <form method="post" action="/review/{{ selected.latest }}/confirm_clear" hx-post="/review/{{ selected.latest }}/confirm_clear" hx-target="#queue" hx-swap="outerHTML">
-      <input type="hidden" name="expected" value="{{ ready }}">
-      <button class="primary"{% if not ready %} disabled{% endif %}>Confirm all clear ({{ ready }})</button>
-    </form>
+  </div>
+  {% if error %}<p role="alert" tabindex="-1" class="panel">{{ error }}</p>{% endif %}
+  {% if missing_pairs or missing_fees %}
+    <div role="status" class="panel files-warning">
+      {% if missing_pairs %}Code-pair checks are off for {{ period }}, so totals may be too high.{% endif %}
+      {% if missing_fees %}Work values are unavailable for this release.{% endif %}
+      <a href="/settings#medicare-files">Check Medicare files</a>
     </div>
   {% endif %}
-</div>
-{% if error %}<p role="alert" tabindex="-1" class="resolve">{{ error }}</p>{% endif %}
-{% if missing_pairs or missing_fees %}
-  <div role="status" class="panel">
-    {% if missing_pairs %}Code-pair checks are off for {{ period }}, so totals may be too high.{% endif %}
-    {% if missing_fees %}Work values are unavailable for this release.{% endif %}
-    <a href="/settings#medicare-files">Check Medicare files</a>
-  </div>
-{% endif %}
-{% if show_guide %}{% include "guide.html" %}{% endif %}
-{% if not cards %}
-  <div class="panel">No cases yet. <a href="/add">Add cases</a> to review your first drafts.</div>
-{% else %}
-  <details class="review-help"><summary>Help</summary>
-  <div class="hint">
-    {% include "shortcuts.html" %}
-    {% include "legend.html" %}
-  </div></details>
+  {% if show_guide %}{% include "guide.html" %}{% endif %}
+  {% if not cards %}
+    <div class="panel">No cases yet. <a href="/add">Add cases</a> to review your first drafts.</div>
+  {% elif not remaining %}
+    <div class="panel all-done">Everything you added is confirmed and counted. <a href="/month?month={{ month }}">View Month</a></div>
+  {% endif %}
   {% for key, label in groups.items() if counts[key] %}
-    <h2 class="group">{{ label }} · {{ counts[key] }}</h2>
-    {% for card in cards if card.group == key %}
-      <section class="card {{ card.level }}" id="case-{{ card.id }}" tabindex="-1" aria-label="Case {{ card.number }}">
-        {% if key in ("clear", "confirmed") %}
-          <details class="compact">
-            <summary class="rowcard">
-              <span class="level {{ card.level }}">{{ label }}</span><span class="t">{{ card.raw }}</span>
-              <span class="c mono">{{ card.codes }}</span><span class="mono">{{ card.total }}</span>
-              <span class="toggle"></span>
-            </summary>
+    {% if key=="clear" %}
+      <div class="ready-group">
+        <h2>{{ counts.clear }} case{{ 's are' if counts.clear!=1 else ' is' }} ready</h2>
+        {% if ready %}
+        <form method="post" action="/review/{{ selected.latest }}/confirm_clear" hx-post="/review/{{ selected.latest }}/confirm_clear" hx-target="#queue" hx-swap="outerHTML">
+          <input type="hidden" name="expected" value="{{ ready }}">
+          <button>Confirm all {{ ready }}</button>
+        </form>
         {% endif %}
-        {% include "card.html" %}
-        {% if key in ("clear", "confirmed") %}</details>{% endif %}
+      </div>
+    {% elif key=="review_later" %}<h2>Set aside · {{ counts[key] }}</h2>
+    {% elif key=="confirmed" %}
+      <details class="confirmed-group"{% if opened and cards|selectattr('id','equalto',opened)|selectattr('status','equalto','confirmed')|list %} open{% endif %}>
+      <summary>Confirmed · {{ counts[key] }}</summary>
+    {% endif %}
+    {% for card in cards if card.group==key %}
+      <section class="card {{ card.level }}" id="case-{{ card.id }}" tabindex="-1" aria-label="Case {{ card.number }}">
+        <details class="compact" name="open-case"{% if opened == card.id %} open{% endif %}>
+          <summary class="case-title">
+            <span class="case-type">{{ card.family }}</span>
+            <span class="summary-text">{{ card.raw }}</span>
+            <span class="level {{ card.level }}">{% if key=="confirmed" %}Confirmed{% elif key=="review_later" %}Set aside{% elif card.waiting %}Comparing…{% elif card.needs %}{{ card.needs }} question{{ 's' if card.needs!=1 }}{% elif key=="check" %}Take a look{% else %}{{ card.codes }} · {{ card.total|replace(" wRVU","") }}{% endif %}</span>
+          </summary>
+          {% include "review_case.html" %}
+        </details>
+        {% if key=="clear" and not card.waiting %}
+          {% call post(card,"confirm",css="quick-confirm") %}
+            <button class="link" aria-label="Confirm case {{ card.number }}">Confirm</button>
+          {% endcall %}
+        {% endif %}
       </section>
     {% endfor %}
+    {% if key=="confirmed" %}</details>{% endif %}
   {% endfor %}
-{% endif %}
+  {% if cards %}
+  <div class="day-info">
+    <details class="review-help"><summary>Help</summary>
+      <div class="hint">
+        {% include "shortcuts.html" %}
+        <span>Yellow highlights the question. Blue shows which words go with a code.</span>
+      </div>
+    </details>
+    <span>{{ selected.label }}</span>
+  </div>
+  {% endif %}
 </div>

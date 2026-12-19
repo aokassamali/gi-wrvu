@@ -1,12 +1,36 @@
 <div class="editor" id="edit-{{ card.id }}" hidden>
-  <div class="actions">
-    <strong>Edit codes</strong>
-    {{ pick(card, "add") }}
+  {% call post(card, "add", css="add-procedure") %}
+    <label>Add a procedure
+      <input type="search" data-procedure data-context="{{ card.context or '' }}" autocomplete="off" placeholder="Type a name or short form">
+    </label>
+    <div class="results" role="group" aria-label="Matching procedures"></div>
+  {% endcall %}
+  {% include "written.html" %}
+  {% for line in card.lines %}
+    {% for field in ("site","lesion") if line["ask_"+field] %}
+      {% call post(card,"details",source=line.source) %}
+        {{ entry(line.subject,field,line.code ~ " · " ~ field|capitalize,ask=false) }}
+      {% endcall %}
+    {% endfor %}
+  {% endfor %}
+  {% if card.colon and not card.ask_screening and not card.screening_known %}
+    <details><summary>Change screening</summary>
+      {% call post(card,"screening") %}
+        {{ options(card.screening_subjects,"screening",{"none":"Not screening","medicare":"Screening, Medicare","other":"Screening, other payer"},card.screening) }}
+      {% endcall %}
+      {% if card.risks and card.screening=="medicare" and card.risk %}
+        {% call post(card,"screening") %}<input type="hidden" name="screening" value="medicare">
+          {{ options(card.screening_subjects,"risk",card.risks,card.risk) }}
+        {% endcall %}
+      {% endif %}
+    </details>
+  {% endif %}
+  <details class="code-editor">
+    <summary>Enter a code or modifier</summary>
     {% call post(card, "manual") %}
       <label>Enter code <input type="text" name="code" required pattern="[A-Za-z0-9]{5}" maxlength="5" size="6" autocomplete="off"></label>
       <button class="small">Save</button>
     {% endcall %}
-  </div>
   {% for line in card.lines if not line.dropped %}
     <div class="edit-line">
       <strong class="mono">{{ line.display }}</strong>
@@ -27,13 +51,14 @@
           {% endcall %}
         {% endfor %}
       {% endif %}
-      {% call post(card, "remove", line=line) %}<button class="small danger">Remove line</button>{% endcall %}
     </div>
   {% endfor %}
+  </details>
+  {% call post(card, "reset") %}<button class="link">Reset to suggestion</button>{% endcall %}
 </div>
 <div class="park" id="later-{{ card.id }}" hidden>
   {% call post(card, "later") %}
     <label>Reason <input type="text" name="reason" value="{{ card.later_reason or '' }}" required maxlength="240" autocomplete="off" placeholder="Leave out identifiers"></label>
-    <button class="small primary">Save</button>
+    <button>Set aside</button>
   {% endcall %}
 </div>

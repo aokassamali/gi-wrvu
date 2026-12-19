@@ -295,7 +295,14 @@ def test_web_disagreement_and_accuracy(work):
         card = web.get("/review").text
         assert all(
             s in card
-            for s in ("First reading", "Second reading", "Neither", "Piece", "Stamp")
+            for s in (
+                "Which is right?",
+                "<b>A</b>",
+                "<b>B</b>",
+                "Neither",
+                "Piece",
+                "Stamp",
+            )
         )
         assert "the AI" not in card
         assert (

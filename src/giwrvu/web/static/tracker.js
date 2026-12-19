@@ -16,16 +16,35 @@ function highlight(source) {
   highlighted = source;
   if (!source) return;
   const card = source.closest(".card");
+  if (!card) return;
   const ids = source.dataset.lines.split(" ").filter(Boolean);
-  const words = source.matches(".question, .pair") ? source.dataset.words.split(" ").filter(Boolean) : null;
+  if (source.closest(".ask")) return;
+  const words = source.matches(".question, .pair, .decision-title") ? source.dataset.words.split(" ").filter(Boolean) : null;
   if (words?.includes("case")) card.querySelector(".words").classList.add("hl");
-  for (const node of card.querySelectorAll(".sp, tr.line")) {
+  for (const node of card.querySelectorAll(".sp, .line")) {
     const matchWords = words && node.matches(".sp");
     const keys = matchWords ? node.dataset.words : node.dataset.lines;
     const wanted = matchWords ? words : ids;
     if (keys?.split(" ").some(key => wanted.includes(key))) node.classList.add("hl");
   }
 }
+
+// Leave the current question highlighted when a pointer moves off a code.
+function lightQuestion(card) {
+  const prompt = card.querySelector(".ask:not([hidden])");
+  if (!prompt) return;
+  const words = new Set();
+  for (const target of prompt.querySelectorAll("[data-words], [data-gap]")) {
+    (target.dataset.gap || target.dataset.words).split(" ").forEach(w => words.add(w));
+  }
+  for (const node of card.querySelectorAll(".words .sp[data-words]")) {
+    if (node.dataset.words.split(" ").some(w => words.has(w))) node.classList.add("question-lit");
+  }
+}
+
+document.addEventListener("click", event => {
+  if (event.target.closest(".line")) highlight(sourceFor(event.target));
+});
 
 for (const name of ["mouseover", "focusin"]) {
   document.addEventListener(name, event => highlight(sourceFor(event.target)));
@@ -123,43 +142,92 @@ document.addEventListener("htmx:afterSwap", () => {
 function showPanel(card, name, toggle = false) {
   const button = card.querySelector('[data-toggle="' + name + '"]');
   if (!button) return;
-  const details = card.querySelector(".compact");
-  if (details) details.open = true;
+  card.querySelector(".compact").open = true;
+  const opening = !toggle || button.getAttribute("aria-expanded") !== "true";
+  card.classList.toggle("editing", opening && name === "edit");
   for (const control of card.querySelectorAll("[data-toggle]")) {
     const panel = document.getElementById(control.getAttribute("aria-controls"));
-    panel.hidden = control !== button || (toggle && !panel.hidden);
+    panel.hidden = control !== button || !opening;
     control.setAttribute("aria-expanded", String(!panel.hidden));
+    if (control.dataset.toggle === "edit") control.textContent = panel.hidden ? "Edit" : "Done editing";
     if (!panel.hidden) {
       panel.scrollIntoView({block: "nearest"});
-      panel.querySelector("input[name=reason], button")?.focus();
+      panel.querySelector("input[name=reason], [data-procedure], button:enabled")?.focus();
     }
   }
+}
+
+function openCase(card) {
+  const group = card.closest(".confirmed-group");
+  if (group) group.open = true;
+  card.querySelector(".compact").open = true;
+}
+
+function answerControls(card) {
+  return [...card.querySelectorAll(".ask:not([hidden]) button:enabled")].filter(b => b.getClientRects().length);
 }
 
 document.addEventListener("keydown", event => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.repeat ||
       event.target.closest("input, textarea, select, [contenteditable], dialog")) return;
+  const queue = document.getElementById("queue");
+  if (!queue || queue.querySelector("form.htmx-request")) return;
   const key = event.key.toLowerCase();
-  const card = event.target.closest(".card");
+  const card = event.target.closest(".card") || queue.querySelector(".compact[open]")?.closest(".card");
+  if (key === "z") {
+    queue.querySelector("[data-undo]")?.click();
+    return;
+  }
   if (key === "j" || key === "k") {
-    const cards = Array.from(document.querySelectorAll("#queue .card"));
+    const cards = [...queue.querySelectorAll(".card")].filter(c => c.getClientRects().length);
     if (!cards.length) return;
     event.preventDefault();
     const next = card ? cards.indexOf(card) + (key === "j" ? 1 : -1)
                       : (key === "j" ? 0 : cards.length - 1);
     const target = cards[Math.max(0, Math.min(cards.length - 1, next))];
+    openCase(target);
     target.focus({preventScroll: true});
-    target.scrollIntoView({block: "nearest"});
+    target.scrollIntoView({block: "start"});
+  } else if (card && /^[1-9]$/.test(key)) {
+    answerControls(card)[Number(key)-1]?.click();
   } else if (card && (key === "e" || key === "l")) {
     event.preventDefault();
     showPanel(card, key === "e" ? "edit" : "later");
-  } else if (card && key === "enter" && !event.target.closest("button, a, summary")) {
+  } else if (card && key === "enter" && card.getClientRects().length &&
+             !event.target.closest("button, a, summary")) {
     event.preventDefault();
     card.querySelector("[data-confirm]:enabled")?.click();
   }
 });
 
 const picker = document.getElementById("catalog-search");
+// Share the picker vocabulary, including aliases, across every in-place editor.
+document.addEventListener("input", event => {
+  const field = event.target;
+  if (!field.matches("[data-procedure]")) return;
+  const search = field.value.trim().toLowerCase();
+  const results = field.form.querySelector(".results");
+  results.replaceChildren();
+  if (!search) return;
+  const local = option => option.dataset.types.split(" ").some(t => t === field.dataset.context || t === "any");
+  const matches = [...picker.querySelectorAll("#catalog-groups [data-action]")]
+    .filter(option => option.textContent.toLowerCase().includes(search))
+    .sort((a,b) => Number(local(b)) - Number(local(a)));
+  for (const option of matches) {
+    const choice = document.createElement("button");
+    choice.name = "action";
+    choice.value = option.dataset.action;
+    choice.textContent = option.firstChild.textContent.trim();
+    results.append(choice);
+  }
+  if (!matches.length) results.textContent = "No match. Try another name.";
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Enter" && event.target.matches("[data-procedure]")) {
+    event.preventDefault();
+    event.target.form.querySelector(".results button")?.click();
+  }
+});
 let opener;
 function filterCatalog() {
   const search = picker.querySelector("[type=search]").value.toLowerCase().trim();
@@ -200,6 +268,8 @@ document.addEventListener("click", event => {
   if (!button) return;
   if (button.dataset.toggle) {
     showPanel(button.closest(".card"), button.dataset.toggle, true);
+  } else if (button.matches("[data-edit]")) {
+    showPanel(button.closest(".card"), "edit");
   } else if (button.matches("[data-picker]")) {
     opener = button;
     picker.querySelector("[type=search]").value = "";
@@ -217,27 +287,53 @@ document.addEventListener("click", event => {
 });
 
 // The server can move a case to a different group after any choice.
-let editing;
+let editing, codeEditor;
 document.addEventListener("htmx:beforeRequest", event => {
   if (event.detail.target.id === "queue") {
-    const decision = event.detail.requestConfig.parameters.decision;
-    const editReading = event.target.closest(".reader-audit, .reader-compare") &&
-        (decision === "edit" || decision === "neither");
-    editing = (editReading || event.target.closest(".editor")) ?
-        event.target.closest(".card")?.id : undefined;
+    editing = event.target.closest(".editor, .unit-edit")?.closest(".card")?.id;
+    codeEditor = Boolean(event.target.closest(".code-editor"));
   }
 });
-document.addEventListener("htmx:afterSettle", event => {
+
+function activateQueue() {
   const queue = document.getElementById("queue");
-  if (!queue || !queue.dataset.focus || event.target.closest(".notes")) return;
+  if (!queue) return;
+  queue.querySelectorAll(".card").forEach(lightQuestion);
+  if (queue.querySelector("[role=alert]")) return;
   const card = document.getElementById(queue.dataset.focus);
-  delete queue.dataset.focus;
-  if (!card || queue.querySelector("[role=alert]")) return;
-  if (editing === card.id) showPanel(card, "edit");
-  else {
-    const compact = card.querySelector(".compact");
-    if (compact && card.querySelector(".manual-reading")) compact.open = true;
-    card.focus();
+  const move = queue.dataset.move;
+  if (!card) {
+    if (move === "next") queue.querySelector(".all-done a")?.focus();
+    else if (location.hash.startsWith("#case-")) {
+      const linked = document.getElementById(location.hash.slice(1));
+      if (linked?.matches(".card")) {
+        openCase(linked);
+        linked.scrollIntoView({block:"start"});
+      }
+    }
+    return;
+  }
+  openCase(card);
+  if (editing === card.id || move === "edit") {
+    if (codeEditor) card.querySelector(".code-editor").open = true;
+    showPanel(card, "edit");
+  } else {
+    const target = [...card.querySelectorAll(".ask:not([hidden]) :is(input,button):enabled")]
+      .find(node => node.getClientRects().length) || card.querySelector("[data-confirm]:enabled") || card;
+    card.scrollIntoView({block:"start"});
+    target.focus({preventScroll:true});
+    if (target !== card) target.scrollIntoView({block:"nearest"});
+  }
+}
+activateQueue();
+document.addEventListener("htmx:afterSettle", event => {
+  if (event.target.id === "queue") activateQueue();
+  const form = event.target.closest(".note");
+  if (form?.querySelector("[role=status]")) {
+    const display = form.closest(".card").querySelector(".private-note");
+    const note = form.elements.note.value;
+    display.hidden = !note;
+    display.querySelector("span").textContent = note;
   }
 });
 
@@ -247,7 +343,7 @@ if (document.getElementById("queue")) {
   function busy(queue) {
     return document.hidden || !window.getSelection().isCollapsed ||
         document.activeElement.matches("input,textarea,select") || picker?.open ||
-        queue.querySelector('.card [aria-expanded="true"], form.htmx-request');
+        queue.querySelector('.card [aria-expanded="true"], .look[open], form.htmx-request');
   }
   document.addEventListener("htmx:beforeSwap", event => {
     const queue = event.detail.target;

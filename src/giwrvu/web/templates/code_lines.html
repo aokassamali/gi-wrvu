@@ -22,7 +22,6 @@
                   <span class="flag {{ flag.level }}">{{ flag.message }}{% if flag.key == "check:assumed_site" and line.current %}: {{ question("site", line.variant_options, card.context).options[line.current] }}{% endif %}</span>
                 {% endfor %}
               </div>
-              {% if editable %}{% include "line_controls.html" %}{% endif %}
             </td>
             <td class="num">{{ line.units }}</td>
             <td class="num"{% if line.agreed_on %} title="agreed value"{% endif %}>{{ '—' if line.dropped else line.credit }}</td>

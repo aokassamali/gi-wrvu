@@ -1,0 +1,105 @@
+{% set editable = card.status != "confirmed" %}
+<div class="case-body">
+  <div class="words">{% for word in card.words %}{% if word.kind %}<span class="sp {{ word.kind }}"{% if word.words %} data-words="{{ word.words }}"{% endif %}{% if word.links %} data-lines="{{ word.links }}"{% endif %}>{{ word.text }}</span>{% else %}{{ word.text }}{% endif %}{% endfor %}</div>
+  {% if card.waiting %}<p class="subtle" role="status">Comparing readings locally…</p>{% endif %}
+  {% if card.later_reason %}<p>Set aside · {{ card.later_reason }}</p>{% endif %}
+  <p class="private-note"{% if not card.note %} hidden{% endif %}>Private note · <span>{{ card.note }}</span></p>
+  {% if editable %}
+    {% for answer in card.answers %}
+      {% set answer_index=loop.index0 %}
+      <div class="answer-row"><span>{{ answer.label }}</span>
+        {% call post(card,"change_answer") %}<button name="index" value="{{ answer_index }}" class="link">Change</button>{% endcall %}
+      </div>
+    {% endfor %}
+    {% for item in card.questions %}
+      <div class="ask"{% if not loop.first %} hidden{% endif %}>
+        {% if card.questions|length + card.answers|length > 1 %}<div class="q-number">Question {{ loop.index + card.answers|length }} of {{ card.questions|length + card.answers|length }}</div>{% endif %}
+        {% include "decision.html" %}
+      </div>
+    {% endfor %}
+    {% for item in card.notices %}
+      <details class="look">
+        <summary>
+          <span>
+            {% if item.kind=="gap" or item.kind=="history" %}“{{ item.part.text }}” ·
+            {% elif item.kind=="timing" %}“{{ item.subject.phrase }}” ·
+            {% elif item.flag and item.flag.note %}“{{ item.flag.phrase }}” ·
+            {% elif item.line and card.lines|length > 1 %}{{ item.line.code }} · {% endif %}
+            {% if item.kind=="option" and item.line.current %}
+              {{ "Organ taken from your words · " if item.key=="check:assumed_site" else "Counted as " }}{{ question(item.line.attribute, item.line.variant_options, card.context).options.get(item.line.current,item.line.label) }}
+            {% else %}{{ item.title }}{% endif %}
+            {% if item.flag and item.flag.note %} {{ item.flag.note }}{% endif %}
+          </span>
+          <span>Change</span>
+        </summary>
+        {% include "decision.html" %}
+      </details>
+    {% endfor %}
+  {% else %}
+    {% for flag in card.flags %}<p class="subtle">{{ flag.message }}</p>{% endfor %}
+  {% endif %}
+  {% if card.extent %}<p class="subtle">Extent reached · {{ card.extent }}</p>{% endif %}
+  {% if not card.lines %}<p>No lines to review.</p>{% endif %}
+  {% for folded in (false, true) %}
+    {% set shown_lines = card.lines|selectattr("fold","equalto",folded)|list %}
+    {% if shown_lines %}
+      {% if folded %}<details class="included"><summary>{{ shown_lines|length }} code{{ 's' if shown_lines|length!=1 }} already included</summary>{% endif %}
+      {% for line in shown_lines %}
+      <div class="line{% if line.dropped %} omitted{% endif %}" data-lines="{{ line.line_id }}" tabindex="0">
+        <div><span class="label">{{ line.label }}</span>
+          <div class="code-number">{{ line.code }}{% for mod in line.modifiers %}-{% if mod in guidebook.modifiers %}<a href="/guide#{{ guidebook.modifiers[mod] }}">{{ mod }}</a>{% else %}{{ mod }}{% endif %}{% endfor %}{% if line.units!=1 %} × {{ line.units }}{% endif %}
+          {% if line.by_default %} · Added by your default{% elif line.origin=="edited" %} · Entered during review{% elif not line.phrases %} · From the procedure type{% endif %}
+          {% if line.dropped %}{% set inclusion = guidebook.inclusion(line.drop_reason) %} · {% if inclusion %}<a href="/guide#{{ inclusion }}">{{ line.why }}</a>{% else %}{{ line.why }}{% endif %}{% if line.included_by %} ({{ line.included_by }}){% endif %}{% endif %}
+          {% if line.agreed_on %} · Agreed value, entered {{ line.agreed_on }}{% endif %}
+          {% if line.comparator_code %} · Comparator {{ line.comparator_code }}{% endif %}
+          </div>
+          {% if line.sweep_note %}<div class="subtle">{{ line.sweep_note }}</div>{% endif %}
+        </div>
+        {% if not line.dropped %}<span class="amount">{{ line.credit }}</span>{% endif %}
+        {% if editable and not line.dropped %}
+        <div class="unit-edit">
+          {% call post(card,"units",line=line) %}
+            <button aria-label="Fewer {{ line.code }}" name="units" value="{{ line.units-1 }}"{% if line.units<=1 %} disabled{% endif %}>−</button>
+            <span>{{ line.units }}</span>
+            <button aria-label="More {{ line.code }}" name="units" value="{{ line.units+1 }}">+</button>
+          {% endcall %}
+          {% call post(card,"remove",line=line) %}<button class="danger">Remove</button>{% endcall %}
+        </div>
+        {% endif %}
+      </div>
+      {% endfor %}
+      {% if folded %}</details>{% endif %}
+    {% endif %}
+  {% endfor %}
+  {% if editable %}{% include "edit.html" %}{% endif %}
+  <div id="more-{{ card.id }}" class="case-more" hidden>
+    <button type="button" data-copy-codes="{{ card.copy_codes }}"{% if not card.copy_codes %} disabled{% endif %}>Copy codes</button>
+    <span class="copy-status subtle" role="status"></span>
+    <details><summary>{{ 'Edit' if card.note else 'Add' }} a private note</summary>
+      <div class="notes" id="notes-{{ card.id }}" hx-preserve>{% include "note.html" %}</div>
+    </details>
+    <div id="effort-{{ card.id }}" hx-preserve>{% include "complexity.html" %}</div>
+    <details class="report-checklist">
+      <summary>Report checklist</summary>
+      {% if card.checklist %}<ul>{% for sentence in card.checklist %}<li>{{ sentence }}</li>{% endfor %}</ul>{% else %}<p>No report reminders for this case.</p>{% endif %}
+    </details>
+    {% if card.reading and not card.comparison %}
+    <dl class="reading">{% for title,names in card.reading.items() if names %}<div><dt>{{ title }}</dt><dd>{{ names|join(" · ") }}</dd></div>{% endfor %}</dl>
+    {% endif %}
+    <small>{{ card.release }}</small>
+  </div>
+</div>
+<div class="case-actions">
+  {% if card.shared_family and guidebook.family %}<a class="total" href="/guide#{{ guidebook.family }}">{{ card.total }}</a>{% else %}<span class="total">{{ card.total }}</span>{% endif %}
+  {% if editable %}
+    {% if card.status=="review_later" %}{% call post(card,"resume") %}<button>Resume</button>{% endcall %}{% endif %}
+    <button type="button" data-toggle="later" aria-controls="later-{{ card.id }}" aria-expanded="false">Later</button>
+    <button type="button" data-toggle="edit" aria-controls="edit-{{ card.id }}" aria-expanded="false">Edit</button>
+  {% endif %}
+  <button type="button" data-toggle="more" aria-controls="more-{{ card.id }}" aria-expanded="false">More ▾</button>
+  {% if editable %}
+    {% call post(card,"confirm") %}
+      <button class="primary" data-confirm{% if card.needs or card.waiting %} disabled{% endif %}>{{ "Answer to confirm" if card.needs else "Comparing…" if card.waiting else "Confirm" }}</button>
+    {% endcall %}
+  {% else %}{% call post(card,"reopen") %}<button>Reopen</button>{% endcall %}{% endif %}
+</div>

@@ -4,7 +4,7 @@ import csv
 import json
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import pairwise
 
@@ -12,8 +12,12 @@ from giwrvu import labels
 from giwrvu.contract import releases
 from giwrvu.engine.choices import controls, review_lines
 from giwrvu.engine.resolve import flag_message
+from giwrvu.engine.review_policy import assess
+from giwrvu.preferences import assume_one
 from giwrvu.pricing import line_credits
 from giwrvu.refdata.ncci import practitioner_checks_loaded
+from giwrvu.reports.month import month_report
+from giwrvu.web.questions import prepare
 from giwrvu.web.wording import FLAGS, UNKNOWN
 
 PROCEDURES = {
@@ -23,7 +27,7 @@ PROCEDURES = {
     "colon": "Colonoscopy",
     "sig": "Flex sig",
 }
-LEVELS = {"needs": "Needs you", "check": "Check", "clear": "Clear"}
+LEVELS = {"needs": "Question", "check": "Take a look", "clear": "Ready"}
 
 
 def _date(value):
@@ -178,9 +182,7 @@ def _words(text, spans, lines):
             for line in lines
             if any(left <= start and right >= end for left, right in line["spans"])
         ]
-        words = " ".join(
-            f"{s['start']}-{s['end']}" for s in covering if s["action_ids"]
-        )
+        words = " ".join(f"{s['start']}-{s['end']}" for s in covering)
         yield {
             "text": text[start:end],
             "kind": kind,
@@ -297,6 +299,7 @@ def _card(row, lines, number, catalog):
         "id": row["case_id"],
         "context": row["family"],
         "revision": row["revision"],
+        "answers": json.loads(row["review_state"]).get("answers", []),
         "later_reason": row["later_reason"],
         "group": level if row["status"] == "draft" else row["status"],
         "screening": row["screening"],
@@ -374,7 +377,12 @@ def _contract_prices(db, row, lines, contract, available):
     prices = line_credits(db, active, contract.fee_schedule_release, available)
     for line, price in zip(active, prices, strict=True):
         line["wrvu_credited"] = price.credit(contract.credit_mode)
-    return dict(row, release=contract.fee_schedule_release, credited_unrounded=None)
+    return dict(
+        row,
+        release=contract.fee_schedule_release,
+        credit_mode=contract.credit_mode,
+        credited_unrounded=None,
+    )
 
 
 def _readings(record, row, catalog):
@@ -421,7 +429,7 @@ def review_page(db, case_id=None, catalog=None, *, contract=None):
         )
     ]
     if not sessions:
-        return {"cards": []}
+        return {"cards": [], "groups": {}}
     selected = sessions[0]
     if case_id is not None:
         key = db.execute(
@@ -433,6 +441,7 @@ def review_page(db, case_id=None, catalog=None, *, contract=None):
             )
     cards = []
     warnings = set()
+    default_count = assume_one(db)
     available = contract and contract.fee_schedule_release in releases(db)
     for row in db.execute(
         """SELECT * FROM cases WHERE site_id=? AND service_date=?
@@ -449,11 +458,27 @@ def review_page(db, case_id=None, catalog=None, *, contract=None):
             warnings.update(json.loads(row["reasons"]))
         if contract:
             row = _contract_prices(db, row, lines, contract, available)
+        if catalog:
+            result = assess(row, lines, catalog, db, assume_one=default_count)
+            for line in lines:
+                if line["label"] == "Her own reading of the ERCP fluoroscopy images":
+                    line["label"] = "Your own reading of the ERCP images"
         card = _card(row, lines, len(cards) + 1, catalog)
         card.update(_readings(labels.get(db, row["case_id"]), row, catalog))
+        if catalog:
+            prepare(card, result)
         cards.append(card)
+    groups = {**LEVELS, "review_later": "Set aside", "confirmed": "Confirmed"}
+    cards.sort(key=lambda c: (list(groups).index(c["group"]), c["id"]))
     day = selected["service_date"]
     loaded = practitioner_checks_loaded(db, day)
+    today = datetime.now(UTC).astimezone().date()
+    month = day[:7] if len(day) >= 7 else today.isoformat()[:7]
+    month_total = (
+        month_report(db, month, contract, catalog, today=today).month.total
+        if contract and catalog
+        else None
+    )
     period = (
         date.fromisoformat(day[:7] + "-01").strftime("%B %Y") if len(day) >= 7 else day
     )
@@ -469,7 +494,10 @@ def review_page(db, case_id=None, catalog=None, *, contract=None):
         if loaded
         else 0,
         "counts": Counter(card["group"] for card in cards),
-        "groups": {**LEVELS, "confirmed": "Confirmed", "review_later": "Review later"},
+        "groups": groups,
+        "month": month,
+        "month_total": _total(month_total),
+        "remaining": sum(c["status"] != "confirmed" for c in cards),
         "draft": _subtotal(cards, False),
         "confirmed": _subtotal(cards, True),
     }

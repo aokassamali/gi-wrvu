@@ -1,4 +1,4 @@
-{% set editable = card.status != "confirmed" and not example and not preview %}
+{# Read-only examples for Guide and Look up without saving. #}
 <div class="head">
   <span class="level {{ card.level }}">{{ "Confirmed" if card.status == "confirmed" else levels[card.level] }}</span>
   {% if example %}<span class="pointer">← Review level</span>{% endif %}
@@ -10,26 +10,11 @@
   <div>
     <div class="coltitle">Your words {% if example %}<span class="pointer">↓ Hover the blue words</span>{% endif %}</div>
     <div class="words">{% for word in card.words %}{% if word.kind %}<span class="sp {{ word.kind }}"{% if word.words %} data-words="{{ word.words }}"{% endif %}{% if word.links %} data-lines="{{ word.links }}" tabindex="0"{% endif %}>{{ word.text }}</span>{% else %}{{ word.text }}{% endif %}{% endfor %}</div>
-    {% if card.waiting %}<small class="subtle" role="status">Comparing readings locally…</small>{% endif %}
-    {% if card.comparison %}
-      {% include "reading_choice.html" %}
-    {% elif card.reading %}
+    {% if card.reading %}
       <dl class="reading">{% for title, labels in card.reading.items() if labels %}
         <div><dt>{{ title }}</dt><dd>{{ labels|join(' · ') }}</dd></div>
       {% endfor %}</dl>
     {% endif %}
-    {% if editable and card.audit %}
-      <div class="reader-audit">
-        <strong>Quick check: is this exactly what you did, as written?</strong>
-        {% call post(card,"reader_audit") %}
-          <button class="primary" name="decision" value="yes">Yes</button>
-          <button name="decision" value="edit">Edit</button>
-          <button name="decision" value="skip">Not now</button>
-        {% endcall %}
-        {% if card.needs %}<small>Not now skips the quick check. Required questions still need an answer before confirmation.</small>{% endif %}
-      </div>
-    {% endif %}
-    {% if editable and card.manual_actions %}{% include "written.html" %}{% endif %}
     {% for item in card.timing %}
       <div class="resolve check">
         <div class="question" {{ targets([item]) }}>
@@ -39,17 +24,6 @@
             <p>Whether an attempted step can be reported is with the coding team.</p>
           {% else %}<strong>Was this done today?</strong>{% endif %}
         </div>
-        {% if editable %}
-          {% if item.attempt %}
-          {% call post(card,"attempt",source=item.source) %}
-            <button class="small" name="decision" value="no">No (default)</button>
-            <button class="small" name="decision" value="yes">Yes</button>
-          {% endcall %}
-          {% else %}
-            {% call post(card,"sp_today",source=item.source) %}<button class="small">Looks right</button>{% endcall %}
-            {% call post(card,"sp_always",source=item.source) %}<button class="small">Right every time</button>{% endcall %}
-          {% endif %}
-        {% endif %}
       </div>
     {% endfor %}
     {% for flag in card.flags %}
@@ -59,12 +33,6 @@
             {{ about([card.subject]) }}
             <strong>{{ flag.message }}</strong>
           </div>
-          {% if editable %}
-            {% call post(card,"held_defaults") %}
-              <button class="small" name="decision" value="no">No</button>
-              <button class="small" name="decision" value="yes">Yes</button>
-            {% endcall %}
-          {% endif %}
         </div>
       {% elif flag.note %}
         <div class="spnote pair" tabindex="0" data-words="{{ flag.words }}" data-lines="">
@@ -78,8 +46,7 @@
     {% endfor %}
     {% if card.later_reason %}<div class="resolve check">Review later · {{ card.later_reason }}</div>{% endif %}
     {% if card.extent %}<p class="subtle">Extent reached · {{ card.extent }}</p>{% endif %}
-    {% if editable %}{% include "resolve.html" %}
-    {% elif card.screening in ("medicare","other") %}<p class="subtle">Screening · {{ card.screening|capitalize }}</p>{% endif %}
+    {% if card.screening in ("medicare","other") %}<p class="subtle">Screening · {{ card.screening|capitalize }}</p>{% endif %}
   </div>
   <div>
     <div class="coltitle">Suggested codes {% if example %}<span class="pointer">↓ Code linked to the text</span>{% endif %}</div>
@@ -111,25 +78,5 @@
   {% else %}
     <span class="total">{{ card.total }}</span>
   {% endif %}
-  {% if example %}<span class="pointer">← Draft credit</span>{% elif not preview %}
-  <button type="button" class="small" data-copy-codes="{{ card.copy_codes }}"{% if not card.copy_codes %} disabled{% endif %}>Copy codes</button>
-  <span class="copy-status subtle" role="status"></span>
-  <div class="notes" id="notes-{{ card.id }}" hx-preserve>{% include "note.html" %}</div>
-  {% if editable %}
-    <button type="button" data-toggle="edit" aria-controls="edit-{{ card.id }}" aria-expanded="false">Edit codes</button>
-    {% if card.group == "review_later" %}
-      {% call post(card, "resume") %}<button>Resume</button>{% endcall %}
-    {% endif %}
-    <button type="button" data-toggle="later" aria-controls="later-{{ card.id }}" aria-expanded="false">Review later</button>
-    {% call post(card, "confirm") %}
-      <button class="primary" data-confirm{% if card.needs or card.audit or card.comparison or card.waiting %} disabled{% endif %}>Confirm{% if card.needs %} · {{ card.needs }} left{% endif %}</button>
-    {% endcall %}
-  {% else %}
-    {% call post(card, "reopen") %}<button>Reopen</button>{% endcall %}
-  {% endif %}
-  {% endif %}
+  {% if example %}<span class="pointer">← Draft credit</span>{% endif %}
 </div>
-{% if not example and not preview %}
-  <div id="effort-{{ card.id }}" hx-preserve>{% include "complexity.html" %}</div>
-{% endif %}
-{% if editable %}{% include "edit.html" %}{% endif %}

@@ -78,6 +78,7 @@
     <div class="fields">
       {% set toggles = {"off":"Off","on":"On"} %}
       {% for key, label, choices, current in [
+        ('assume_one','Assume one unless my note says more',toggles,'on' if assume_one else 'off'),
         ('modifier_51','Modifier 51',toggles,coding.modifier_51),
         ('separate_service_modifier','Separate-service modifier',{'by_situation':'By situation','59':'59','XS':'XS'},coding.separate_service_modifier),
         ('default_eus_extent','Default EUS extent',extents,coding.default_eus_extent),

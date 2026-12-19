@@ -671,3 +671,147 @@ details summary { color: var(--accent); cursor:pointer; }
   .more { margin-left: auto; }
   .more > summary { font-size: 13px; padding: 5px; }
 }
+
+/* Daily review. Keep the page header and the active case controls within reach. */
+.review-page {
+  --bg: #f5f6f8; --line: #dfe3e8; --muted: #4d5a68; --field: #8a97a5;
+  --needs: #a3241c; --question: #fff3d1; --inset: 22px; font-size: 17px;
+}
+.review-page .wrap { max-width: 760px; }
+.review-page nav { min-height: 62px; }
+.review-page nav a.on { background: transparent; }
+.review-page #pending { display: none; }
+.review-page .more > div { z-index: 10; }
+.review-page :is(button, input:not([type=checkbox]), select) {
+  border-color: var(--field); border-radius: 8px; min-height: 44px;
+  font: inherit; max-width: 100%; padding: 8px 14px;
+}
+.review-page button.primary { font-weight: 600; border-color: var(--accent); padding-inline: 24px; }
+.review-page button.primary:disabled { color: var(--muted); background: #e3e8ee; border-color: transparent; opacity: 1; }
+.review-page :is(small, .subtle, .hint, .guide ol, .review-help, label, .edit-line, .included, .effort, .banner, .more summary, .choice label, .subject, .question .document, .question .explanation) { font-size: 15px; }
+.review-page :is([role=alert], .danger) { color: var(--needs); }
+#queue :is(.card, input, summary, button, .question, .line, .editor, .case-more, .park) { scroll-margin-block: 145px 105px; }
+#queue summary { cursor: pointer; color: var(--accent); border: 0; }
+#queue :is(.link, .look summary span:last-child, .included summary, .explanation summary) {
+  font-size: 15px; color: var(--accent); text-decoration: underline; text-underline-offset: 3px;
+}
+#queue .link { background: none; padding: 4px 0; border: 0; }
+.review-top { position: sticky; top: 0; z-index: 4; background: var(--bg); padding: 22px 0; }
+.review-title, .review-sub, .ready-group, .day-info, .undo, .answer-row, .look summary, .case-actions {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px 16px;
+}
+.review-title, .review-sub, .day-info, .undo { flex-wrap: wrap; }
+.review-title { align-items: baseline; }
+.review-title h1 { margin: 0; font-size: 32px; line-height: 1.3; letter-spacing: -.02em; }
+.review-sub, .month-credit, .day-info { color: var(--muted); text-decoration: none; }
+.review-sub { margin-top: 6px; min-height: 44px; }
+.month-credit:hover { color: var(--accent); text-decoration: underline; }
+.undo { color: var(--clear); justify-content: start; gap: 0 10px; }
+#queue h2 { font-size: 20px; margin: 0; }
+#queue > h2, .ready-group, .confirmed-group { margin: 30px 0 10px; }
+.ready-group button { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.confirmed-group > summary { padding-block: 12px; }
+.day-info { font-size: 15px; margin-top: 24px; }
+.day-info .review-help .hint { margin-top: 8px; gap: 10px; }
+#queue .panel { margin-bottom: 12px; }
+#queue .card { border: 1px solid var(--line); border-radius: 14px; margin: 0 0 10px; overflow-wrap: anywhere; }
+#queue .card:focus-within { border-color: var(--field); }
+#queue .card.clear { display: flex; align-items: start; }
+#queue .card.clear .compact { flex: 1; min-width: 0; }
+#queue .compact[open] + .quick-confirm { display: none; }
+#queue .quick-confirm { margin: 6px var(--inset) 0 0; }
+#queue .case-title {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px;
+  padding: 12px var(--inset); color: var(--ink); list-style: none; border-radius: 14px;
+}
+#queue .case-title::-webkit-details-marker, #queue .look summary::-webkit-details-marker { display: none; }
+.summary-text { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#queue .level, .case-type, .code-number, .private-note {
+  font-size: 15px; color: var(--muted); font-weight: 400; letter-spacing: normal;
+  text-transform: none; background: transparent; padding: 0;
+}
+#queue .level { max-width: 55%; text-align: right; }
+#queue .level.needs { color: #774c04; }
+#queue .level.confirmed { color: var(--clear); }
+.compact:not([open]) .case-type, .compact[open] :is(.summary-text,.level) { display: none; }
+#queue .compact[open] > summary { padding: var(--inset) var(--inset) 5px; min-height: 44px; }
+.case-body { padding: 0 var(--inset) 16px; }
+.case-body > .words { font-size: 22px; line-height: 1.5; font-weight: 600; margin-bottom: 18px; }
+.case-body > .words .sp { background: none; border: 0; padding: 0; font: inherit; color: inherit; border-radius: 5px; }
+#queue .words .question-lit { background: #ffe9ad; }
+#queue .words .hl, #queue .words.hl { background: #cfe2f5; outline: none; }
+#queue .line {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline;
+  gap: 4px 14px; padding-block: 10px; border-radius: 6px;
+}
+#queue .line.hl { background: #eef4fa; outline-width: 0; }
+#queue .line:focus-visible { outline: 2px solid var(--accent); }
+#queue .amount, .case-actions .total, .month-credit { font-variant-numeric: tabular-nums; }
+#queue .omitted { color: var(--muted); }
+#queue .ask, #queue .answer-row, #queue .look { margin-bottom: 10px; border-radius: 10px; }
+#queue .ask { background: var(--question); padding: 18px; }
+#queue .answer-row { padding: 2px 16px; background: #eef4fa; }
+#queue .look { font-size: 15px; color: var(--muted); }
+#queue .look > summary { color: inherit; min-height: 34px; }
+#queue .look[open], #queue .case-more, #queue .editor, #queue .park {
+  background: #f5f8fb; padding: 14px; border-radius: 10px; border: 0;
+}
+#queue .look[open] summary { margin-bottom: 8px; }
+#queue .reader-audit, #queue .reader-compare { background: transparent; border: 0; margin: 0; padding: 0; }
+#queue .reader-compare form { margin-top: 12px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+#queue .reader-compare button { text-align: left; }
+#queue .reader-compare span { display: block; }
+#queue .reader-compare button:last-child { grid-column: 1/-1; justify-self: start; }
+#queue .question { font-size: 17px; }
+#queue .subject, #queue .q-number { display: block; color: var(--muted); margin-bottom: 4px; font-size: 15px; }
+#queue .explanation { display: block; margin: 6px 0; }
+#queue .choice { gap: 8px; }
+#queue .choice button { min-height: 44px; min-width: 44px; font-size: 17px; color: var(--ink); }
+#queue .choice button.danger { color: var(--needs); }
+#queue .choice button.primary:enabled { color: white; }
+#queue .choice button.primary:disabled { color: var(--muted); }
+#queue .choice button.link { font-size: 15px; color: var(--accent); }
+#queue .decision-title, #queue .ask > strong { display: block; margin-bottom: 10px; }
+#queue .ask > form + form, #queue .ask > details, #queue .look > form + form { margin-top: 8px; }
+#queue .unit-edit { display: none; grid-column: 1/-1; gap: 12px; }
+#queue .editing .unit-edit { display: flex; }
+#queue .add-procedure, #queue .results { display: grid; grid-template-columns: minmax(0,1fr); }
+#queue .add-procedure input { margin-top: 6px; width: 100%; }
+#queue .results { gap: 4px; overflow-y: auto; max-height: 230px; }
+#queue .results button { text-align: left; }
+#queue :is(.case-more, .editor) summary { padding-block: 10px; }
+#queue .effort { padding: 0; border: 0; }
+#queue .effort label { flex-wrap: wrap; min-width: 0; }
+.case-actions {
+  position: sticky; bottom: 0; z-index: 2; background: white; border-top: 1px solid var(--line);
+  border-radius: 0 0 14px 14px; padding: 14px var(--inset); gap: 8px; flex-wrap: wrap;
+}
+.case-actions .total { font-weight: 650; font-size: 20px; margin-right: auto; }
+#queue .case-actions [data-toggle] { background: transparent; border-color: transparent; color: var(--accent); padding-inline: 9px; }
+.case-actions [aria-expanded=true], .case-actions [data-toggle]:hover { background: #eef4fa; }
+@media (max-width: 760px) {
+  .review-page { --inset: 14px; }
+  .review-page nav.wrap { min-height: 50px; gap: 2px; }
+  .review-page nav a, .review-page nav .brand { width: auto; font-size: 15px; margin-right: 0; }
+  .review-top { padding: 12px 0; }
+  .review-title h1 { font-size: 26px; }
+  .review-title, .review-sub { font-size: 15px; gap: 2px 12px; }
+  .review-sub { min-height: 24px; }
+  .review-sub .session { width: 100%; }
+  #queue .ask { padding: 12px; }
+  #queue .reader-compare form { grid-template-columns: 1fr; }
+  .case-actions { padding: 8px var(--inset); gap: 2px; }
+  .case-actions .total { font-size: 17px; }
+  #queue .case-actions [data-toggle] { font-size: 15px; padding: 4px; }
+  #queue .case-actions .choice button { padding-inline: 10px; font-size: 15px; }
+  #queue :is(.card, input, summary, button, .question, .line, .editor, .case-more, .park) { scroll-margin-block: 180px 130px; }
+}
+@media (max-width: 540px) {
+  .case-actions .total { flex-basis: 100%; }
+  .case-actions .choice:last-child { margin-left: auto; }
+  #queue .level { max-width: 44%; }
+}
+@media (scripting: none) {
+  #queue :is(.editor, .park, .case-more)[hidden] { display: block !important; }
+  #queue [data-toggle], #queue .add-procedure { display: none; }
+}

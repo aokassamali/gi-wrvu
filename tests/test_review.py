@@ -285,7 +285,9 @@ def test_confirm_all_clear_is_scoped_and_skips_checks_needs_and_parked(work):
     ] == ["confirmed", "draft", "draft", "review_later", "draft"]
     with connect(work.database) as db:
         page = review_page(db, first)
-        assert page["cards"][-1]["later_reason"] == "Ask tomorrow"
+        assert [c for c in page["cards"] if c["status"] != "confirmed"][-1][
+            "later_reason"
+        ] == "Ask tomorrow"
         assert page["confirmed"] == "1.00 wRVU" and page["draft"] == "3.00 wRVU"
 
 
@@ -925,3 +927,78 @@ def test_no_bulk_even_for_one_line_when_only_the_unit_file_is_present(work):
     assert page["missing_pairs"] and page["ready"] == 0
     assert work.confirm_clear(key) == 0
     work.change(key, "confirm")
+
+
+def test_work_comparisons_for_review_do_not_rewrite_codes(work):
+    from giwrvu.engine.review_policy import assess
+
+    def check(key):
+        row, lines = snapshot(work, key)
+        with connect(work.database) as db:
+            return assess(row, lines, work.catalog, db)
+
+    exam = add(work, "Colonoscopy")
+    assert check(exam).screening == "different"
+    therapy = add(work, "Colonoscopy | token")
+    assert check(therapy).screening == "equal"
+    assert check(therapy).group == "check"
+    before = snapshot(work, exam)
+    with connect(work.database) as db:
+        db.execute(
+            "UPDATE fee_schedule SET work_rvu='1.00' WHERE code IN ('Z0006','Z0007')"
+        )
+    assert check(exam).screening == "equal"
+    assert snapshot(work, exam) == before
+    with connect(work.database) as db:
+        db.execute("DELETE FROM fee_schedule WHERE code='Z0007'")
+    assert check(exam).screening == "unknown"
+    assert "screening" in check(exam).questions
+
+
+def test_removal_is_optional_only_with_a_proven_lower_default(work):
+    from giwrvu.engine.review_policy import assess
+
+    def check(key):
+        row, lines = snapshot(work, key)
+        with connect(work.database) as db:
+            return assess(row, lines, work.catalog, db)
+
+    from dataclasses import replace
+
+    work.settings = replace(work.settings, ercp_image_interpretation_default=False)
+    name = "ercp_stent_removal"
+    work.catalog.actions[name][0] = replace(
+        work.catalog.actions[name][0], flag="check:removal_plus_placement"
+    )
+    alone = add(work, "removal", "ercp")
+    assert check(alone).removal == "lower"
+    pair = add(work, "removal | pin", "ercp")
+    assert "check:removal_plus_placement" in check(pair).questions
+    with connect(work.database) as db:
+        db.execute("UPDATE fee_schedule SET work_rvu='0.25' WHERE code='Z0008'")
+    assert "check:removal_plus_placement" in check(alone).questions
+
+
+def test_payer_depends_on_every_price_and_cannot_be_bypassed(work):
+    from giwrvu.engine.review_policy import assess
+
+    work.catalog.actions["shape"] = [
+        replace(r, flag="check:payer") for r in work.catalog.actions["shape"]
+    ]
+    key = add(work, "shape complete", "eus")
+    current, lines = snapshot(work, key)
+    assert "check:payer" in lines[0]["reasons"]
+    with connect(work.database) as db:
+        result = assess(current, lines, work.catalog, db)
+        assert result.payer == "different" and "check:payer" in result.questions
+    with pytest.raises(ReviewError):
+        work.change(key, "confirm")
+    with pytest.raises(ReviewError):
+        work.change(key, "looks_right", line_id=lines[0]["line_id"], flag="payer")
+    with connect(work.database) as db:
+        db.execute("UPDATE fee_schedule SET work_rvu='2.50' WHERE code='Z0008'")
+        result = assess(current, lines, work.catalog, db)
+        assert result.payer == "equal" and "check:payer" not in result.questions
+        db.execute("DELETE FROM fee_schedule WHERE code='Z0008'")
+        result = assess(current, lines, work.catalog, db)
+        assert result.payer == "unknown" and "check:payer" in result.questions

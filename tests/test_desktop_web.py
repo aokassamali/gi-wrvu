@@ -387,12 +387,14 @@ def test_installed_practice_can_finish_every_card_using_review_controls(appdir):
         page = web.get("/review").text
         assert "Practice values" in page and "manual work value" not in page
         assert web.post("/review/8/confirm").status_code == 409
-        assert web.post("/review/6/confirm").status_code == 409
+        assert web.post("/review/7/confirm").status_code == 409
 
         def submit(case, operation, **choice):
             nonlocal page
             target = f"/review/{case}/{operation}"
-            forms = re.findall(f'<form [^>]*action="{target}".*?</form>', page, re.DOTALL)
+            forms = re.findall(
+                f'<form [^>]*action="{target}".*?</form>', page, re.DOTALL
+            )
             form = next(f for f in forms if all(f'name="{key}"' in f for key in choice))
             assert not re.search(r"<button [^>]*\bdisabled\b", form)
             hidden = dict(
@@ -403,8 +405,10 @@ def test_installed_practice_can_finish_every_card_using_review_controls(appdir):
             page = response.text
 
         for case in range(1, 11):
-            if case in (6, 7):
-                submit(case, "screening", screening="none")
+            if case == 7:
+                submit(case, "inclusion", decision="same")
+            if case in (7, 9):
+                submit(case, "inclusion", decision="same")
             if case == 8:
                 submit(case, "details", count="2")
             submit(case, "confirm")

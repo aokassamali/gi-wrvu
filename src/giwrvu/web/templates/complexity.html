@@ -1,5 +1,5 @@
 <details class="effort"{% if open_panel %} open{% endif %}>
-  <summary>Duration and complexity{% if card.duration %} · {{ card.duration }} min{% endif %}{% if card.complex %} · Marked complex{% endif %}</summary>
+  <summary>{{ "Marked complex" if card.complex else "Mark as complex" }} · {{ (card.duration ~ " min") if card.duration else "Add duration" }}</summary>
   <form hx-post="/review/{{ card.id }}/complexity" hx-target="closest details" hx-swap="outerHTML"
         method="post" action="/review/{{ card.id }}/complexity" autocomplete="off">
     <label>Duration in minutes{% if card.typical %} <span class="subtle">Typical: {{ card.typical }} min</span>{% endif %}

@@ -9,7 +9,7 @@
   <script defer src="/static/htmx-2.0.8.min.js"></script>
   <script defer src="/static/tracker.js"></script>
 </head>
-<body hx-history="false">
+<body hx-history="false"{% if title == "Review" %} class="review-page"{% endif %}>
   {% if desktop and desktop.preview %}<div class="banner"><div class="wrap"><strong>Mac preview</strong> · Practice values · Temporary practice log · Nothing will be sent. Use made-up entries only.</div></div>{% endif %}
   {% if demo %}<div class="banner"><div class="wrap"><strong>Demo</strong> · Synthetic examples · {{ release }}{% if release == "SAMPLE" %} · Practice values{% endif %}</div></div>{% endif %}
   <header class="top">

@@ -9,7 +9,7 @@
     <label>Service date
       <input type="date" name="service_date" required value="{{ service_date }}">
     </label>
-    <label>Procedure type
+    <label>Procedure type <small>(optional)</small>
       <select name="context">
         <option value="">Work it out</option>
         {% for key, name in procedures.items() %}<option value="{{ key }}"{% if key == context %} selected{% endif %}>{{ name }}</option>{% endfor %}

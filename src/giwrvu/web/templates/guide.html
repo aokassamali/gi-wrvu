@@ -1,14 +1,14 @@
 <section class="guide panel" id="guide">
   <h2>How to review a day</h2>
   <ol>
-    <li>Each card shows your words on the left and the suggested codes on the right. Hover a code to see the words it came from.</li>
-    <li>Red cards need an answer before they can be confirmed. Yellow cards have something to glance at. Green cards can be confirmed together.</li>
-    <li>A question on a card means the code depends on that detail. "Why?" says what changes.</li>
+    <li>Answer the questions in yellow. Point to a code to see the words it came from.</li>
+    <li>On a “Take a look” case, check what was counted. Select Change if needed.</li>
+    <li>Ready cases can be confirmed together.</li>
     <li>Nothing counts toward your totals until you confirm it. You can reopen and change a case at any time.</li>
   </ol>
   {% if show_guide %}
     <form method="post" action="/settings/guide" hx-post="/settings/guide" hx-target="#guide" hx-swap="outerHTML">
-      <button class="primary">Got it</button>
+      <button>Got it</button>
     </form>
   {% endif %}
 </section>
