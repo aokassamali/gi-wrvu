@@ -58,8 +58,20 @@ checks on every push.
 
 ## Review demo
 
-Run these commands from the repository root, then open
-[Review](http://127.0.0.1:8000/review). The demo uses a separate local database.
+On the Mac, choose **Try demo** during setup or under **More → Settings → Help**.
+From source, run `uv run --locked giwrvu preview-mac` and open
+[the preview](http://127.0.0.1:8011/). Choose **Later → Try demo** to see
+the same ten practice cases, including two already confirmed in the preview.
+The demo uses a separate log and labels its flat 1.00 wRVUs per unit **Practice values**.
+Stop the temporary preview with Ctrl+C.
+
+Open [one case at a time](docs/screenshots/m11d-review.png). Answer the yellow
+questions, check suggestions under **Take a look** and confirm ready cases
+together. Try **Undo** before leaving Review. Only confirmed work counts.
+See the [Review walkthrough](docs/notes/M11d.md#try-with-her).
+
+For a separate demo database that keeps your changes between sessions, run
+these commands and open [Review on port 8000](http://127.0.0.1:8000/review).
 
 ```sh
 uv run giwrvu demo-seed --db private/demo-m5-1.sqlite3
@@ -67,12 +79,9 @@ uv run giwrvu flags --db private/demo-m5-1.sqlite3
 uv run giwrvu serve --db private/demo-m5-1.sqlite3
 ```
 
-The ten synthetic cases use locally available Medicare files. With only the
-sample tables, the real code numbers have no matching work values. Review lets
-you resolve flags, edit lines, park cases, confirm drafts and reopen them.
-Only confirmed cases contribute to the confirmed total. Open More → Guide for the
-review guide and More → Settings → Advanced to undo a saved “Right every time” choice. See the
-[intake checks](docs/notes/M5a.md) and [current review walkthrough and flag counts](docs/notes/M5_1.md).
+This version uses local Medicare files when available and practice values
+otherwise. Open **More → Guide** for help and **More → Settings → Advanced**
+to undo a saved answer.
 
 ## Load and look up a fee schedule
 

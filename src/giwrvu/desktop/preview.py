@@ -27,7 +27,7 @@ def preview(folder):
         "preview": True,
         "available": [
             "Preview",
-            "Explore sharing, backups and the new navigation using made-up examples.",
+            "Try the new Review screen with made-up cases. Choose Later, then Try demo.",
         ],
     }
     return session(Desktop(store, folder, options, lambda: None))

@@ -341,6 +341,9 @@ class Desktop:
             ):
                 return restart(request, "rollback")
             if operation == "demo":
+                if self.preview:
+                    # The preview already has an isolated log of practice cases.
+                    return redirect("/review")
                 return restart(request, "demo")
             if operation == "reference":
                 from giwrvu.desktop.reference import load_local

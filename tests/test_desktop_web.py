@@ -65,6 +65,9 @@ def test_open_only_update_and_resume_wizard(appdir):
         for step in [3, 4, 5, 6, 7, 8]:
             page = web.post("/desktop/setup", data={"step": step})
             assert page.status_code == 200
+            if step == 6:
+                for label in ("Question", "Take a look", "Ready", "Change", "Undo"):
+                    assert label in page.text
         assert web.get("/").url.path == "/add"
         page = web.get("/settings").text
         for part in (
@@ -105,7 +108,11 @@ def test_demo_has_separate_data_and_cannot_restore_or_export_real_data(appdir):
 
     state = Desktop(appdir, appdir.home, {"demo": True}, lambda: None)
     with TestClient(session(state)) as web:
-        assert "Synthetic examples" in web.get("/review").text
+        start = web.get("/")
+        assert start.url.path == "/review" and "Synthetic examples" in start.text
+        assert start.text.count('name="open-case"') == 10
+        assert start.text.count('name="open-case" open') == 1
+        assert "Take a look" in start.text and "Confirm all 3" in start.text
         assert web.post("/desktop/backup").status_code == 403
         assert web.post("/desktop/export").status_code == 403
     with connect(appdir.db) as db:
@@ -342,6 +349,10 @@ def test_preview_isolated_setup_and_sharing_no_network(tmp_path, monkeypatch):
     with TestClient(preview(tmp_path)) as web:
         assert "Update available" in web.get("/").text
         assert "Welcome" in web.post("/desktop/later").text
+        demo = web.post("/desktop/demo")
+        assert demo.url.path == "/review"
+        assert "Practice values" in demo.text
+        assert demo.text.count('name="open-case" open') == 1
         page = web.post("/desktop/setup", data={"step": 7})
         assert "Share my confirmed cases with Asad so the app can improve" in page.text
         assert 'value="on" checked' not in page.text
