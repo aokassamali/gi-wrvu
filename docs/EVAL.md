@@ -81,12 +81,14 @@ Alias overlap measures whether none, some or all target phrases contain catalog 
 
 ## Fresh agreement and limits
 
-The headline table gives exact matches on all 37. Excluding the combined entry gave 31/36 for the matcher, 20/36 for 0.8B and 29/36 for 4B. The last four columns divide disagreements. Different accepted alternatives can both be right.
+The headline table gives exact matches on all 37. Excluding the combined entry gave 31/36 for the matcher, 21/36 for 0.8B and 29/36 for 4B. The last four columns divide disagreements. Different accepted alternatives can both be right.
 
 | Paired with matcher | Agree | Right if equal | Disagree | Matcher only right | Model only right | Both right | Neither right |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 0.8B | 21/37 | 20/21 | 16 | 12 | 1 | 0 | 3 |
 | 4B | 25/37 | 25/25 | 12 | 6 | 3 | 1 | 2 |
+
+The secondary engine comparison included omitted steps and applied all three saved defaults. It matched 31/37 after excluding the one default outside the answer key.
 
 One physician and 37 fresh notes cannot establish general accuracy or guarantee correct agreements. The matcher did best here despite ranking last on synthetic notes. After [development fixes](notes/M6b8.md), it matched 37/37 and stayed at 139/155 reviewed. Both sets now inform development. The only independent check going forward is newly confirmed app entries.
 

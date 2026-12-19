@@ -111,3 +111,25 @@ def test_aggregate_only():
         PAGE,
     )
     assert not re.search(r"\b(?:ercp|eus|upper|colon|sig)_[a-z_]+\b", PAGE)
+
+
+def test_secondary_fresh_results_and_source_figures():
+    frozen = (NOTES / "M6b7.md").read_text()
+    decisions = table(frozen.split("### Why the matcher")[0])
+    sentence = PAGE.split("Excluding the combined entry gave ")[1].split(". The")[0]
+    assert re.findall(r"\d+/36", sentence) == [
+        decisions[reader][3].split()[0]
+        for reader in ("Matcher", "Qwen3.5-0.8B", "Qwen3.5-4B")
+    ]
+    checks = {
+        "M6b1": ["28.78%", "41.82%", "41.46%", "44.04%"],
+        "M6b2": ["65.5%", "0.0002", "rank 8", "alpha 16"],
+        "M6b5": ["$0.78"],
+        "M6b6": ["$2.22"],
+        "M6b7": ["$0.43", "0.713 hours", "$12.26 of $40", "31/37"],
+        "M6b8": ["139/155", "37/37", "94", "61"],
+    }
+    for stage, figures in checks.items():
+        source = (NOTES / f"{stage}.md").read_text()
+        for value in figures:
+            assert value in source and value in PAGE, (stage, value)
