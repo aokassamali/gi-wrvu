@@ -29,7 +29,7 @@ Each version is usable on its own, and v0 and v1 need nothing from her hospital.
 A case passes through seven steps, and only step 2 can involve the model.
  
 1. **Capture.** She types or pastes the day's cases, one per line, with site and date. No names or record numbers.
-2. **Extract.** The text becomes actions from a fixed catalog, for example "biliary stent placement, count 2, ducts: right and left hepatic". The rule matcher is primary. M6c will add a local second reader for review. Anything unrecognized is kept as "unmapped" and shown to her.
+2. **Extract.** The text becomes actions from a fixed catalog, for example "biliary stent placement, count 2, ducts: right and left hepatic". The rule matcher is primary. The optional second reader runs locally in the background after a draft is saved. Anything unrecognized is kept as "unmapped" and shown to her.
 3. **Code.** Each action maps to a candidate code and units through the reviewed action-to-code table.
 4. **Check.** Code applies the inclusion rules, the bundling-pair file, unit limits and required modifiers. Every change carries a reason she can read.
 5. **Value.** Code looks up work RVUs and applies the multiple-procedure rules according to her contract settings.
@@ -88,6 +88,8 @@ One SQLite file holds everything, and no table has a field for a patient name, r
 | `cases` | case\_id, service\_date, site\_id, family, raw\_text, indication, screening, dx\_code, details (JSON), status | Date precision is a setting: day, month or year |
 | `case_lines` | case\_id, code, modifiers, units, wrvu\_full, wrvu\_credited, reasons (JSON), origin | Origin is suggested or edited |
 | `corrections` | case\_id, before, after, created\_at | Her edits, reused as test cases |
+| `case_readings` | case_id, first_reading, second_reading, matcher_version, model_version, final_actions, removed, outcome, tier, holdout, audit, audit_skipped, alias_from_holdout | Both original readings and the reviewed result stay in local SQLite |
+| `personal_aliases` | context, phrase, action_id, from_holdout | Local phrases she explicitly chose to remember |
 | `call_weeks` | week\_start |  |
 | `hospital_lines` | import\_id, service\_date, site, billed\_code, modifiers, units, wrvu | Identifier columns are dropped on import |
 | `credentials` | id, name, issuer, expires\_on, cycle, window\_days, url |  |
@@ -249,12 +251,14 @@ The month view shows W against the break-even W\* prorated to date.
  
 ## Interface
  
-The interface is a small web app served from her own laptop and opened in the browser, with four screens.
+The interface is a small web app served from her own laptop and opened in the browser.
  
 | Screen | What she does there | What it shows |
 | --- | --- | --- |
 | Add cases | Pastes text, drops a text file, or types cases one per line; picks site and date | A warning before saving if the text contains a long number or a full date |
 | Review | Confirms or edits each case; one key approves | One card per case: her words, the suggested codes, the reason for each change, wRVUs, and flags such as "unlisted" or "extent not stated" |
+| Accuracy | Checks confirmed readings by month | Agreement, disagreements, audit results, skipped checks and separate holdout results by review outcome |
+| Settings | Chooses a local models folder and manages saved phrases | Model file hash and personal wording by procedure type |
 | Month | Reads totals | Counts by procedure type, wRVUs against break-even, trend by month, and discrepancies once hospital reports exist |
 | Credentials | Records a payment, attaches a receipt | What is due and when, what each payment covered, education hours against each requirement |
  
@@ -271,6 +275,10 @@ The app also teaches as it goes, because coding is not taught in training and sh
 Nothing counts toward a total until she has confirmed it, and anything the app is unsure about is marked on the card.
  
 **Compare view.** Each card shows her original words on one side and the result on the other. Every code is linked to the phrase it came from, and selecting one highlights the other. Text that produced no code stays highlighted, so nothing she wrote is dropped silently.
+
+**Two readers.** After the identifier check, compare the displayed Done sets for each saved entry using the same plain-exam suppression. A combined visit split into two entries gets two comparisons. Records keep Done, Not done, Planned and History before defaults. The first reading stays in force. A missing, invalid or timed-out second reading leaves the ordinary review flow intact. A pending reading cannot be bulk confirmed. A disagreement raises `needs:readers_disagree` and blocks confirmation until she chooses the first reading, the second reading, or neither and opens the editor. She can still park the case. The engine reapplies defaults, coding and valuation to her choice.
+
+**Spot audits.** Agreement adds no disagreement flag. A separate hash of the case ID selects one in twenty otherwise clear agreements for a quick check. Yes records her confirmation of the reading. Edit opens the editor. Not now confirms as accepted, records `audit_skipped` and excludes the entry from completed audits.
  
 **Flags.** Every case line carries one of three levels:
  
@@ -318,9 +326,9 @@ Exact match compares the displayed Done sets with the same plain-exam suppressio
 The app works with the model switched off.
  
 - **Stack:** Python 3.12, SQLite, FastAPI with server-rendered pages (Jinja and HTMX), pytest, uv. No JavaScript build step.
-- **Extraction order** starts with the rule matcher. The planned local second reader may suggest actions for review.
-- **The model's one job:** turn text into a JSON list of actions from the catalog, with schema-constrained output and temperature 0. It never outputs a code or a value.
-- **Model access:** an OpenAI-compatible endpoint, so the server is swappable: llama.cpp on the development PC, an MLX or Ollama server on the MacBook.
+- **Extraction order** starts with the rule matcher. The optional second reader may suggest actions for review.
+- **The model's one job** is to return four JSON lists of action IDs. A grammar limits IDs to the procedure type, with temperature zero. Only the engine assigns codes and values.
+- **Model access** uses one Q4_K_M GGUF on Linux and Apple silicon. The app owns an authenticated llama.cpp process on loopback with logging disabled. Settings stores the local folder and SHA-256. See the [installation guide](docs/LOCAL_READER.md). Mac verification belongs to M11.
 - **Reader choice** was settled at M6b-8. Keep the matcher primary and retain the unchanged Qwen3.5-4B v2.1 20k adapter for M6c.
 - **Development:** Windows PC under WSL2, with Codex in VS Code.
 - **Deployment (January):** her MacBook with 24GB memory. The app runs as a login service, checks at startup that disk encryption is on, and writes a nightly encrypted backup to a folder she chooses.
@@ -348,7 +356,11 @@ The 37 notes are now development data. The sealed synthetic set stays closed. Fr
  
 **Role in the app.** The second reader can suggest procedures for text with no match. A disagreement with the matcher goes to the physician for review. Only the coding engine picks codes.
  
-**Learning from use.** A phrase she maps by hand is remembered on her laptop and matched from then on. Every case she confirms or corrects is a labelled example. A new model version replaces the old one only if it scores at least as well on the benchmark, the confirmed cases and her own corrections.
+**Learning from use.** Each new case records the original catalog hash including personal phrases and the model file hash when a second answer is available. A procedure type she supplies after an abstention enables a like-for-like comparison. The original abstention stays in corrections. Keep actions included in another line, record removed actions separately and mark each final action as `read`, `default` or `manual`. A manual addition starts as unwritten. Marking it written offers to remember selected words for that procedure type. Deleting a phrase affects subsequent cases. Her local dictionary never changes the repository catalog.
+
+**Label quality.** Accepted cases are silver. Edited, answered_disagreement, audit_confirmed and audit_corrected are gold. A stable hash of case ID reserves one in five cases as holdouts. Never use those examples to develop rules, build a shared dictionary or train. A personal phrase she explicitly saves from a holdout still works on her laptop. Mark both that source and entries using the phrase with `alias_from_holdout` so they can be kept out of development. Export only confirmed cases with stored readings. Recheck identifiers even if she previously accepted a warning. List refused case IDs and count omitted drafts and parked cases. Omit case dates, contract data, notes about the case and financial amounts.
+
+**Accuracy.** Score confirmed cases against written actions, removing defaults and unwritten manual additions before suppressing plain exams. Keep holdout counts and exact-match rates separate for audited, disagreement, edited and accepted (not checked) cases. Show agreement, who was right on disagreements and completed and skipped audits by stored month, retaining year precision where necessary. After 20 completed audits, estimate each reader's accuracy across paired cases. Weight accuracy on completed audits by the proportion of agreements and accuracy on disagreements by the proportion of disagreements. This extrapolates from otherwise clear agreements, so it can be optimistic. Never pool the four holdout groups into one observed rate.
  
 ### Support from a distance
  

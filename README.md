@@ -20,6 +20,11 @@ synthetic notes and caught three disagreements the matcher missed. The
 These frozen results measure action extraction before coding and saved defaults.
 Both physician worksheets now serve as development data.
 
+The app works with the matcher alone. To enable the optional local second
+reader, follow the [Linux and Mac instructions](docs/LOCAL_READER.md).
+The [M6c walkthrough](docs/notes/M6c.md) shows review choices, spot audits,
+the Accuracy page and the confirmed-label export.
+
 ## Install and test
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then run
@@ -49,7 +54,7 @@ uv run giwrvu serve --db private/demo-m5-1.sqlite3
 The ten synthetic cases use locally available Medicare files. With only the
 sample tables, the real code numbers have no matching work values. Review lets
 you resolve flags, edit lines, park cases, confirm drafts and reopen them.
-Only confirmed cases contribute to the confirmed total. Open Help for the
+Only confirmed cases contribute to the confirmed total. Open Guide for the
 review guide and Settings to undo a saved “Right every time” choice. See the
 [intake checks](docs/notes/M5a.md) and [current review walkthrough and flag counts](docs/notes/M5_1.md).
 
