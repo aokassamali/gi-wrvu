@@ -14,7 +14,7 @@
     <h2>Leave out patient information</h2>
     <p>Never paste names, initials, birth dates, contact details, record numbers, full dates or the chart itself. Warnings can miss identifiers. Read each line before saving.</p>
   {% elif step in [3,4] %}
-    <h1>{{ "Download the second reader" if step == 3 else "Test its speed" }}</h1>
+    <h1>{{ "Set up the second reader" if step == 3 else "Test its speed" }}</h1>
     {% include "reader_setup.html" %}
   {% elif step == 5 %}
     <h1>Your settings</h1>

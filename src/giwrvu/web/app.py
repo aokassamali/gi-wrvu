@@ -429,6 +429,7 @@ def create_app(
             if desktop and not demo:
                 if desktop.reader.busy:
                     desktop.reader.cancelled.set()
+                desktop.reader.status = ""
                 desktop.save(
                     "disabled", "no" if fields.get("folder", "").strip() else "yes"
                 )

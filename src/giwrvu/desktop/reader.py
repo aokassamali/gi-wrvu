@@ -120,7 +120,7 @@ class ReaderSetup:
                     break
 
     def use(self, path):
-        if fingerprint(path) != SHA:
+        if path.is_symlink() or fingerprint(path) != SHA:
             raise ValueError("Model hash mismatch")
         if self.cancelled.is_set():
             return
@@ -229,9 +229,15 @@ class ReaderSetup:
 
         @app.post("/reader/{choice}")
         def run(choice: str, setup: str = Form("")):
-            if choice not in ("test", "download"):
+            jobs = {
+                "test": self.test,
+                "local": lambda: self.use(self.store.home / "models" / MODEL),
+            }
+            if PIN.get("url"):
+                jobs["download"] = self.fetch
+            if choice not in jobs:
                 return PlainTextResponse("Unknown choice.", 400)
-            self.start(self.test if choice == "test" else self.fetch)
+            self.start(jobs[choice])
             return RedirectResponse("/setup" if setup else "/settings#reader", 303)
 
     def values(self):

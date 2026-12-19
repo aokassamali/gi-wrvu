@@ -256,9 +256,12 @@ class Desktop:
                     self.error(exc)
                     self.message = "Check all six Medicare files in the reference folder and try again."
                 return redirect()
-            if operation == "folder" and sys.platform == "darwin":
+            if operation in {"folder", "models"} and sys.platform == "darwin":
+                folder = "refdata" if operation == "folder" else "models"
                 await run_in_threadpool(
-                    subprocess.Popen, ["/usr/bin/open", self.store.home / "refdata"]
+                    subprocess.Popen, ["/usr/bin/open", self.store.home / folder]
                 )
+                if form.get("setup"):
+                    return redirect("/setup")
                 return redirect()
             return invalid()

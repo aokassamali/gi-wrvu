@@ -241,3 +241,25 @@ def test_first_download_failure_leaves_a_usable_matcher(appdir, monkeypatch):
         web.app.state.desktop.reader.wait()
         assert "first reader" in web.get("/reader/status").text
         assert web.app.state.desktop.reader.current() == {}
+
+
+def test_manual_model_copy_in_open_wizard(appdir, monkeypatch):
+    import hashlib
+
+    from giwrvu.desktop import reader
+
+    monkeypatch.setattr(reader, "SHA", hashlib.sha256(b"verified").hexdigest())
+    monkeypatch.delitem(reader.PIN, "url", raising=False)
+    with client(appdir) as web:
+        wizard = web.post("/desktop/setup", data={"step": "3"})
+        assert "Check copied file" in wizard.text
+        assert "Download second reader" not in wizard.text
+        (appdir.home / "models" / reader.MODEL).write_bytes(b"verified")
+        response = web.post("/reader/local", data={"setup": "yes"})
+        assert response.url.path == "/setup"
+        web.app.state.desktop.reader.wait()
+        assert "SHA-256 matches" in web.get("/reader/status").text
+        assert "Download verified" in web.get("/setup").text
+        assert web.post("/reader/download").status_code == 400
+        assert web.post("/settings/reader", data={"folder": ""}).status_code == 200
+        assert "second reader is on" not in web.get("/reader/status").text

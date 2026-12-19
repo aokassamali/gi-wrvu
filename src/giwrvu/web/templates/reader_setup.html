@@ -1,11 +1,20 @@
 <section class="panel">
-  <p>The optional reader checks your words on this Mac. The first reader works on its own. The download is 2.55 GiB.</p>
+  <p>The optional reader checks your words on this Mac. The first reader works on its own.</p>
+  {% if not desktop.reader.values().can_download %}<p>This release uses a local reader file. Your helper can copy it here. You can continue without one.</p>{% endif %}
   {% include "reader_status.html" %}
   <form class="bar" method="post" action="/reader/test">
     {% if step %}<input type="hidden" name="setup" value="yes">{% endif %}
-    {% if desktop.reader.values().can_download %}<button formaction="/reader/download">{{ "Download second reader" if step else "Download again" }}</button>{% endif %}
+    {% if desktop.reader.values().can_download %}<button formaction="/reader/download">{{ "Download second reader" if step else "Download again" }} · 2.55 GiB</button>{% endif %}
     <button>Test second reader</button>
   </form>
+  <details {% if step==3 and not desktop.reader.values().can_download %}open{% endif %}><summary>Use a file from this Mac</summary>
+    <p>Copy <code>giwrvu-qwen35-4b-v21-q4_k_m.gguf</code> into the models folder, then check it.</p>
+    <form class="bar" method="post" action="/reader/local">
+      {% if step %}<input type="hidden" name="setup" value="yes">{% endif %}
+      <button type="submit" formaction="/desktop/models">Open models folder</button>
+      <button>Check copied file</button>
+    </form>
+  </details>
   <p class="subtle">The test runs five made-up notes and sets the time limit. Wait for a result or continue setup without a second reader.</p>
   {% if not step %}<form class="bar" action="/reader/timeout" method="post"><label>Time limit in seconds <input name="seconds" type="number" min="5" max="300" required value="{{ desktop.reader.worker.timeout }}"></label><button>Save time limit</button></form>{% endif %}
 </section>
