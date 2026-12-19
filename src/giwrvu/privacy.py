@@ -17,13 +17,15 @@ TWO_DIGIT_DAY = r"(?:0[1-9]|[12]\d|3[01])"
 TWO_DIGIT_MONTH = r"(?:0[1-9]|1[0-2])"
 # Do not join numbers across case boundaries. Accept either day/month order.
 PATTERN = re.compile(
+    rf"(?P<record>\b(?i:mrn|(?:medical\s+)?record|account|patient\s+id)\b[ \t]*(?i:number|no\.?)?[ \t]*[:#-]?[ \t]*(?:[A-Za-z]+-?)?\d[\w-]*)|"
     rf"(?P<digits>\d{{7,}})|(?<!\d)(?:"
     rf"\d{{4}}{SEP}(?:{NUM_MONTH}|{MONTH}){SEP}{DAY}|"
     rf"{DAY}{MONTH}{YEAR}|{MONTH}{DAY}{YEAR}|"
     rf"(?:{TWO_DIGIT_MONTH}{TWO_DIGIT_DAY}|{TWO_DIGIT_DAY}{TWO_DIGIT_MONTH})\d{{2}}|"
     rf"{DAY}{SEP}{NUM_MONTH}{SEP}{YEAR}|{NUM_MONTH}{SEP}{DAY}{SEP}{YEAR}|"
     rf"{MONTH}{SEP}{NAMED_DAY}{SEP}{YEAR}|{NAMED_DAY}{SEP}{MONTH}{SEP}{YEAR}"
-    rf")(?!\d)",
+    rf")(?!\d)|(?P<person>\b(?-i:[A-Z][a-z]{{1,}}(?:['-][A-Z]?[a-z]+)?(?:,?[ \t]+(?:[A-Z]\. ?)?[A-Z][a-z]{{1,}}(?:['-][A-Z]?[a-z]+)?)+)\b"
+    rf"|\b(?:name|patient|pt)\s*[:=][ \t]*[a-z][a-z' -]*)",
     re.IGNORECASE,
 )
 
@@ -41,7 +43,13 @@ def identifiers(text: str) -> list[Finding]:
     version = hashlib.sha256(text.encode()).hexdigest()
     return [
         Finding(
-            "Long number" if match["digits"] else "Full date",
+            "Possible name"
+            if match["person"]
+            else "Record number"
+            if match["record"]
+            else "Long number"
+            if match["digits"]
+            else "Full date",
             match.start(),
             match.end(),
             f"{version}-{match.start()}-{match.end()}",
