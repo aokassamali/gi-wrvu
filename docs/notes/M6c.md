@@ -108,6 +108,8 @@ uv run --offline --locked ruff check
 
 1,019 tests passed. The 18 skips require optional ML packages. All ten golden coding cases passed from action inputs and again from text inputs. These check final code lines, a different metric from the frozen readers' exact action sets. Ruff passed. A Chromium walkthrough used the sample catalog, synthetic notes and a fake reader. It checked delayed comparison, both editor shortcuts and saving a selected phrase. The real model also ran separately on ten synthetic entries.
 
+A clean archive of the committed project, without `private/`, a model or the ML group, passed 986 tests and Ruff. The 51 skips include the 33 checks requiring local reference files.
+
 ## Billing concept
 
 A reading says what the words describe. The engine alone maps those actions to codes, applies saved defaults, checks which services include others and computes work credit. An included action can still belong in the physician's performed list. An unwritten default can affect credit without counting as something either reader should have found in the text.
