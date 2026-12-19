@@ -268,3 +268,227 @@ def test_progress_never_shows_raw_replies_or_mistakes(tmp_path, monkeypatch):
     w.progress({"ids": {"with_type": range(21), "without_type": range(20)}}, info)
     view = (tmp_path / "progress.md").read_text()
     assert "48/82" in view and "█" in view and "hidden reply" not in view
+
+
+def test_workbook_feeds_only_context_text_and_number_in_order(tmp_path):
+    from zipfile import ZipFile
+
+    from scripts.m6b7 import fresh
+
+    def row(i, *values):
+        return (
+            "<row>"
+            + "".join(
+                f'<c r="{k}{i}" t="inlineStr"><is><t>{v}</t></is></c>'
+                for k, v in zip("ABCDE", values)
+            )
+            + "</row>"
+        )
+
+    content = row(
+        1, "", "Procedure type", "Note as you would type it", "secret", "extra"
+    )
+    content += row(2, "Example", "EGD", "ignored", "leak")
+    content += row(3, "", "egd", "first example", "leak", "leak")
+    content += row(4, "", "ERCP", "", "leak")
+    content += row(5, "", "EUS", "second example", "leak")
+    path = tmp_path / "toy.xlsx"
+    with ZipFile(path, "w") as book:
+        book.writestr(
+            "xl/worksheets/sheet1.xml", "<worksheet>" + content + "</worksheet>"
+        )
+    rows, sheets = fresh.inputs(path, 2)
+    assert sheets == ["egd", "EUS"]
+    assert rows == [
+        {"id": "1", "context": "egd", "text": "first example"},
+        {"id": "2", "context": "eus", "text": "second example"},
+    ]
+    with pytest.raises(ValueError):
+        fresh.inputs(path, 3)
+
+
+def test_fresh_alternatives_no_answer_and_engine_suppression():
+    from scripts.m6b7 import fresh
+
+    allowed = {"blue", "red", "extra", "base"}
+    norm = lambda actions, c: actions - {"base"} if "extra" in actions else actions
+    assert fresh.targets("base|blue;red", "extra", allowed, norm, "egd") == (
+        [{"base"}, {"blue", "red"}],
+        [{"extra"}, {"blue", "red", "extra"}],
+    )
+    assert fresh.targets("", "", allowed, norm, "egd") == ([set()], [set()])
+    with pytest.raises(ValueError):
+        fresh.targets("bogus", "", allowed, norm, "egd")
+    assert fresh.correct([], [set()]) and not fresh.correct(None, [set()])
+    assert fresh.correct(["red", "blue"], [{"red", "blue"}, {"blue"}])
+
+
+def test_final_action_list_keeps_absorbed_removes_image_and_excludes_negated():
+    from giwrvu.engine.models import ActionInstance, MatchResult
+    from giwrvu.engine.resolve import IMAGE
+    from giwrvu.extract.phrases import BASE
+    from scripts.m6b7 import fresh
+
+    cat = SimpleNamespace(
+        actions=dict.fromkeys([BASE["ercp"], IMAGE, "red", "blue", "gray"])
+    )
+    base = ActionInstance(BASE["ercp"], context="ercp")
+    m = MatchResult("ercp", [base], [])
+    actions = [
+        base,
+        ActionInstance(IMAGE, origin="implied"),
+        ActionInstance("red", context="ercp", origin="implied"),
+        ActionInstance("blue", context="ercp"),
+        ActionInstance("gray", context="ercp", not_done=True),
+    ]
+    assert fresh.performed(m, actions, cat) == (["blue", "red"], True)
+    assert fresh.performed(m, [base, ActionInstance(IMAGE, context="ercp")], cat) == (
+        [BASE["ercp"]],
+        False,
+    )
+    assert m.actions == [base]
+
+
+def test_fresh_answers_are_persisted_once_without_raw_model_text(
+    tmp_path, monkeypatch, capsys
+):
+    from giwrvu.ml import pilot_v2
+    from scripts.m6b7 import fresh
+
+    notes = [{"id": "1", "context": "egd", "text": "hidden example"}]
+    prompts = SimpleNamespace(ids={"blue", "red"})
+    monkeypatch.setattr(fresh.frozen, "adapter", lambda _: tmp_path)
+    monkeypatch.setattr(pilot_v2, "inputs", lambda *args: (None, prompts, None))
+    monkeypatch.setattr(fresh, "base_suppression", lambda *_: lambda ids, c: ids)
+
+    def generate(root, prompt, jobs, state, write, *, run):
+        assert run.name == p.LARGE and run.quantized and run.long
+        assert run.adapter(root) == tmp_path and jobs == {"with_type": notes}
+        state["answers"]["with_type"]["1"] = json.dumps(
+            {
+                "done": ["red", "hidden example", "blue"],
+                "history": ["red"],
+                "not_done": [],
+                "planned": [],
+            }
+        )
+        print("hidden example")
+        write()
+
+    monkeypatch.setattr(pilot_v2, "_generate", generate)
+    fresh.once(p.LARGE, notes, None, tmp_path, "sig")
+    raw = (tmp_path / (p.LARGE + ".json")).read_text()
+    assert json.loads(raw)["answers"]["1"]["done"] == ["blue"]
+    assert "hidden example" not in raw + capsys.readouterr().out
+    with pytest.raises(FileExistsError):
+        fresh.once(p.LARGE, notes, None, tmp_path, "sig")
+
+
+def test_fresh_summary_accepts_both_alternatives_and_separates_agreement():
+    from scripts.m6b7 import report
+
+    preds = {
+        "matcher": [["blue"], ["red"], ["blue"], ["gray"], ["gray"], ["yellow"]],
+        p.SMALL: [["blue"], ["red"], ["gray"], ["blue"], ["yellow"], ["blue"]],
+        p.LARGE: [["blue"]] * 6,
+    }
+    gold = [[{"blue"}]] * 5 + [[{"blue"}, {"yellow"}]]
+    hits, pairs = report.compare(preds, gold)
+    assert hits == {"matcher": 3, p.SMALL: 3, p.LARGE: 6}
+    assert pairs[p.SMALL] == [2, 1, 1, 1, 1, 1]
+    assert pairs[p.LARGE] == [2, 2, 0, 3, 1, 0]
+
+
+def test_report_is_read_only_and_counts_agreement_against_supplied_gold():
+    from scripts.m6b7 import report
+
+    raw = {"done": ["blue"], "history": [], "not_done": [], "planned": []}
+    models = {r: {"1": raw.copy()} for r in p.READERS}
+    models["matcher"]["1"].update(engine=["red", "blue"], image_added=True)
+    result = report.assess(models, ["EGD"], [([{"blue"}], [{"blue", "red"}])])
+    assert result["images"] == [1] and result["secondary"] == 1
+    assert result["hits"][p.SMALL] == 1
+    assert "Right" in result["table"] and "blue" in result["table"]
+    assert raw == models[p.LARGE]["1"]
+
+
+def test_combined_note_keeps_intact_text_and_normalizes_after_union():
+    from scripts.m6b7 import fresh
+
+    rows = [
+        {"id": "3", "context": "eus", "text": "a complete example"},
+        {"id": "13", "context": "eus", "text": "second example"},
+    ]
+    expanded = fresh.expand(rows, ["EUS/ERCP", "EGD,EUS"])
+    assert [r["context"] for r in expanded] == ["eus", "ercp", "eus"]
+    assert expanded[0]["text"] == expanded[1]["text"] == rows[0]["text"]
+    assert fresh.TYPES["egd,eus"] == "eus"
+    seen = []
+
+    def norm(ids, context):
+        seen.append(ids)
+        assert context is None
+        return ids - {"base"}
+
+    first = {
+        "done": ["base", "blue"],
+        "engine": ["blue", "base"],
+        "image_added": False,
+        "history": [],
+        "not_done": [],
+        "planned": [],
+    }
+    second = {
+        **first,
+        "done": ["red"],
+        "engine": ["red", "yellow"],
+        "image_added": True,
+    }
+    joined = fresh.collapse({"3": first, "3-ercp": second}, norm)
+    assert set(joined) == {"3"} and joined["3"]["done"] == ["blue", "red"]
+    assert joined["3"]["image_added"] and joined["3"]["engine"] == [
+        "blue",
+        "red",
+        "yellow",
+    ]
+    assert seen == [{"base", "blue", "red"}, {"base", "blue", "red", "yellow"}]
+    assert first["done"] == ["base", "blue"]
+
+
+def test_public_summary_contains_only_aggregate_labels_and_one_winner():
+    from scripts.m6b7 import report
+
+    groups = {
+        "Overall": {
+            "opportunities": dict.fromkeys([*p.GATES, p.DIAGNOSIS], 10),
+            "errors": dict.fromkeys([*p.GATES, p.DIAGNOSIS], 1),
+            "exact": 5,
+            "total": 10,
+            "coded": 5,
+        },
+        **{
+            f"alias_overlap {label}": {"total": 5, "exact": 4}
+            for label in ("all", "some", "none")
+        },
+    }
+    result = {
+        "cases": 10,
+        "groups": groups,
+        "invalid": 0,
+        "golden": 7,
+        "golden_coded": 6,
+    }
+    scores = {r: {"with_type": result, "without_type": result} for r in p.READERS}
+    real = {
+        "hits": dict.fromkeys(p.READERS, 20),
+        "without": dict.fromkeys(p.READERS, 19),
+        "pairs": {k: [31, 19, 1, 1, 0, 4] for k in p.READERS[1:]},
+        "images": [1, 2, 4],
+        "secondary": 22,
+        "table": "hidden table",
+    }
+    public = report.aggregate(scores, real)
+    assert "hidden table" not in public and "1, 2, 4" not in public
+    assert "Matcher wins" in public and "20/37" in public and "19/36" in public
+    assert "22/37" in public and "alias_overlap none" in public
+    assert p.DIAGNOSIS in public and "7/10" in public
