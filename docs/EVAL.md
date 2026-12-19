@@ -133,7 +133,18 @@ The [app](notes/M6c.md) runs the 4B reader locally as a 2.55 GiB, 4-bit GGUF fil
 | Frozen matcher + adapter | 32/37 | 29/37 | 25/37 | 25/25 | 12 | 6 | 3 | 1 | 2 |
 | Current matcher + GGUF | 37/37 | 25/37 | 25/37 | 25/25 | 12 | 12 | 0 | 0 | 0 |
 
-The deployed reader matched 25/37 (67.57%), four fewer notes than the frozen adapter. The export, runtime and output grammar changed together, so this comparison cannot isolate the effect of quantization.
+The original export matched 25/37 (67.57%), four fewer notes than the frozen adapter. **M11a** kept the prompt fixed and compared three local configurations on both development keys. The reviewed and development columns count exact matches of displayed Done. The agreement column counts matches with the saved adapter across the same 192 notes.
+
+| Reader | Size | CPU seconds per note | Reviewed | Development | Total | Same as adapter |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Saved 4B adapter | — | — | 121/155 | 29/37 | 150/192 | — |
+| 4-bit, corrected grammar | 2.55 GiB | 7.26 | 126/155 | 25/37 | 151/192 | 167/192 |
+| 4-bit, no grammar | 2.55 GiB | 7.24 | 126/155 | 25/37 | 151/192 | 167/192 |
+| 8-bit, corrected grammar | 4.17 GiB | 12.24 | 124/155 | 26/37 | 150/192 | 174/192 |
+
+The corrected grammar allows borrowed and combined procedures. Without a grammar the frozen parser drops unknown IDs. Removing the grammar left both exact-match counts unchanged. Moving from four to eight bits gained one match on the 37 and lost two on the 155. Neither alternative gained the required five matches overall. **The app keeps the 4-bit file with the corrected grammar.** The adapter ran in a different runtime, so the remaining difference cannot be attributed to runtime alone.
+
+CPU timings are means of five synthetic notes after warm-up on a Linux Intel Core i5-11600K with GPU offload disabled. Each note used a different procedure type. The app measures speed separately on each Mac.
 
 ## Compute and cost
 
