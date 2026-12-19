@@ -136,7 +136,9 @@ The 18 December catalog adds four actions. `esophageal_manometry` is the pressur
  
 ### Her defaults
  
-These are settings she can change. A saved default is applied without a flag and shown as a quiet note on the line.
+These are settings she can change. A saved default is applied without a flag and shown as a quiet note on the line, with one exception for counts.
+
+- **Assume one unless my note says more** starts off. If she saves it, a missing count on a count and duct check uses the existing one-unit suggestion and shows “Counted as 1 · Change” under Take a look. An explicit count always wins. A required or invalid count flagged as needs still blocks.
  
 - **EUS extent:** complete, unless her text says limited.
 - **Separate-service modifier:** by situation, following her hospital's coding tips: 59 when the same code is repeated (a second stent), XS when a different code was done on a separate lesion or structure. The setting can also force 59 or XS everywhere.
@@ -286,10 +288,12 @@ Nothing counts toward a total until she has confirmed it, and anything the app i
  
 | Level | Shown when | What she does |
 | --- | --- | --- |
-| Question | All needs, missing count on count_and_duct, unsettled screening, assumed same duct/site/lesion, diagnosis only, debris found, held default, attempted, negated or attempted, payer, removal plus placement, possible exchange and spot audit | Answer before confirming. Combine unmatched words with a diagnosis-only question. |
-| Take a look | Remaining checks including sp_read_as_done and any unfamiliar flag | Confirm individually |
+| Question | All needs, missing count without the saved choice, screening or payer when work differs or cannot be compared, assumed same duct/site/lesion, debris found, held default, attempted, negated or attempted, possible exchange, removal plus placement unless the current choice is lower credit, and spot audit | Answer before confirming. A spot check includes Not now. |
+| Take a look | Diagnosis only, sp_read_as_done, cautious defaults, and remaining checks including unfamiliar flags | Confirm individually. Name the choice and offer Change. |
 | Ready | No outstanding question or other check | Confirm singly or together |
  
+For diagnosis alone show “Only a diagnosis here. Add anything you did.” Keep unmatched text requiring a decision visible. When screening or payer choices have equal work values, keep the current suggestion with Change. Keep a removal question if the current suggestion adds codes or cannot be shown to give lower credit than exchange. This review policy never changes the coding default.
+
 **Review queue.** Sort in the order above, then Set aside. Confirmed cases look settled. Show missing code-pair checks or fees once at the top for affected dates. Block bulk confirmation for missing checks. Recheck the ready count before confirming the group.
  
 **Her own notes.** Each case has a private notes field for her comments on technique, devices or anything to remember. Notes never affect coding and get the same identifier check as case text.

@@ -395,18 +395,20 @@ def test_review_groups_follow_saved_answers_and_missing_inputs(project, priced):
     assert "check:sp_read_as_done" not in saved.matcher.flags
 
 
-def test_review_load_counts_cases_once_and_applies_the_half_rule():
+def test_review_load_counts_cases_once_and_applies_the_sixty_percent_rule():
     from giwrvu.reports.review_load import Distribution
 
     tally = Distribution()
     tally.add({"check:sp_read_as_done"})
     tally.add({"check:something_new", "check:ncci_unavailable"})
     tally.add({"check:fees_unavailable"})
+    tally.add({"check:diagnosis_only"})
     tally.add({"needs:choice", "check:diagnosis_only"})
     tally.add({"check:assumed_same_site"})
     tally.add({"check:default_held"})
-    assert tally.groups == {"Ready": 1, "Take a look": 2, "Question": 3}
-    assert tally.reasons.total() == 4
+    tally.add(set())
+    assert tally.groups == {"Ready": 2, "Take a look": 3, "Question": 3}
+    assert tally.reasons.total() == 3
     assert tally.passes
     tally.add({"check:reader_audit"})
     assert not tally.passes

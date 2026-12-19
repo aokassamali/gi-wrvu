@@ -95,10 +95,13 @@ def required_inputs(row, lines):
     ):
         missing.add("screening")
     actions = sources(row, lines)
+    edits = json.loads(row["review_state"]).get("edits", {})
     for line in lines:
         if "check:count_and_duct" in json.loads(line["reasons"]):
             source = line["review_key"].partition("/")[0]
-            if "count" not in actions[source]["attrs"]:
+            if "count" not in actions[source]["attrs"] and "units" not in edits.get(
+                line["review_key"], {}
+            ):
                 missing.add(source)
     return missing
 
@@ -163,17 +166,23 @@ def acknowledgements(flags, *, has_choices=False):
         "check:extra_words",
         "check:count_and_duct",
         "check:debris_found",
+        "check:assumed_same_duct",
+        "check:assumed_same_site",
+        "check:assumed_same_lesion",
     }
     if has_choices or "needs:variant" in flags:
-        dedicated.add("needs:choice")
+        dedicated.update({"needs:choice", "check:payer"})
     return [k for k in flags if k not in dedicated]
 
 
-def _acknowledge(state, line, case, flags, catalog):
+def _acknowledge(state, line, case, flags, catalog, chosen=None):
     allowed = acknowledgements(
         flags, has_choices=line and variants(catalog, line["action_id"])
     )
     require(allowed, "Use the specific review control for this item.")
+    if chosen:
+        allowed = [k for k in allowed if k.partition(":")[2] == chosen]
+        require(len(allowed) == 1)
     target = line["review_key"] if line else "case"
     accepted = state.setdefault("accepted", {})
     current = signature(line) if line else case["family"]
@@ -310,6 +319,8 @@ def _detail_fields(lines, actions, state):
         requested = fields.setdefault(ref, set())
         if "check:count_and_duct" in flags:
             requested.update({"count", "duct"} - attrs.keys())
+            if "units" in state.get("edits", {}).get(line["review_key"], {}):
+                requested.discard("count")
         if "needs:count" in flags:
             requested.add("count")
         for pair in _inclusions(line, lines, actions, state):
@@ -320,6 +331,15 @@ def _detail_fields(lines, actions, state):
             if not actions[target]["attrs"].get(field):
                 fields.setdefault(target, set()).add(field)
     return fields
+
+
+OPTION_FLAGS = {
+    "check:variant",
+    "check:assumed_default",
+    "check:assumed_site",
+    "check:payer",
+    "needs:choice",
+}
 
 
 def controls(row, lines, catalog):
@@ -363,16 +383,7 @@ def controls(row, lines, catalog):
             current=action["attrs"].get(row_options[0].variant_attr, current)
             if row_options and row_options[0].variant_attr
             else current,
-            choose_variant=bool(
-                choices
-                and {
-                    "check:variant",
-                    "check:assumed_default",
-                    "check:assumed_site",
-                    "needs:choice",
-                    "check:payer",
-                }.intersection(reasons)
-            ),
+            choose_variant=bool(choices and OPTION_FLAGS.intersection(reasons)),
             ask_count="count" in requested,
             ask_duct="duct" in requested,
             ask_site="site" in requested,
@@ -519,7 +530,7 @@ def record(state, row, lines, operation, fields, catalog, database):
         reasons = json.loads(line["reasons"])
         require(not line["dropped"] or operation == "looks_right")
     if operation == "looks_right":
-        _acknowledge(state, line, row, reasons, catalog)
+        _acknowledge(state, line, row, reasons, catalog, fields.get("flag"))
     elif operation == "attempt":
         require(actions.get(source, {}).get("attempt") and decision in ("yes", "no"))
         state.setdefault("attempts", {})[source] = decision == "yes"

@@ -111,9 +111,24 @@ def save_coding_defaults(db, catalog, values):
             choices[key] = ("off", "on")
     if any(values.get(k) not in options for k, options in choices.items()):
         raise ValueError("Choose one of the listed options for each coding default.")
+    if "assume_one" in values:
+        if values["assume_one"] not in {"on", "off"}:
+            raise ValueError("Choose whether to assume one.")
+        db.execute(
+            "INSERT OR REPLACE INTO app_settings VALUES ('review.assume_one', ?)",
+            (values["assume_one"],),
+        )
     db.executemany(
         "INSERT OR REPLACE INTO app_settings(name,value) VALUES (?,?)",
         [(f"coding.{key}", values[key]) for key in choices],
+    )
+
+
+def assume_one(db):
+    return bool(
+        db.execute(
+            "SELECT 1 FROM app_settings WHERE name='review.assume_one' AND value='on'"
+        ).fetchone()
     )
 
 

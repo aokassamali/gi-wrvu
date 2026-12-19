@@ -3,7 +3,7 @@
 import csv
 import re
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import TextIO
@@ -161,6 +161,17 @@ def measure(
         from giwrvu.intake import connect
 
         with connect(database, read_only=True) as db:
+            if (
+                settings
+                and db.execute(
+                    "SELECT 1 FROM sqlite_schema WHERE name='app_settings'"
+                ).fetchone()
+            ):
+                from giwrvu.contract import read_contract
+
+                coding = replace(
+                    coding, credit_mode=read_contract(db, settings).credit_mode
+                )
             if db.execute(
                 "SELECT 1 FROM sqlite_schema WHERE name='personal_aliases'"
             ).fetchone():
@@ -203,7 +214,7 @@ def measure(
             agreements=agreed,
             release=release,
             coverage_edits=edits,
-            mode=settings.credit_mode if settings else "full",
+            mode=coding.credit_mode if settings else "full",
         )
         line_flags = [line.flags for line in case.lines] + [
             d.line.flags for d in case.dropped
@@ -216,7 +227,16 @@ def measure(
             report.disagreements[context] += 1
             flags.add("needs:readers_disagree")
         if review_load is not None:
-            review_load.record(index, row["text"], result, case, coding, disagreement)
+            review_load.record(
+                index,
+                row["text"],
+                result,
+                case,
+                replace(coding, fee_schedule_release=release),
+                disagreement,
+                catalog,
+                database if loaded else None,
+            )
         report.flags.add(row["sheet"], flags, line_flags=line_flags)
         coded = [
             action

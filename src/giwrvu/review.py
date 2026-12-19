@@ -1,6 +1,7 @@
 """Transactional review commands. The engine owns every change to a suggestion."""
 
 import json
+import secrets
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
@@ -8,20 +9,23 @@ from pathlib import Path
 from giwrvu import labels
 from giwrvu.agreements import line_key, read_agreements, save_agreement
 from giwrvu.catalog import Catalog
+from giwrvu.contract import read_contract
+from giwrvu.engine.answers import change_answer, remember_answer
 from giwrvu.engine.choices import (
     ReviewError,
     controls,
     record,
-    required_inputs,
     review_lines,
     reviewable_row,
 )
 from giwrvu.engine.coding import code_match
 from giwrvu.engine.review import Decisions
+from giwrvu.engine.review_policy import assess
 from giwrvu.extract.display import groups
 from giwrvu.extract.matcher import Matcher
 from giwrvu.intake import _read_cases, connect, save_case
 from giwrvu.preferences import (
+    assume_one,
     coding_defaults,
     comparison_answers,
     remember,
@@ -69,21 +73,23 @@ def _snapshot(row, lines):
     )
 
 
-def _guard(row, lines):
-    levels = [row["flag_level"], *(r["flag_level"] for r in lines)]
-    keys = json.loads(row["reasons"])
-    for line in lines:
-        keys.extend(json.loads(line["reasons"]))
-    for part in json.loads(row["spans"]):
-        levels.append(part["level"])
-        keys.extend(part["reasons"])
-    if (
-        required_inputs(row, lines)
-        or "needs" in levels
-        or any(k.startswith("needs:") for k in keys)
-    ):
-        return "needs"
-    return "check" if keys or "check" in levels else "clear"
+@dataclass(frozen=True)
+class Confirmation:
+    token: str
+    # Prior status and revision, kept only while this page is in use.
+    previous: dict[int, tuple[int, str, str]]
+    skipped: bool = False
+
+    @classmethod
+    def capture(cls, rows, *, skipped=False):
+        return cls(
+            secrets.token_urlsafe(24),
+            {
+                r["case_id"]: (r["revision"], r["status"], r["later_reason"])
+                for r in rows
+            },
+            skipped,
+        )
 
 
 def _day(value):
@@ -99,6 +105,60 @@ class Review:
     database: Path
     catalog: Catalog
     settings: Settings
+    last_confirmation: Confirmation | None = None
+
+    def _guard(self, db, row, lines):
+        reading = labels.get(db, row["case_id"])
+        if reading and (
+            reading["reader_state"] == "pending"
+            or labels.pending_question(reading, json.loads(row["review_state"]))
+        ):
+            return "needs"
+        contract = read_contract(db, self.settings)
+        snapshot = dict(
+            row, release=contract.fee_schedule_release, credit_mode=contract.credit_mode
+        )
+        verdict = assess(snapshot, lines, self.catalog, db, assume_one=assume_one(db))
+        if "needs" in [row["flag_level"], *(line["flag_level"] for line in lines)]:
+            return "needs"
+        if verdict.group == "clear" and row["flag_level"] != "clear":
+            return "check"
+        return verdict.group
+
+    def undo(self, token):
+        """Restore the whole last batch or none of it, with a correction per row."""
+        with connect(self.database) as db:
+            db.execute("BEGIN IMMEDIATE")
+            batch = self.last_confirmation
+            if (
+                not batch
+                or not token.isascii()
+                or not secrets.compare_digest(batch.token, token)
+            ):
+                raise ReviewError("That confirmation is no longer available.")
+            for key, (revision, status, reason) in batch.previous.items():
+                row = _case(db, key)
+                if row["status"] != "confirmed" or row["revision"] != revision + 1:
+                    raise ReviewError(
+                        "A confirmed case changed. Reopen it individually."
+                    )
+                before = _snapshot(row, _lines(db, row))
+                db.execute(
+                    """UPDATE cases SET status=?, later_reason=?, revision=revision+1
+                              WHERE case_id=?""",
+                    (status, reason, key),
+                )
+                if batch.skipped:
+                    state = json.loads(row["review_state"])
+                    change_answer(state, str(len(state["answers"]) - 1))
+                    self._recalculate(db, row, state)
+                current = _case(db, key)
+                db.execute(
+                    "INSERT INTO corrections(case_id,before,after) VALUES (?,?,?)",
+                    (key, before, _snapshot(current, _lines(db, current))),
+                )
+            self.last_confirmation = None
+            return next(iter(batch.previous))
 
     def refresh_missing_checks(self, *, practice=False):
         """Recheck affected drafts after a reference import. Never rewrite confirmations."""
@@ -199,18 +259,20 @@ class Review:
                 (current["site_id"], current["service_date"]),
             )
             clear = [
-                (row["case_id"],)
+                row
                 for row in rows
-                if available and _guard(row, _lines(db, row)) == "clear"
+                if available and self._guard(db, row, _lines(db, row)) == "clear"
             ]
             if expected is not None and len(clear) != expected:
                 raise ReviewError(
-                    "The clear count changed. Review the new count before confirming."
+                    "The ready count changed. Review the new count before confirming."
                 )
             db.executemany(
                 "UPDATE cases SET status='confirmed', revision=revision+1 WHERE case_id=?",
-                clear,
+                [(r["case_id"],) for r in clear],
             )
+            if clear:
+                self.last_confirmation = Confirmation.capture(clear)
             return len(clear)
 
     def change(self, case_id, operation, *, revision=None, **fields):
@@ -229,8 +291,10 @@ class Review:
                     or labels.pending_question(reading, json.loads(row["review_state"]))
                 ):
                     raise ReviewError("Finish the reading check before confirming.")
-                if _guard(row, lines) == "needs":
-                    raise ReviewError("Resolve all needs before confirming this case.")
+                if self._guard(db, row, lines) == "needs":
+                    raise ReviewError(
+                        "Answer the questions on this case before confirming."
+                    )
                 db.execute(
                     "UPDATE cases SET status='confirmed', later_reason='' WHERE case_id=?",
                     (case_id,),
@@ -275,7 +339,7 @@ class Review:
                     if operation == "reader_audit" and fields.get("decision") == "skip":
                         current = _case(db, case_id)
                         # Skipping the audit cannot resolve another required choice.
-                        if _guard(current, _lines(db, current)) != "needs":
+                        if self._guard(db, current, _lines(db, current)) != "needs":
                             db.execute(
                                 "UPDATE cases SET status='confirmed',later_reason='' WHERE case_id=?",
                                 (case_id,),
@@ -291,9 +355,41 @@ class Review:
                 "UPDATE cases SET revision=revision+1 WHERE case_id=?", (case_id,)
             )
 
+            if operation == "confirm" or (
+                operation == "reader_audit" and updated["status"] == "confirmed"
+            ):
+                self.last_confirmation = Confirmation.capture(
+                    [row], skipped=operation == "reader_audit"
+                )
+            elif (
+                operation == "reopen"
+                and self.last_confirmation
+                and case_id in self.last_confirmation.previous
+            ):
+                self.last_confirmation = None
+
     def _rerun(self, db, row, lines, operation, fields):
         state = json.loads(row["review_state"])
         state["asked"] = controls(row, lines, self.catalog)["asked"]
+        old = json.loads(row["review_state"])
+        if operation == "reset":
+            self._recalculate(
+                db,
+                row,
+                {
+                    "context": state.get(
+                        "original_context", state.get("context", row["family"])
+                    )
+                },
+            )
+            return
+        if operation == "change_answer":
+            change_answer(state, fields.get("index", ""))
+            self._recalculate(db, row, state)
+            return
+        if operation == "context":
+            state.setdefault("original_context", state.get("context"))
+        saved_action = None
         if operation in labels.CHOICES:
             labels.record_choice(db, row, state, operation, fields)
         elif operation == "sp_always":
@@ -307,7 +403,7 @@ class Review:
             )
             if action is None:
                 raise ReviewError("Check the current case.")
-            name = action["action_id"]
+            name = saved_action = action["action_id"]
             remember_entry(
                 db, sp_key(name), "sp · " + self.catalog.actions[name][0].label
             )
@@ -322,12 +418,14 @@ class Review:
                     "This entry cannot be remembered. Check the current case."
                 )
             remember(db, selected)
+            saved_action = selected.action_id
         else:
             answer = record(
                 state, row, lines, operation, fields, self.catalog, self.database
             )
             if answer:
                 remember_comparison(db, *answer)
+                saved_action = answer[0]
         if operation not in labels.CHOICES | {
             "always",
             "looks_right",
@@ -335,7 +433,22 @@ class Review:
             "sp_today",
         }:
             state["review_edit"] = True
+        remember_answer(state, old, operation, fields, self.catalog)
         self._recalculate(db, row, state)
+        if saved_action:
+            # Other drafts in the same paste may already be asking the same question.
+            others = db.execute(
+                """SELECT * FROM cases WHERE status!='confirmed'
+                  AND case_id!=? AND EXISTS (SELECT 1 FROM case_lines l
+                    WHERE l.case_id=cases.case_id AND action_id=?)""",
+                (row["case_id"], saved_action),
+            ).fetchall()
+            for other in others:
+                self._recalculate(db, other, json.loads(other["review_state"]))
+                db.execute(
+                    "UPDATE cases SET revision=revision+1 WHERE case_id=?",
+                    (other["case_id"],),
+                )
 
     def _recalculate(self, db, row, state):
         decisions = Decisions(state, self.catalog)
