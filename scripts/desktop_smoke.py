@@ -54,6 +54,9 @@ def exercise(folder):
         "GI_LOG_FIXTURES": str(fixtures),
         "GI_LOG_TAG": "v90.0.0",
     }
+    if sys.platform == "darwin":
+        # Exercise the new-user bootstrap even on a build image with uv installed.
+        env["GI_LOG_BOOTSTRAP_UV"] = "yes"
     run("/bin/bash", "scripts/install.sh", env=env)
     (fixtures / "latest.json").write_text(
         json.dumps({"tag_name": "v90.1.0", "body": "Improved backup controls."})
@@ -61,6 +64,7 @@ def exercise(folder):
     app = home / "Applications/GI Log.app"
     mac = sys.platform == "darwin"
     if mac:
+        assert Path((home / "uv-path").read_text().strip()) == home / "tools/uv"
         run("/usr/bin/codesign", "--verify", app)
         assert (app / "Contents/Resources/applet.icns").stat().st_size > 0
         run(home / "current/runtime/llama-b13132/llama-server", "--version")
@@ -94,6 +98,15 @@ def exercise(folder):
         assert "restored" in page()
         with closing(sqlite3.connect(db)) as conn:
             assert conn.execute("SELECT name FROM sites").fetchone()[0] == "Local site"
+        page("desktop/preferences", precision="month", site="Practice room")
+        url = wait_url(home, url)
+        assert "Review each card" in page()
+        page("desktop/rollback", choice="yes")
+        url = wait_url(home, url)
+        assert "v90.0.0" in page("settings")
+        with closing(sqlite3.connect(db)) as conn:
+            assert conn.execute("SELECT name FROM sites").fetchone()[0] == "Local site"
+        print("Wizard restart and rollback passed.", flush=True)
         page("desktop/demo", choice="demo")
         url = wait_url(home, url)
         assert "Synthetic examples" in page()

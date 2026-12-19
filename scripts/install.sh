@@ -17,7 +17,7 @@ download() {
     curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --connect-timeout 12 --max-time 180 --retry 2 "$1" -o "$2"
 }
 echo "1/4  Preparing Python"
-if ! command -v uv >/dev/null; then
+if ! command -v uv >/dev/null || [[ -n "${GI_LOG_FIXTURES:-}" && "${GI_LOG_BOOTSTRAP_UV:-}" == yes ]]; then
     case "$(uname -s)-$(uname -m)" in
         Darwin-arm64) target=aarch64-apple-darwin; digest=77d2906988e8074fd43f2f329ec452ebbf9b0c257ba1c66451c71de70a6baf42 ;;
         Darwin-x86_64) target=x86_64-apple-darwin; digest=69d9f9a00337f25a50dcb13882052da08b8469bac11091c98c5694c3c6721467 ;;
