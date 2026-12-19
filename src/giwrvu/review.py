@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 
+from giwrvu import labels
 from giwrvu.agreements import line_key, read_agreements, save_agreement
 from giwrvu.catalog import Catalog
 from giwrvu.engine.choices import (
@@ -16,6 +17,7 @@ from giwrvu.engine.choices import (
 )
 from giwrvu.engine.coding import code_match
 from giwrvu.engine.review import Decisions
+from giwrvu.extract.display import groups
 from giwrvu.extract.matcher import Matcher
 from giwrvu.intake import _read_cases, connect, save_case
 from giwrvu.preferences import (
@@ -156,7 +158,9 @@ class Review:
             current = _case(db, case_id)
             rows = db.execute(
                 """SELECT * FROM cases WHERE site_id=? AND service_date=?
-                   AND status='draft' AND flag_level='clear'""",
+                   AND status='draft' AND flag_level='clear'
+                   AND NOT EXISTS (SELECT 1 FROM case_readings r
+                       WHERE r.case_id=cases.case_id AND r.reader_state='pending')""",
                 (current["site_id"], current["service_date"]),
             )
             clear = [
@@ -184,6 +188,12 @@ class Review:
             if row["status"] == "confirmed" and operation != "reopen":
                 raise ReviewError("Reopen the case before editing it.")
             if operation == "confirm":
+                reading = labels.get(db, case_id)
+                if reading and (
+                    reading["reader_state"] == "pending"
+                    or labels.pending_question(reading, json.loads(row["review_state"]))
+                ):
+                    raise ReviewError("Finish the reading check before confirming.")
                 if _guard(row, lines) == "needs":
                     raise ReviewError("Resolve all needs before confirming this case.")
                 db.execute(
@@ -227,6 +237,16 @@ class Review:
                         self._recalculate(db, row, json.loads(row["review_state"]))
                 else:
                     self._rerun(db, row, lines, operation, fields)
+                    if operation == "reader_audit" and fields.get("decision") == "skip":
+                        current = _case(db, case_id)
+                        if _guard(current, _lines(db, current)) == "needs":
+                            raise ReviewError(
+                                "Resolve all needs before confirming this case."
+                            )
+                        db.execute(
+                            "UPDATE cases SET status='confirmed',later_reason='' WHERE case_id=?",
+                            (case_id,),
+                        )
                 updated = _case(db, case_id)
                 after = _snapshot(updated, _lines(db, updated))
                 if before != after:
@@ -241,7 +261,9 @@ class Review:
     def _rerun(self, db, row, lines, operation, fields):
         state = json.loads(row["review_state"])
         state["asked"] = controls(row, lines, self.catalog)["asked"]
-        if operation == "sp_always":
+        if operation in labels.CHOICES:
+            labels.record_choice(db, row, state, operation, fields)
+        elif operation == "sp_always":
             action = next(
                 (
                     a
@@ -273,14 +295,23 @@ class Review:
             )
             if answer:
                 remember_comparison(db, *answer)
+        if operation not in labels.CHOICES | {
+            "always",
+            "looks_right",
+            "sp_always",
+            "sp_today",
+        }:
+            state["review_edit"] = True
         self._recalculate(db, row, state)
 
     def _recalculate(self, db, row, state):
         decisions = Decisions(state, self.catalog)
         raw = row["raw_text"]
+        record = labels.get(db, row["case_id"])
+        personal = json.loads(record["personal_matches"]) if record else []
         _, match = next(
             _read_cases(
-                Matcher(self.catalog),
+                Matcher(labels.augmented(self.catalog, raw, personal)),
                 raw,
                 state.get("context", row["family"]),
                 identifiers(raw),
@@ -288,6 +319,20 @@ class Review:
                 case_year=int(row["service_date"][:4]),
             )
         )
+        if record and state.get("reader_choice") == "second":
+            match = labels.apply_second(match, record)
+        if (
+            record
+            and not row["family"]
+            and match.context
+            and not record["second_reading"]
+        ):
+            # The original abstention is in corrections. Compare the first typed
+            # reading with the second reader using the very same procedure type.
+            db.execute(
+                "UPDATE case_readings SET first_reading=? WHERE case_id=?",
+                (json.dumps(dict(groups(match, self.catalog))), row["case_id"]),
+            )
         decisions.apply(match, raw)
         settings = replace(
             coding_defaults(db, self.settings),
@@ -307,6 +352,7 @@ class Review:
             comparisons=comparison_answers(db),
             agreements=read_agreements(db),
         )
+        labels.update(db, row["case_id"], case, match, self.catalog, state)
         save_case(
             db,
             raw,

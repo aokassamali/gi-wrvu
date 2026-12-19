@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass, field
 
-from giwrvu.catalog import Alias, Catalog
+from giwrvu.catalog import Alias, Catalog, PersonalAlias
 from giwrvu.engine.models import ActionInstance, Span
 
 WORD = re.compile(r"\w+")
@@ -200,7 +200,9 @@ class AliasIndex:
         self.history_start = re.compile("|".join(history_starts), re.IGNORECASE)
         self.egd_only = {}
         for words, alias in self.patterns["egd"]:
-            if tuple(words) not in other_patterns:
+            if tuple(words) not in other_patterns and not isinstance(
+                alias, PersonalAlias
+            ):
                 self.egd_only.setdefault(words[0], []).append((words, alias))
 
     def separate_history(self, text: str) -> tuple[str, list[Span]]:
@@ -253,6 +255,8 @@ class AliasIndex:
                         t.corrected or t.word != w
                         for t, w in zip(chunk, pattern, strict=True)
                     )
+                    if fuzzy and isinstance(alias, PersonalAlias):
+                        continue
                     candidates.append(Hit(alias, token.start, chunk[-1].end, fuzzy))
 
         # A longer general phrase can contain a shorter context-specific one.

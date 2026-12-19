@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
+from giwrvu import labels
 from giwrvu.agreements import read_agreements
 from giwrvu.catalog import CONTEXTS, SPECIAL, Catalog, load_catalog
 from giwrvu.engine.coding import code_match
@@ -70,6 +71,7 @@ def initialize(
             "011_hospital_months.sql",
             "012_hospital_lines.sql",
             "014_credentials.sql",
+            "015_readings.sql",
         ):
             db.executescript(MIGRATION.with_name(name).read_text(encoding="utf-8"))
         if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='visits'").fetchone():
@@ -390,7 +392,6 @@ def intake(
         service_date = date.fromisoformat(service_date)
     settings = settings or load_settings()
     catalog = catalog or load_catalog()
-    matcher = Matcher(catalog)
     day = service_date.isoformat()[
         : {"day": 10, "month": 7, "year": 4}[settings.date_precision]
     ]
@@ -404,6 +405,12 @@ def intake(
         reviewed = reviewed_rows(db)
         comparisons = comparison_answers(db)
         agreed = read_agreements(db)
+        saved = db.execute("""SELECT context,phrase,action_id,from_holdout
+                           FROM personal_aliases ORDER BY alias_id DESC""").fetchall()
+        matches = labels.personal(saved, catalog, text)
+        active = labels.augmented(catalog, text, matches)
+        matcher = Matcher(active)
+        digest = labels.version(catalog, saved) if not preview else None
         for raw, match in _read_cases(
             matcher, text, context, findings, case_year=service_date.year
         ):
@@ -438,4 +445,8 @@ def intake(
                     state=state,
                 )
             )
+            key = result.case_ids[-1]
+            local_matches = labels.personal(saved, catalog, raw) if matches else []
+            labels.begin(db, key, case, digest, local_matches)
+            labels.update(db, key, case, match, catalog, state)
     return result

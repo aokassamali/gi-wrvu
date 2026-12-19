@@ -60,6 +60,10 @@ class Alias:
     notes: str
 
 
+class PersonalAlias(Alias):
+    """A physician-selected phrase is exact and specific to its procedure type."""
+
+
 @dataclass(frozen=True)
 class ContextWord:
     pattern: str

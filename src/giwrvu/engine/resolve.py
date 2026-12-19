@@ -17,6 +17,8 @@ from giwrvu.settings import CodingSettings
 
 IMAGE = "ercp_image_interpretation"
 FLAG_MESSAGES = {
+    "needs:readers_disagree": "Choose a reading or edit the case.",
+    "check:reader_audit": "Quick check: is this exactly what you did, as written?",
     "check:extra_words": "Some words beside this procedure had no match",
     "check:assumed_site": "Organ taken from your words",
     "check:assumed_default": "Confirm the assumed default.",

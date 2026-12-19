@@ -136,6 +136,8 @@ def acknowledgements(flags, *, has_choices=False):
         "check:history_mention",
         "check:attempted",
         "check:default_held",
+        "needs:readers_disagree",
+        "check:reader_audit",
         "check:sp_read_as_done",
         "check:not_coded",
         "check:extra_words",

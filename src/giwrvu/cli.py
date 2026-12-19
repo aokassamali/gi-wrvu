@@ -229,6 +229,11 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
     demo.add_argument("--db", type=Path, required=True, metavar="PATH")
     flags = commands.add_parser("flags", help="Count flags in a saved case log.")
     flags.add_argument("--db", type=Path, required=True, metavar="PATH")
+    export = commands.add_parser(
+        "export-labels", help="Export confirmed local reading labels."
+    )
+    export.add_argument("--db", type=Path, default=root / DATABASE_PATH)
+    export.add_argument("--out", type=Path, required=True, help="A new local CSV file")
     server = commands.add_parser("serve", help="Open the local tracker on 127.0.0.1.")
     server.add_argument("--db", type=Path, default=root / DATABASE_PATH, metavar="PATH")
     server.add_argument("--port", type=int, default=8000)
@@ -282,6 +287,32 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
     args = parser.parse_args(argv)
     if args.command == "bench":
         return run_bench(args, root)
+    if args.command == "export-labels":
+        from giwrvu.intake import connect
+        from giwrvu.labels import export
+
+        try:
+            path = args.out.expanduser().resolve()
+            if path.suffix.lower() != ".csv" or (
+                path.is_relative_to(root.resolve())
+                and not path.is_relative_to((root / "private").resolve())
+            ):
+                raise ValueError
+            with connect(args.db, read_only=True) as db:
+                counts, rejected = export(db, path)
+        except (ValueError, OSError, sqlite3.Error):
+            print(
+                "Choose a local log and a new CSV under private/ or outside the repository.",
+                file=sys.stderr,
+            )
+            return 1
+        print(
+            f"Exported {counts['exported']}. Left out {counts['draft']} drafts, "
+            f"{counts['review_later']} parked and {counts['legacy']} without saved readings."
+        )
+        if rejected:
+            print("Identifier scan refused case IDs", ", ".join(map(str, rejected)))
+        return 0
     if args.command == "flags":
         try:
             print(database_flags(args.db).markdown(), end="")
