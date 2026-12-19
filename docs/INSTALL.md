@@ -8,7 +8,7 @@ GI Log opens in your browser. Your log is stored on this Mac. Sharing confirmed 
 2. Copy this whole line, paste it into Terminal and press **Return** once.
 
    ```sh
-   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/aokassamali/gi-wrvu/v0.11.2/scripts/install.sh)"
+   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/aokassamali/gi-wrvu/v0.11.3/scripts/install.sh)"
    ```
 
 3. The optional AI double-check downloads during installation. The file is 2.55 GiB and may take several minutes. Wait for **GI Log is ready**. Close Terminal. Open **Applications** in Finder and double-click **GI Log**. If it’s missing, press **Command–Space** and search for **GI Log**. If the Mac blocks it or asks you to change security settings, stop and ask for help.
@@ -18,7 +18,7 @@ GI Log opens in your browser. Your log is stored on this Mac. Sharing confirmed 
 
 ![The welcome screen with Try demo and Continue](screenshots/m11b-welcome.png)
 
-Choose **Try demo** to practice with made-up cases. A banner tells you when you’re in the demo. **Leave demo** returns you to your own log. You can quit during setup and continue next time. **More → Settings → Help → Open setup** starts the tour again.
+Choose **Try demo** to open Review with ten made-up cases. **Practice values** means each unit is worth a pretend 1.00 wRVU in this separate log. **Leave demo** returns you to your own log. You can quit during setup and continue next time. **More → Settings → Help → Open setup** starts the tour again.
 
 ![The practice screen showing what to paste](screenshots/m11b-paste.png)
 

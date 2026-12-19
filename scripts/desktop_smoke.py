@@ -1,7 +1,8 @@
-"""Exercise two isolated release tags on a clean account. No real log or model."""
+"""Install the documented release and rehearse an update without a real log or model."""
 
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -30,34 +31,38 @@ def exercise(folder):
     home = folder / "Application Support/GI Log"
     fixtures = folder / "fixture tags"
     fixtures.mkdir()
-    repo = folder / "isolated"
 
     def run(*args, **options):
         subprocess.run(args, check=True, **options)
 
-    run("git", "clone", "--no-hardlinks", "--no-checkout", "--quiet", ".", repo)
-    for tag in ("v90.0.0", "v90.1.0"):
-        run("git", "tag", tag, cwd=repo)
-        run(
-            "git",
-            "archive",
-            "--prefix=gi-log/",
-            "--format=tar.gz",
-            "-o",
-            fixtures / (tag + ".tar.gz"),
-            tag,
-            cwd=repo,
-        )
+    # Leave the installer's version override unset. A stale default must fail.
+    (version,) = re.findall(
+        r"https://raw\.githubusercontent\.com/aokassamali/gi-wrvu/(v\d+\.\d+\.\d+)/scripts/install\.sh",
+        Path("docs/INSTALL.md").read_text(encoding="utf-8"),
+    )
+    ref = os.environ.get("GITHUB_REF", "")
+    if ref.startswith("refs/tags/v"):
+        assert ref == f"refs/tags/{version}", "Install guide and pushed tag differ"
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    archive = fixtures / f"{version}.tar.gz"
+    run("git", "archive", "--prefix=gi-log/", "--format=tar.gz", "-o", archive, "HEAD")
+    # The update fixture uses the same source under a later version.
+    (fixtures / "v90.1.0.tar.gz").hardlink_to(archive)
     env = {
         **os.environ,
         "GI_LOG_HOME": str(home),
         "GI_LOG_FIXTURES": str(fixtures),
-        "GI_LOG_TAG": "v90.0.0",
     }
+    env.pop("GI_LOG_TAG", None)
     if sys.platform == "darwin":
         # Exercise the new-user bootstrap even on a build image with uv installed.
         env["GI_LOG_BOOTSTRAP_UV"] = "yes"
     run("/bin/bash", "scripts/install.sh", env=env)
+    assert json.loads((home / "current/release.json").read_text()) == {
+        "version": version,
+        "commit": commit,
+    }
+    print(f"Installed {version} at {commit}", flush=True)
     (fixtures / "latest.json").write_text(
         json.dumps({"tag_name": "v90.1.0", "body": "Improved backup controls."})
     )
@@ -103,13 +108,16 @@ def exercise(folder):
         assert "Review each card" in page()
         page("desktop/rollback", choice="yes")
         url = wait_url(home, url)
-        assert "v90.0.0" in page("settings")
+        assert version in page("settings")
         with closing(sqlite3.connect(db)) as conn:
             assert conn.execute("SELECT name FROM sites").fetchone()[0] == "Local site"
         print("Wizard restart and rollback passed.", flush=True)
         page("desktop/demo", choice="demo")
         url = wait_url(home, url)
-        assert "Synthetic examples" in page()
+        demo = page()
+        assert "Synthetic examples" in demo and "Practice values" in demo
+        assert demo.count('name="open-case"') == 10
+        assert demo.count('name="open-case" open') == 1
         print(
             "Home, backup, restore and demo passed. Skipping full model inference in CI. No model weights on runners.",
             flush=True,
