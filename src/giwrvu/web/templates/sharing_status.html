@@ -1,0 +1,16 @@
+<div role="status" class="sharing-status"{% if desktop.sharing.busy %} hx-get="/sharing/status" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  {% if desktop.sharing.enabled and desktop.sharing.failed %}
+    <strong class="level needs">Sharing is paused</strong> <span>Sharing is on, but the last send did not finish.</span>
+    <p>Your cases are still here. Check the connection or ask Asad to update the token. GI Log will try again next time it opens.</p>
+  {% elif desktop.sharing.enabled %}
+    <strong class="level clear">Sharing is on</strong>
+    {% if desktop.sharing.busy %}<span>Sending in the background…</span>{% endif %}
+  {% else %}<strong class="pill">Sharing is off</strong>{% endif %}
+  <dl class="sharing-counts">
+    <div><dt>Ready to send</dt><dd>{{ support.waiting }}</dd></div>
+    <div><dt>Held back by identifier check</dt><dd>{{ support.held }}</dd></div>
+    <div><dt>Last sent</dt><dd>{{ support.prefs.get("desktop.last_sent","Never") }}</dd></div>
+    <div><dt>Cases in last send</dt><dd>{{ support.prefs.get("desktop.sent_count",0) }}</dd></div>
+  </dl>
+  {% if support.legacy %}<p>{{ support.legacy }} older cases have no saved reading and are excluded.</p>{% endif %}
+</div>

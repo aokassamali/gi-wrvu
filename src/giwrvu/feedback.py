@@ -1,0 +1,233 @@
+"""Asad's local receiver. No checkout, commands from incoming files or ZIP extraction."""
+
+import base64
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+from collections import Counter
+from contextlib import closing
+from pathlib import Path
+from urllib.parse import quote
+
+from nacl.public import PrivateKey, SealedBox
+
+from giwrvu import labels
+from giwrvu.desktop.sharing import RECIPIENT, REPOSITORY
+from giwrvu.privacy import identifiers
+
+KEY_FILE = "recipient.key"
+MARK = b"GI LOG PRIVATE KEY"
+
+
+def directory(root):
+    folder = root / "private/feedback"
+    if folder.resolve() != root.resolve() / "private/feedback":
+        raise ValueError
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder.chmod(0o700)
+    return folder
+
+
+def keygen(root, pin):
+    """Generate once. Never overwrite a receiver's existing identity."""
+    if pin.exists() or pin.is_symlink():
+        raise FileExistsError
+    key = PrivateKey.generate()
+    path = directory(root) / KEY_FILE
+    with os.fdopen(
+        os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb"
+    ) as f:
+        f.write(b"-----BEGIN " + MARK + b"-----\n")
+        f.write(base64.b64encode(bytes(key)))
+        f.write(b"\n-----END " + MARK + b"-----\n")
+    public = bytes(key.public_key)
+    with pin.open("x", encoding="ascii") as f:
+        f.write(base64.b64encode(public).decode("ascii") + "\n")
+    return hashlib.sha256(public).hexdigest()
+
+
+def read_key(root):
+    path = directory(root) / KEY_FILE
+    if (
+        path.is_symlink()
+        or path.stat().st_mode & 0o077
+        or path.stat().st_uid != os.getuid()
+    ):
+        raise ValueError
+    return PrivateKey(
+        base64.b64decode(path.read_bytes().splitlines()[1], validate=True)
+    )
+
+
+def github(path):
+    # Authenticate with the maintainer's existing GitHub CLI account.
+    result = subprocess.run(
+        ["gh", "api", "--hostname", "github.com", "repos/" + REPOSITORY + path],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    return json.loads(result.stdout)
+
+
+def incoming(seen):
+    repo = github("")
+    if repo["private"] is not True or repo["full_name"] != REPOSITORY:
+        raise ValueError
+    if not repo["size"] and not repo.get("pushed_at"):
+        return
+    branch = quote(repo["default_branch"], safe="")
+    tree = github(f"/git/trees/{branch}?recursive=1")
+    if tree["truncated"]:
+        raise ValueError
+    for item in tree["tree"]:
+        if item["type"] != "blob" or not re.fullmatch(
+            r"incoming/[0-9a-f]{32}\.sealed", item["path"]
+        ):
+            continue
+        sha = item["sha"]
+        if sha in seen:
+            continue
+        if not re.fullmatch(r"[0-9a-f]{40}", sha) or item["size"] > 8_000_000:
+            raise ValueError
+        blob = github("/git/blobs/" + sha)
+        if blob["encoding"] != "base64" or blob["sha"] != sha:
+            raise ValueError
+        yield sha, base64.b64decode(blob["content"])
+
+
+def ingest(db, row):
+    if set(row) != {*labels.EXPORT_FIELDS, "saved_phrases", "case", "version"}:
+        raise ValueError
+    if (
+        not re.fullmatch("[a-f0-9]{32}", row["case"])
+        or not re.fullmatch("[a-f0-9]{64}", row["version"])
+        or row["tier"] not in ("gold", "silver")
+        or row["outcome"]
+        not in (
+            "accepted",
+            "edited",
+            "answered_disagreement",
+            "audit_confirmed",
+            "audit_corrected",
+        )
+        or identifiers(row["text"])
+    ):
+        raise ValueError
+    if not db.execute(
+        "INSERT OR IGNORE INTO cases VALUES (?,?,?)",
+        (row["case"], row["version"], json.dumps(row)),
+    ).rowcount:
+        return False
+    for saved in row["saved_phrases"]:
+        phrase = saved["phrase"]
+        if not phrase or phrase not in row["text"] or identifiers(phrase):
+            raise ValueError
+        db.execute(
+            """INSERT INTO phrases VALUES (?,?,?,?) ON CONFLICT(context,phrase,action_id)
+                DO UPDATE SET from_holdout=max(from_holdout,excluded.from_holdout)""",
+            (saved["context"], phrase, saved["action_id"], int(saved["from_holdout"])),
+        )
+    return True
+
+
+def summary(rows, phrases, reports):
+    print("New case versions", len(rows))
+    for field in ("outcome", "tier"):
+        counts = Counter(r[field] for r in rows)
+        print(
+            field.capitalize(),
+            ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "none",
+        )
+    held = sum(bool(r["holdout"]) for r in rows)
+    print(f"holdout {held}, other {len(rows) - held}")
+    right = Counter()
+    for r in rows:
+        if r["second_reading"]:
+            first, second = (
+                set(json.loads(r[k])["Done"])
+                for k in ("first_reading", "second_reading")
+            )
+            if first != second:
+                gold = labels.written(r)
+                right[
+                    "first"
+                    if first == gold
+                    else "second"
+                    if second == gold
+                    else "neither"
+                ] += 1
+    print(
+        "Disagreements",
+        sum(right.values()),
+        "·",
+        ", ".join(f"{k} {right[k]}" for k in ("first", "second", "neither")),
+    )
+    print("New saved phrases", len(phrases))
+    for context, phrase, action, held in phrases:
+        print(json.dumps([context, phrase, action]), "· holdout" if held else "")
+    print("New problem reports", reports)
+
+
+def pull(root):
+    folder = directory(root)
+    box = SealedBox(read_key(root))
+    rows = []
+    reports = 0
+    failed = 0
+    with closing(sqlite3.connect(folder / "feedback.sqlite3")) as db:
+        db.executescript(
+            (Path(__file__).parent / "migrations/feedback.sql").read_text()
+        )
+        seen = {r[0] for r in db.execute("SELECT sha FROM received")}
+        before = db.execute("SELECT coalesce(max(rowid),0) FROM phrases").fetchone()[0]
+        for sha, sealed in incoming(seen):
+            try:
+                plain = box.decrypt(sealed)
+                with db:
+                    if plain.startswith(b"PK\x03\x04"):
+                        dest = folder / (
+                            "problem-" + hashlib.sha256(plain).hexdigest() + ".zip"
+                        )
+                        if not dest.exists():
+                            with dest.open("xb") as f:
+                                f.write(plain)
+                            reports += 1
+                    else:
+                        added = [r for r in json.loads(plain) if ingest(db, r)]
+                        rows.extend(added)
+                    db.execute("INSERT OR IGNORE INTO received VALUES (?)", (sha,))
+            except Exception:  # noqa: BLE001 - Never display untrusted plaintext or exception values.
+                failed += 1
+        phrases = db.execute(
+            "SELECT * FROM phrases WHERE rowid>?", (before,)
+        ).fetchall()
+    summary(rows, phrases, reports)
+    if failed:
+        print(f"Could not open {failed} deliveries. Kept for retry.", file=sys.stderr)
+    return int(bool(failed))
+
+
+def command(root, task):
+    mask = os.umask(0o077)
+    try:
+        if task == "keygen":
+            digest = keygen(root, RECIPIENT)
+            print("Public recipient", RECIPIENT.read_text().strip())
+            print("Public SHA-256", digest)
+            return 0
+        return pull(root)
+    except FileExistsError:
+        print("Key or pin already exists. Nothing overwritten.", file=sys.stderr)
+    except Exception:  # noqa: BLE001 - Leave credentials and local data out of errors.
+        print(
+            "Check your local private key, GitHub login and private repository.",
+            file=sys.stderr,
+        )
+    finally:
+        os.umask(mask)
+    return 1

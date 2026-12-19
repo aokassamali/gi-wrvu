@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+  <div class="bar"><h1>What will be sent</h1><a href="/settings#sharing">Back to sharing</a></div>
+  <p>{{ batch.rows|length }} ready · {{ batch.held }} held back by the identifier check · {{ batch.legacy }} without a saved reading</p>
+  <p>This is the current queue before encryption. Only confirmed cases are eligible. Keep this page private.</p>
+  {% for row in batch.rows %}
+    <section class="panel outgoing"><h2>Case {{ loop.index }}</h2>
+    <pre>{{ row|tojson(indent=2) }}</pre></section>
+  {% else %}<p>There is nothing to send.</p>{% endfor %}
+{% endblock %}

@@ -72,6 +72,7 @@ def initialize(
             "012_hospital_lines.sql",
             "014_credentials.sql",
             "015_readings.sql",
+            "016_feedback.sql",
         ):
             db.executescript(MIGRATION.with_name(name).read_text(encoding="utf-8"))
         if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='visits'").fetchone():

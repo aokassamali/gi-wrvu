@@ -1,0 +1,27 @@
+<h2 class="group" id="sharing">Sharing</h2>
+<section class="panel">
+  <p>Choose whether Asad receives your confirmed cases to improve GI Log.</p>
+  {% include "sharing_status.html" %}
+  {% if desktop.message %}<p role="status">{{ desktop.message }}</p>{% endif %}
+  <div class="sharing-actions">
+    <a href="/sharing/preview">Show what will be sent</a>
+    {% if desktop.sharing.enabled %}
+      <form method="post" action="/sharing/consent">
+        {% if desktop.sharing.failed %}<button name="choice" value="on">Try again</button>{% endif %}
+        <button name="choice" value="pause">Pause</button>
+      </form>
+    {% endif %}
+  </div>
+  {% if not desktop.sharing.enabled %}
+    {% include "consent.html" %}
+    <form method="post" action="/sharing/consent">
+      <button name="choice" value="on" class="primary">{{ support.consent }}</button>
+    </form>
+  {% else %}
+    <details><summary>How sharing works</summary>{% include "consent.html" %}</details>
+  {% endif %}
+  <form method="post" action="/sharing/token" class="bar">
+    <button class="small">Set or replace sharing token</button>
+    <span class="subtle">Asad sets this up once in the Mac Keychain.</span>
+  </form>
+</section>

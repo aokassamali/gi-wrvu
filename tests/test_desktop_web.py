@@ -62,7 +62,7 @@ def test_open_only_update_and_resume_wizard(appdir):
         assert web.post("/desktop/update").status_code == 409
     with client(appdir) as web:
         assert "What to paste" in web.get("/").text
-        for step in [3, 4, 5, 6, 7]:
+        for step in [3, 4, 5, 6, 7, 8]:
             page = web.post("/desktop/setup", data={"step": step})
             assert page.status_code == 200
         assert web.get("/").url.path == "/add"
@@ -75,7 +75,7 @@ def test_open_only_update_and_resume_wizard(appdir):
             "Report a problem",
             "Open setup",
             "Try demo",
-            "Test second reader",
+            "Test AI double-check",
         ):
             assert part in page
         assert web.post("/desktop/backup").status_code == 200
@@ -253,7 +253,7 @@ def test_manual_model_copy_in_open_wizard(appdir, monkeypatch):
     with client(appdir) as web:
         wizard = web.post("/desktop/setup", data={"step": "3"})
         assert "Check copied file" in wizard.text
-        assert "Download second reader" not in wizard.text
+        assert "Download AI double-check" not in wizard.text
         (appdir.home / "models" / reader.MODEL).write_bytes(b"verified")
         response = web.post("/reader/local", data={"setup": "yes"})
         assert response.url.path == "/setup"
@@ -262,7 +262,7 @@ def test_manual_model_copy_in_open_wizard(appdir, monkeypatch):
         assert "Download verified" in web.get("/setup").text
         assert web.post("/reader/download").status_code == 400
         assert web.post("/settings/reader", data={"folder": ""}).status_code == 200
-        assert "second reader is on" not in web.get("/reader/status").text
+        assert "AI double-check is on" not in web.get("/reader/status").text
 
 
 def test_verified_installer_download_does_not_ask_for_a_second_copy(
@@ -291,7 +291,7 @@ def test_verified_installer_download_does_not_ask_for_a_second_copy(
         web.app.state.desktop.reader.wait()
         wizard = web.post("/desktop/setup", data={"step": "3"})
         assert "SHA-256 matches" in wizard.text
-        assert "Download second reader" not in wizard.text
+        assert "Download AI double-check" not in wizard.text
         assert "Download again" not in wizard.text
         assert "Download again" in web.get("/settings").text
         assert "Download again" not in web.get("/reader/status?setup=yes").text
@@ -329,3 +329,49 @@ def test_reader_setup_offers_to_resume_after_interruption(appdir, monkeypatch):
         assert "SHA-256 matches" in result and "100%" in result
         assert "Resume download" not in result
         assert "Download again" in web.get("/reader/status").text
+
+
+def test_preview_isolated_setup_and_sharing_no_network(tmp_path, monkeypatch):
+    from giwrvu.desktop import sharing
+    from giwrvu.desktop.preview import preview
+
+    monkeypatch.setattr(sharing, "upload", lambda _: pytest.fail("upload in preview"))
+    monkeypatch.setattr(
+        sharing, "configure", lambda: pytest.fail("Keychain in preview")
+    )
+    with TestClient(preview(tmp_path)) as web:
+        assert "Update available" in web.get("/").text
+        assert "Welcome" in web.post("/desktop/later").text
+        page = web.post("/desktop/setup", data={"step": 7})
+        assert "Share my confirmed cases with Asad so the app can improve" in page.text
+        assert 'value="on" checked' not in page.text
+        assert web.post(
+            "/sharing/consent", data={"choice": "on", "setup": "yes"}
+        ).is_success
+        page = web.get("/settings").text
+        for label in (
+            "My setup",
+            "This Mac",
+            "Help",
+            "Advanced",
+            "Send to Asad",
+            "AI double-check",
+            "Sharing is on",
+            "Show what will be sent",
+        ):
+            assert label in page
+        assert "Second reader" not in page
+        assert page.count('<details class="settings-group" open>') == 1
+        assert page.count('<details class="settings-group">') == 3
+        assert web.post("/sharing/token").is_success
+        assert web.post("/desktop/report", data={"send": "yes"}).is_success
+        assert web.post("/reader/download").status_code == 403
+        assert web.post("/desktop/backup").is_success
+        assert len(web.app.state.desktop.sharing.pending().rows) > 0
+
+
+def test_restore_does_not_enable_or_inherit_consent(appdir):
+    archive = appdir.backup("move")
+    (appdir.home / "sharing-enabled").write_text("yes")
+    appdir.restore(archive, move=True)
+    assert not (appdir.home / "sharing-enabled").exists()

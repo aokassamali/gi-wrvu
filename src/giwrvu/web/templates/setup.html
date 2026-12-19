@@ -1,11 +1,11 @@
 {% extends "base.html" %}{% block content %}
 <section class="panel welcome">
-  <div class="bar"><strong>GI Log · Setup</strong><span class="spacer"></span><span class="subtle">Step {{ step }} of 6</span></div>
-  <progress value="{{ step }}" max="6" aria-label="Setup progress"></progress>
+  <div class="bar"><strong>GI Log · Setup</strong><span class="spacer"></span><span class="subtle">Step {{ step }} of 7</span></div>
+  <progress value="{{ step }}" max="7" aria-label="Setup progress"></progress>
   {% if step == 1 %}
     <h1>Welcome to GI Log</h1>
     <p>Keep your daily procedure log, review how each case was read and see the work you’ve confirmed this month.</p>
-    <p>Your log stays on this Mac. You can quit at any point and pick up here next time.</p>
+    <p>Your log is stored on this Mac. Sharing is optional. You can quit at any point and pick up here next time.</p>
     <form method="post" action="/desktop/demo"><button>Try demo</button> <span class="subtle">Practice with made-up entries in a separate log.</span></form>
   {% elif step == 2 %}
     <h1>What to paste</h1>
@@ -14,7 +14,7 @@
     <h2>Leave out patient information</h2>
     <p>Never paste names, initials, birth dates, contact details, record numbers, full dates or the chart itself. Warnings can miss identifiers. Read each line before saving.</p>
   {% elif step in [3,4] %}
-    <h1>{{ "Set up the second reader" if step == 3 else "Test its speed" }}</h1>
+    <h1>{{ "AI double-check" if step == 3 else "Test its speed" }}</h1>
     {% include "reader_setup.html" %}
   {% elif step == 5 %}
     <h1>Your settings</h1>
@@ -24,20 +24,24 @@
     </form>
     <p>Use Settings to enter your contract and review coding defaults. Pay stays hidden until you enter your rate and salary.</p>
     <a href="/settings#contract">Open contract and defaults</a>
-  {% else %}
+  {% elif step==6 %}
     <h1>Review each card</h1>
     <p>Your words appear beside the suggested lines. Point to a line to see where it came from.</p>
     <p><strong class="level needs">Needs you</strong> Answer the question before confirming. You can park it for later.</p>
     <p><strong class="level check">Check</strong> Look over the suggestion. When the readers agree you may get a quick check.</p>
     <p><strong class="level clear">Clear</strong> Confirm individually or together. Only confirmed work counts.</p>
-    <p>Settings controls defaults. When adding an action you wrote, select the words and choose Remember this phrase. Your saved phrases stay on this Mac.</p>
+    <p>Settings controls defaults. When adding an action you wrote, select the words and choose Remember this phrase.</p>
     <p><a href="/guide">See a practice card in the Guide</a></p>
+  {% else %}
+    <h1>Sharing is your choice</h1>
+    {% include "consent.html" %}
   {% endif %}
   <div class="bar">
     {% if step > 1 %}<form method="post" action="/desktop/setup"><button name="step" value="{{ step - 1 }}">Back</button></form>{% endif %}
     <a href="/add">Leave setup for now</a><span class="spacer"></span>
     {% if step==5 %}<button form="your-settings" class="primary">Save and reopen</button>
-    {% else %}<form method="post" action="/desktop/setup"><button class="primary" name="step" value="{{ step + 1 }}">{{ "Finish" if step==6 else "Continue" }}</button></form>{% endif %}
+    {% elif step==7 %}<button form="sharing-choice" class="primary">Finish</button>
+    {% else %}<form method="post" action="/desktop/setup"><button class="primary" name="step" value="{{ step + 1 }}">Continue</button></form>{% endif %}
   </div>
 </section>
 {% endblock %}

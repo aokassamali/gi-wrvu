@@ -225,6 +225,15 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
     parser = argparse.ArgumentParser(prog="giwrvu", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     add_bench(commands)
+    feedback = commands.add_parser(
+        "feedback", help="Manage private feedback on Asad's machine."
+    )
+    feedback.add_argument("task", choices=("keygen", "pull"))
+    preview = commands.add_parser(
+        "preview-mac",
+        help="Try the installed Mac screens with temporary, made-up data.",
+    )
+    preview.add_argument("--port", type=int, default=8011)
     demo = commands.add_parser("demo-seed", help="Seed a separate local review demo.")
     demo.add_argument("--db", type=Path, required=True, metavar="PATH")
     flags = commands.add_parser("flags", help="Count flags in a saved case log.")
@@ -285,6 +294,15 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
         "--release", type=str.upper, help="Defaults to local settings or RVU27A."
     )
     args = parser.parse_args(argv)
+    if args.command == "preview-mac":
+        from giwrvu.desktop.preview import serve
+
+        serve(args.port)
+        return 0
+    if args.command == "feedback":
+        from giwrvu.feedback import command
+
+        return command(root, args.task)
     if args.command == "bench":
         return run_bench(args, root)
     if args.command == "export-labels":

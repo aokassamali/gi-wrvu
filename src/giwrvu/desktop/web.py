@@ -11,12 +11,13 @@ from fastapi import Form, Request, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
+from giwrvu.desktop import sharing
 from giwrvu.desktop.storage import atomic
 from giwrvu.desktop.support import checks, log, report
 from giwrvu.intake import connect
 
 
-def export_file(path):
+def export_file(path, *, repository=None):
     if sys.platform != "darwin" or os.environ.get("GI_LOG_FIXTURES"):
         return FileResponse(path, filename=path.name)
     try:
@@ -38,8 +39,22 @@ def export_file(path):
         path.unlink(missing_ok=True)
         return RedirectResponse("/settings#support", 303)
     folder = Path(result.stdout.rstrip("\n"))
+    if (
+        repository
+        and folder.resolve().is_relative_to(repository.resolve())
+        and not folder.resolve().is_relative_to((repository / "private").resolve())
+    ):
+        return PlainTextResponse("Choose a folder outside the app folder.", 400)
     if folder.resolve() != path.parent.resolve():
-        with path.open("rb") as src, (folder / path.name).open("xb") as dest:
+        with (
+            path.open("rb") as src,
+            os.fdopen(
+                os.open(
+                    folder / path.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
+                ),
+                "wb",
+            ) as dest,
+        ):
             shutil.copyfileobj(src, dest)
         path.unlink()
     subprocess.run(["/usr/bin/open", "-R", folder / path.name], check=True)
@@ -51,6 +66,8 @@ class Desktop:
         self.store = store
         self.release = release
         self.demo = options.get("demo", False)
+        self.preview = options.get("preview", False)
+        self.sharing = sharing.Sharing(store, self.preview or self.demo)
         self.available = options.get("available")
         self.message = options.get("message", "")
         self.info = json.loads((release / "release.json").read_text())
@@ -75,7 +92,12 @@ class Desktop:
             )
 
     def settings(self):
+        pending = self.sharing.pending()
         return {
+            "waiting": len(pending.rows),
+            "held": pending.held,
+            "legacy": pending.legacy,
+            "consent": sharing.CONSENT,
             "backups": self.store.backups(),
             "checks": checks(self.store),
             "prefs": self.prefs(),
@@ -101,10 +123,28 @@ class Desktop:
             )
         if (
             self.demo
-            and path.startswith(("/desktop/", "/reader/"))
+            and path.startswith(("/desktop/", "/reader/", "/sharing/"))
             and path != "/desktop/demo"
         ):
             return PlainTextResponse("Leave the demo first.", 403)
+        if (
+            self.preview
+            and request.method == "POST"
+            and path
+            in {
+                "/reader/download",
+                "/reader/local",
+                "/reader/test",
+                "/settings/reader",
+                "/desktop/import",
+                "/desktop/reference",
+                "/desktop/folder",
+                "/desktop/models",
+            }
+        ):
+            return PlainTextResponse(
+                "This action is disabled in the temporary preview.", 403
+            )
         return None
 
     def register(self, app, render, worker):
@@ -126,6 +166,9 @@ class Desktop:
             return PlainTextResponse("Check your choice and try again.", 400)
 
         def restart(request, operation, **values):
+            if self.preview:
+                self.message = "Preview only. Your Mac and real log are unchanged."
+                return redirect("/setup" if operation == "preferences" else "/")
             self.quitting = True
             atomic(
                 self.store.home / "request.json",
@@ -159,7 +202,7 @@ class Desktop:
                 request,
                 "setup.html",
                 "Setup",
-                step=min(6, self.step),
+                step=min(7, self.step),
                 support=self.settings(),
                 site=site,
             )
@@ -171,14 +214,67 @@ class Desktop:
                 shutil.copyfileobj(archive.file, f)
             return restart(request, "import")
 
+        @app.get("/sharing/preview")
+        def outgoing(request: Request):
+            return render(
+                request, "outgoing.html", "Sharing", batch=self.sharing.pending()
+            )
+
+        @app.get("/sharing/status")
+        def sharing_status(request: Request):
+            return render(
+                request, "sharing_status.html", "Sharing", support=self.settings()
+            )
+
+        @app.post("/sharing/consent")
+        def consent(choice: str = Form(""), setup: str = Form("")):
+            if setup == "yes" and not choice:
+                choice = "pause"
+            if choice not in {"on", "pause"}:
+                return invalid()
+            self.message = ""
+            self.sharing.choose(choice == "on")
+            if setup == "yes":
+                self.step = 8
+                self.save("step", self.step)
+                return redirect("/")
+            return redirect("/settings#sharing")
+
+        @app.post("/sharing/token")
+        def credential():
+            if self.preview:
+                self.message = "Preview only. No token is needed."
+            else:
+                try:
+                    sharing.configure()
+                    self.message = "Saved in the Mac Keychain."
+                    self.sharing.start()
+                except Exception:  # noqa: BLE001 - Keep provider and Keychain errors private.
+                    self.message = "Token not saved. Try again or ask Asad for help."
+            return redirect("/settings#sharing")
+
         @app.post("/desktop/report")
-        def problem(comment: str = Form("")):
+        def problem(comment: str = Form(""), send: str = Form("")):
             try:
                 path = report(
                     self.store, comment, self.info["version"], self.info["commit"]
                 )
             except ValueError as exc:
                 self.message = str(exc)
+                return redirect("/settings#report")
+            if send == "yes":
+                try:
+                    if self.preview:
+                        self.message = "Preview only. Nothing was sent."
+                    else:
+                        sharing.upload(sharing.seal(path.read_bytes()))
+                        self.message = "Your encrypted problem report was sent to Asad."
+                except Exception:  # noqa: BLE001 - Keep provider and Keychain errors private.
+                    self.message = (
+                        "Could not confirm delivery. Try again or save the problem ZIP."
+                    )
+                finally:
+                    path.unlink(missing_ok=True)
                 return redirect("/settings#report")
             self.message = "Your problem report is ready. Nothing was sent."
             return export_file(path)
@@ -211,11 +307,11 @@ class Desktop:
                 self.save("auto", "yes" if form.get("auto") == "yes" else "no")
                 return redirect()
             if operation == "setup":
-                if form.get("step") not in list("1234567"):
+                if form.get("step") not in list("12345678"):
                     return invalid()
                 self.step = int(form["step"])
                 self.save("step", self.step)
-                return redirect("/setup" if self.step <= 6 else "/")
+                return redirect("/setup" if self.step <= 7 else "/")
             if operation == "preferences":
                 precision = form.get("precision")
                 name = form.get("site", "").strip()

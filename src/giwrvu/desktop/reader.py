@@ -131,7 +131,7 @@ class ReaderSetup:
             )
         self.desktop.save("disabled", "no")
         self.worker.reload()
-        self.status = "File verified. The second reader is on."
+        self.status = "File verified. The AI double-check is on."
 
     def close(self):
         self.cancelled.set()
@@ -166,7 +166,7 @@ class ReaderSetup:
             self.thread.join()
 
     def fetch(self):
-        self.status = "Downloading the second reader…"
+        self.status = "Downloading the AI double-check…"
 
         def progress(n, size):
             if self.cancelled.is_set():
@@ -252,7 +252,7 @@ class ReaderSetup:
         elif digest == SHA:
             check = "SHA-256 matches the release."
         elif digest:
-            check = "This file does not match the release. The second reader is off."
+            check = "This file does not match the release. The AI double-check is off."
         else:
             check = "Checking the file…"
         path = managed(self.store.home)

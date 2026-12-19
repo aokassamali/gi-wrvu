@@ -175,6 +175,8 @@ class Store:
                 self.backup("before")
             if self.spare.exists():
                 shutil.rmtree(self.spare)
+            # A replacement log requires fresh consent, even on the same Mac.
+            (self.home / "sharing-enabled").unlink(missing_ok=True)
             self.data.rename(self.spare)
             try:
                 stage.rename(self.data)

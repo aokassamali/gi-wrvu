@@ -121,7 +121,7 @@ class LocalReader:
         self.key = secrets.token_urlsafe(32)
         executable = shutil.which("llama-server")
         if not executable:
-            raise FileNotFoundError("Install llama-server to enable the second reader.")
+            raise FileNotFoundError("Install llama-server to enable the AI double-check.")
         self.version = fingerprint(path)
         with socket.socket() as sock:
             sock.bind((HOST, 0))

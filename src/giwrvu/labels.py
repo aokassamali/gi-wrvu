@@ -252,17 +252,21 @@ def record_choice(db, row, state, operation, fields):
             state.setdefault("written", {})[name] = decision == "yes"
             return
         phrase = fields.get("phrase", "").strip()
-        require(
-            manual[name]["written"]
-            and row["family"] in CONTEXTS
-            and 0 < len(phrase) <= 160
-            and WORD.search(phrase)
-            and not identifiers(phrase)
-            and re.search(
+        match = (
+            re.search(
                 r"(?<!\w)" + re.escape(phrase) + r"(?!\w)",
                 row["raw_text"],
                 re.IGNORECASE,
-            ),
+            )
+            if 0 < len(phrase) <= 160
+            else None
+        )
+        require(
+            manual[name]["written"]
+            and row["family"] in CONTEXTS
+            and match
+            and WORD.search(phrase)
+            and not identifiers(phrase),
             "Select whole words from this note without identifiers.",
         )
         db.execute(
@@ -271,7 +275,8 @@ def record_choice(db, row, state, operation, fields):
                 SET action_id=excluded.action_id,from_holdout=excluded.from_holdout""",
             (row["family"], phrase, name, record["holdout"]),
         )
-        state.setdefault("remembered", {})[name] = True
+        # Offsets keep the original wording inside the note.
+        state.setdefault("remembered", {})[name] = list(match.span())
         if record["holdout"]:
             db.execute(
                 "UPDATE case_readings SET alias_from_holdout=1 WHERE case_id=?",
@@ -442,6 +447,24 @@ EXPORT_FIELDS = (
 )
 
 
+def export_row(r, counts, rejected):
+    """The same allowlist, identifier scan and spreadsheet guard for both exports."""
+    if r["status"] != "confirmed":
+        counts[r["status"]] += 1
+        return
+    if identifiers(r["text"]):
+        rejected.append(r["case_id"])
+        return
+    if not r["first_reading"]:
+        counts["legacy"] += 1
+        return
+    data = {k: r[k] for k in EXPORT_FIELDS}
+    if data["text"].lstrip().startswith(("=", "+", "-", "@")):
+        data["text"] = "'" + data["text"]
+    counts["exported"] += 1
+    return data
+
+
 def export(db, out):
     """Write one new, owner-only local CSV. Never include the case date or a row key."""
     counts = Counter()
@@ -458,18 +481,6 @@ def export(db, out):
         writer = csv.DictWriter(f, fieldnames=EXPORT_FIELDS)
         writer.writeheader()
         for r in db.execute(sql):
-            if r["status"] != "confirmed":
-                counts[r["status"]] += 1
-                continue
-            if identifiers(r["text"]):
-                rejected.append(r["case_id"])
-                continue
-            if not r["first_reading"]:
-                counts["legacy"] += 1
-                continue
-            data = {k: r[k] for k in EXPORT_FIELDS}
-            if data["text"].lstrip().startswith(("=", "+", "-", "@")):
-                data["text"] = "'" + data["text"]
-            writer.writerow(data)
-            counts["exported"] += 1
+            if data := export_row(r, counts, rejected):
+                writer.writerow(data)
     return counts, rejected

@@ -1,9 +1,19 @@
 {% extends "base.html" %}
 {% block content %}
-  <div class="bar"><h1>Settings</h1></div>
+  <div class="bar settings-links">
+    <h1>Settings</h1>
+    <span class="spacer"></span>
+    <a href="#my-setup">My setup</a>
+    <a href="#this-mac">This Mac</a>
+    <a href="#get-help">Help</a>
+    <a href="#advanced">Advanced</a>
+  </div>
   {% if error %}<p class="resolve" role="alert">{{ error }}</p>{% endif %}
-  {% if support %}{% include "support.html" %}{% endif %}
+  <details class="settings-group" open>
+    <summary id="my-setup">My setup</summary>
+    <p>Choose how GI Log calculates credit and remembers your choices.</p>
   <h2 class="group" id="contract">Contract</h2>
+  <p>Enter the terms GI Log uses to estimate your pay and credit.</p>
   <form class="panel preferences" method="post" action="/settings/contract" autocomplete="off">
     <div class="fields">
       {% for key, label in [('rate_per_wrvu','Rate per wRVU'),('base_salary','Base salary'),('incentive','Incentive (0 to 0.05)')] %}
@@ -62,31 +72,8 @@
       <button class="primary">Save contract</button>
     </div>
   </form>
-  <h2 class="group" id="reader">Second reader</h2>
-  {% if support %}{% include "reader_setup.html" %}{% endif %}
-  <form class="panel preferences" method="post" action="/settings/reader" autocomplete="off">
-    <label>Local models folder
-      <input name="folder" value="{{ reader.get('reader.folder','') }}" placeholder="Leave empty to use only the first reader">
-    </label>
-    <p class="subtle">Requires llama-server and <code>{{ model_name }}</code>. All readings stay on this computer.</p>
-    {% if reader.get("reader.sha256") %}
-      <p class="subtle">Model SHA-256 <code class="model-hash">{{ reader['reader.sha256'] }}</code></p>
-    {% elif reader.get("reader.folder") %}
-      <p class="subtle">No verified file yet. Refresh after a few seconds or check the folder and filename.</p>
-    {% endif %}
-    <button>Save folder</button>
-    {% if saved == 'reader' %}<span role="status">Saved</span>{% endif %}
-  </form>
-  <h2 class="group" id="aliases">My saved phrases</h2>
-  <div class="panel">
-    {% for alias in aliases %}
-      <form class="alias-row" method="post" action="/settings/aliases/{{ alias.alias_id }}/delete">
-        <span>{{ procedures[alias.context] }}</span><strong>{{ alias.phrase }}</strong>
-        <span>{{ alias.label }}</span><button class="small">Delete</button>
-      </form>
-    {% else %}No saved phrases yet.{% endfor %}
-  </div>
   <h2 class="group" id="coding">Coding defaults</h2>
+  <p>Set the choices GI Log applies when you add or revise a case.</p>
   <form class="panel preferences" method="post" action="/settings/coding">
     <div class="fields">
       {% set toggles = {"off":"Off","on":"On"} %}
@@ -112,6 +99,52 @@
     </div>
   </form>
   {% include "agreements.html" %}
+  <h2 class="group" id="aliases">My saved phrases</h2>
+  <p>Review or delete the phrases you taught GI Log to recognize.</p>
+  <div class="panel">
+    {% for alias in aliases %}
+      <form class="alias-row" method="post" action="/settings/aliases/{{ alias.alias_id }}/delete">
+        <span>{{ procedures[alias.context] }}</span><strong>{{ alias.phrase }}</strong>
+        <span>{{ alias.label }}</span><button class="small">Delete</button>
+      </form>
+    {% else %}No saved phrases yet.{% endfor %}
+  </div>
+  </details>
+  <details class="settings-group">
+    <summary id="this-mac">This Mac</summary>
+    <p>Manage local files and decide what you want to share.</p>
+  <h2 class="group" id="reader">AI double-check</h2>
+  {% if support %}{% include "reader_setup.html" %}{% else %}<p>A small AI model on this Mac reads each note again. When it disagrees with the first reading, you are asked which is right.</p>{% endif %}
+  <form class="panel preferences" method="post" action="/settings/reader" autocomplete="off">
+    <label>Local models folder
+      <input name="folder" value="{{ reader.get('reader.folder','') }}" placeholder="Leave empty to use only the first reader">
+    </label>
+    <p class="subtle">Requires llama-server and <code>{{ model_name }}</code>. Both readings run on this computer.</p>
+    {% if reader.get("reader.sha256") %}
+      <p class="subtle">Model SHA-256 <code class="model-hash">{{ reader['reader.sha256'] }}</code></p>
+    {% elif reader.get("reader.folder") %}
+      <p class="subtle">No verified file yet. Refresh after a few seconds or check the folder and filename.</p>
+    {% endif %}
+    <button>Save folder</button>
+    {% if saved == 'reader' %}<span role="status">Saved</span>{% endif %}
+  </form>
+  {% if support %}{% include "sharing.html" %}{% endif %}
+  <h2 id="export" class="group">Export</h2>
+  <form method="post" action="/settings/export-labels" class="panel">
+    <p>Save a private CSV of confirmed cases with saved readings, including your original words.</p>
+    <p class="subtle">The identifier check skips flagged entries. Keep the file in a secure local folder.</p>
+    <button>Export my confirmed cases</button>
+  </form>
+  {% if support %}{% include "support.html" %}{% endif %}
+  </details>
+  <details class="settings-group">
+    <summary id="get-help">Help</summary>
+    <p>Review the instructions, practice or ask for help.</p>
+    {% if support %}{% include "desktop_help.html" %}{% else %}<a href="/guide">Guide</a>{% endif %}
+  </details>
+  <details class="settings-group">
+    <summary id="advanced">Advanced</summary>
+    <p>Undo answers that GI Log now applies automatically.</p>
   <h2 class="group">Right every time</h2>
   <p>These entries no longer need a routine check in this log. Other questions still appear. Undo brings the check back for future cases.</p>
   {% if entries %}
@@ -166,4 +199,5 @@
   {% else %}
     <p class="panel">No saved comparison choices yet.</p>
   {% endif %}
+  </details>
 {% endblock %}

@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Annotated
 
 import uvicorn
@@ -104,6 +105,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app):
         try:
+            if desktop and not demo and not desktop.demo:
+                desktop.sharing.start()
             yield
         finally:
             if desktop and desktop.reader:
@@ -207,7 +210,7 @@ def create_app(
         if desktop and not demo:
             if desktop.available:
                 return RedirectResponse("/update", 303)
-            if desktop.step <= 6:
+            if desktop.step <= 7:
                 return RedirectResponse("/setup", 303)
         with connect(database) as db:
             filled = db.execute("SELECT 1 FROM cases LIMIT 1").fetchone()
@@ -253,7 +256,17 @@ def create_app(
 
     @app.get("/add")
     def add(request: Request):
-        return entry(request)
+        with connect(database, read_only=True) as db:
+            last = dict(
+                db.execute(
+                    "SELECT name,value FROM app_settings WHERE name IN ('entry.site','entry.context')"
+                )
+            )
+        return entry(
+            request,
+            site_id=last.get("entry.site", ""),
+            context=last.get("entry.context", ""),
+        )
 
     @app.post("/add")
     def submit(
@@ -302,6 +315,11 @@ def create_app(
             for card in cards:
                 card["checklist"] = prompts.checklist(card["asked"])
             return entry(request, **fields, cards=cards)
+        with connect(database) as db:
+            db.executemany(
+                "INSERT OR REPLACE INTO app_settings VALUES (?,?)",
+                [("entry.site", site_id), ("entry.context", context)],
+            )
         worker.enqueue(result.case_ids)
         target = f"/review?case_id={result.case_ids[0]}"
         if request.headers.get("HX-Request") == "true":
@@ -357,6 +375,24 @@ def create_app(
         if request.headers.get("HX-Request") == "true":
             return Response(content="")
         return RedirectResponse("/review", 303)
+
+    @app.post("/settings/export-labels")
+    def export_confirmed():
+        from giwrvu.desktop.web import export_file
+
+        with TemporaryDirectory() as folder:
+            name = datetime.now(UTC).strftime("GI-Log-confirmed-%Y%m%d-%H%M%S%f.csv")
+            path = Path(folder) / name
+            with connect(database, read_only=True) as db:
+                labels.export(db, path)
+            result = export_file(path, repository=root)
+            if not path.exists() or result.status_code != 200:
+                return result
+            return Response(
+                path.read_bytes(),
+                media_type="text/csv",
+                headers={"Content-Disposition": f'attachment; filename="{name}"'},
+            )
 
     @app.get("/settings")
     def preferences(request: Request, saved: str = ""):
