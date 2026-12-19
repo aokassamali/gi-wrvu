@@ -1,5 +1,6 @@
 # Real data, settings, receipts and downloaded Medicare files never enter the repository
 private/
+*.gguf
 
 # Generated synthetic notes and benchmark reports
 bench/out/

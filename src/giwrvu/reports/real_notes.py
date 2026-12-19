@@ -107,7 +107,16 @@ def _reviewed(root, source):
 
 
 def _score(
-    root, catalog, reader, source, before, use_saved, *, row_results=None, matcher=None
+    root,
+    catalog,
+    reader,
+    source,
+    before,
+    use_saved,
+    *,
+    row_results=None,
+    matcher=None,
+    predictions=None,
 ):
     folder, path = _reviewed(root, source)
     answers = list(_rows(_file(folder, "review_gold_overrides.csv")))
@@ -126,7 +135,9 @@ def _score(
                 prediction -= _ids(r.get("predicted_" + role, ""))
         saved[r["reader"]][number] = prediction
     rows = list(_rows(path))
-    if use_saved:
+    if predictions is not None:
+        saved[reader] = predictions
+    elif use_saved:
         from giwrvu.reports.comparison_v21 import saved_review
 
         if before:
