@@ -328,10 +328,10 @@ The app works with the model switched off.
 - **Stack:** Python 3.12, SQLite, FastAPI with server-rendered pages (Jinja and HTMX), pytest, uv. No JavaScript build step.
 - **Extraction order** starts with the rule matcher. The optional second reader may suggest actions for review.
 - **The model's one job** is to return four JSON lists of action IDs. A grammar limits IDs to the procedure type, with temperature zero. Only the engine assigns codes and values.
-- **Model access** uses one Q4_K_M GGUF on Linux and Apple silicon. The app owns an authenticated llama.cpp process on loopback with logging disabled. Settings stores the local folder and SHA-256. See the [installation guide](docs/LOCAL_READER.md). Mac verification belongs to M11.
+- **Model access** uses one Q4_K_M GGUF on Linux, Intel and Apple silicon. The app owns an authenticated llama.cpp process on loopback with logging disabled. The Mac app checks the release hash before use and can measure the local timeout on five synthetic entries. See the [reader guide](docs/LOCAL_READER.md).
 - **Reader choice** was settled at M6b-8. Keep the matcher primary and retain the unchanged Qwen3.5-4B v2.1 20k adapter for M6c.
 - **Development:** Windows PC under WSL2, with Codex in VS Code.
-- **Deployment (January):** her MacBook with 24GB memory. The app runs as a login service, checks at startup that disk encryption is on, and writes a nightly encrypted backup to a folder she chooses.
+- **Deployment in M11a.** GI Log starts from Applications and quits with the app. Settings shows the FileVault check. The first open each day saves a local backup and keeps the last 14. The backup ZIP relies on disk protection. The January move uses one private archive without the model. Login service and separate encrypted nightly backups remain future work.
 - **Capture inbox (later):** a plain-text note or email she writes at work, with no identifiers, pulled into the Add cases screen. The database and model stay on the laptop.
  
 ### Reader benchmark and fine-tuned model
@@ -370,7 +370,7 @@ She will use the app in another city, so problems and feedback have to travel wi
 - **Self-check.** A command and a Settings button check the database, migrations, reference data, model file, backup and disk encryption, and say in plain words what is wrong.
 - **Problem report.** "Report a problem" writes one file she sends by message or email: app and system versions, the self-check, recent error logs, counts of flags and of how often each control is used, and her own comment. It contains no case text, notes, amounts or file names. Logs are written that way from the start.
 - **Feedback.** A "Feedback" link on every screen saves a short note tied to that screen. Notes travel in the problem report.
-- **Updates.** "Check for update" fetches a tagged release, backs up the database, applies it and can roll back. It is the only time the app contacts the internet, and only when she clicks.
+- **Updates.** Opening the installed app checks for a newer stable GitHub release. She chooses Update now or Later before editing. Automatic installation is opt-in. The updater stages a fresh environment and verifies release assets, backs up the database, migrates and reopens with automatic recovery if startup fails. The installed app uses the internet only for this check, updates and pinned model downloads. None of these requests includes case data or personal settings.
 - **Training pack.** Sending case text and her corrections for retraining is a separate, explicit export that she chooses each time. Nothing is sent by default.
  
  
@@ -380,10 +380,10 @@ The app is built so that patient identifiers have nowhere to go and nothing leav
  
 1. **No identifier fields.** No table has a name, record number or birth date column.
 2. **Imports drop identifiers.** Any imported column that looks like an ID or account number is discarded before the data is stored.
-3. **Free text is checked.** Text with a long digit run or a full date triggers a warning before saving.
+3. **Free text is checked.** Possible names, record numbers, long digit runs and full dates trigger a warning before saving. Detection is a precaution and can miss identifiers.
 4. **Local only.** Local model, local database, no telemetry, and the data folder must not sit in a cloud-synced location.
 5. **Date precision is a setting.** Day, month or year, changeable later without losing data already stored at a coarser level.
-6. **Synthetic test data.** Everything in the repository is made up. Her real log, contract values and receipts live in a git-ignored `private/` folder.
+6. **Synthetic test data.** The repository has only synthetic examples. A developer checkout uses a git-ignored `private/` folder. The installed app keeps its data under `~/Library/Application Support/GI Log/` and uses a separate database for practice.
  
 What she may keep on a personal laptop is decided by her hospital's policy. The defaults assume no patient data.
  

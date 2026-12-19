@@ -5,6 +5,14 @@ value units (wRVUs) against pay. It stores no patient data and does not provide
 billing advice. You can look up Medicare fee schedule rows, check practitioner
 pair edits and unit limits, and calculate wRVUs for an already-coded case.
 
+## GI Log for Mac
+
+Use the [one-line installation and first-run guide](docs/INSTALL.md) on Intel
+or Apple silicon. It includes a practice log and instructions for moving to
+a new Mac. The [support guide](docs/SUPPORT.md) covers local Medicare files,
+backup, recovery and privacy-safe diagnostics. Installations keep the log in
+the user's Library, outside the app and its replaceable releases.
+
 ## Reader evaluation
 
 The matcher read the most physician notes correctly. Qwen3.5-4B led on
@@ -25,7 +33,7 @@ reader, follow the [Linux and Mac instructions](docs/LOCAL_READER.md).
 The [M6c walkthrough](docs/notes/M6c.md) shows review choices, spot audits,
 the Accuracy page and the confirmed-label export.
 
-## Install and test
+## Install and test from source
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then run
 these commands from the repository root. The project uses Python 3.12.
@@ -110,7 +118,7 @@ unless you override them. Without local settings it defaults to `full` and
 `RVU27A`. Missing prices flag the line for manual review and leave the affected
 totals incomplete. See the [worked M3 example](docs/notes/M3.md) for the arithmetic.
 
-## Settings
+## Settings for a source checkout
 
 The loader uses `private/data/settings.toml` when present. Otherwise it reads
 [the example](sample/settings.example.toml), which contains placeholder values.

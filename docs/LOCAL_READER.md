@@ -1,10 +1,16 @@
 # Optional local second reader
 
-The tracker works with its rule matcher alone. To enable comparisons, put the **single exported GGUF** on the same computer as the app. The app starts and stops its own authenticated llama.cpp server on the loopback interface. No model download, cloud endpoint, separate server launch or Python ML group is needed at runtime.
+The tracker works with its rule matcher alone. Comparisons use one local GGUF. The app starts and stops its own authenticated llama.cpp server on loopback. All inference runs offline.
 
-## Apple silicon
+## Installed Mac app
 
-These steps are prepared for M11. The Linux run is verified. Mac performance and compatibility still need to be measured on the target laptop.
+Follow the [Mac installation guide](INSTALL.md). The installer verifies the [official b13132 runtime](https://github.com/ggml-org/llama.cpp/releases/tag/b13132) for the chip. Intel uses CPU only. Apple silicon uses the runtime’s automatic placement. The desktop app accepts only the [pinned 4-bit file](../src/giwrvu/desktop/model.json).
+
+For manual setup, open **Settings → Second reader → Use a file from this Mac → Open models folder**. Put `giwrvu-qwen35-4b-v21-q4_k_m.gguf` directly there. Choose **Check copied file**. Wait for a matching SHA-256, then select **Test second reader**. It averages five synthetic examples, then sets a limit of three times the slowest plus two seconds, rounded up and bounded to 5–300 seconds. Repeat on a new Mac. Clearing the folder and choosing **Save folder** disables the reader, including after restart.
+
+## Apple silicon source checkout
+
+These commands are for developers who want a separate checkout. The installed app supplies its own runtime.
 
 1. Install the [Homebrew llama.cpp package](https://formulae.brew.sh/formula/llama.cpp) and the tracker environment. Run these commands from the repository root with Homebrew and uv installed.
 
