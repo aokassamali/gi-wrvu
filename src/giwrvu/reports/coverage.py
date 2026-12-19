@@ -144,6 +144,7 @@ def measure(
     database=None,
     release=None,
     second_done=None,
+    review_load=None,
 ) -> Coverage:
     reader = csv.DictReader(source, strict=True)
     if not {"sheet", "year", "text"}.issubset(reader.fieldnames or []):
@@ -154,6 +155,19 @@ def measure(
     comparisons = saved_comparisons(database)
     agreed = saved_agreements(database)
     coding = saved_coding_defaults(database, settings or CodingSettings())
+    personal = []
+    if review_load is not None:
+        from giwrvu import labels
+        from giwrvu.intake import connect
+
+        with connect(database, read_only=True) as db:
+            if db.execute(
+                "SELECT 1 FROM sqlite_schema WHERE name='personal_aliases'"
+            ).fetchone():
+                personal = db.execute(
+                    """SELECT context,phrase,action_id,from_holdout
+                       FROM personal_aliases ORDER BY alias_id DESC"""
+                ).fetchall()
     release, why, loaded = _select_release(database, release, settings)
     report.release_message = (
         f"Fee schedule {release} ({why}{'' if loaded else ', unavailable'})."
@@ -175,7 +189,10 @@ def measure(
         if None in row or None in row.values():
             raise ValueError("Malformed coverage row.")
         context = context_for_sheet(row["sheet"], row["text"], sheet_contexts)
-        result = matcher.match(row["text"], context, case_year=year(row["year"]))
+        active = matcher
+        if personal and (hits := labels.personal(personal, catalog, row["text"])):
+            active = Matcher(labels.augmented(catalog, row["text"], hits))
+        result = active.match(row["text"], context, case_year=year(row["year"]))
         case = code_match(
             result,
             catalog,
@@ -192,11 +209,14 @@ def measure(
             d.line.flags for d in case.dropped
         ]
         flags = set(case.flags) - REFERENCE_FLAGS
-        if second_done is not None and set(second_done[str(index)]) != set(
-            case.reading["Done"]
-        ):
+        disagreement = None
+        if second_done is not None:
+            disagreement = set(second_done[str(index)]) != set(case.reading["Done"])
+        if disagreement:
             report.disagreements[context] += 1
             flags.add("needs:readers_disagree")
+        if review_load is not None:
+            review_load.record(index, row["text"], result, case, coding, disagreement)
         report.flags.add(row["sheet"], flags, line_flags=line_flags)
         coded = [
             action

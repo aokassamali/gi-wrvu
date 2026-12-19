@@ -149,6 +149,11 @@ def compare(log, reviewed, catalog, state):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--review-load",
+        action="store_true",
+        help="Print aggregate Review groups using saved answers only, without inference.",
+    )
+    parser.add_argument(
         "--flags",
         action="store_true",
         help="Use saved answers only, without inference.",
@@ -165,7 +170,10 @@ def main():
         json.dumps([rows, protocol.prompts.lists]).encode()
     ).hexdigest()
     cache = local(DEST, "predictions.json")
-    if args.flags:
+    if args.flags or args.review_load:
+        from giwrvu.reports.review_load import ReviewLoad
+
+        review_load = ReviewLoad() if args.review_load else None
         state = json.loads(cache.read_bytes())
         result = json.loads(local(DEST, "equivalence.json").read_bytes())
         if (
@@ -186,7 +194,13 @@ def main():
                 database=ROOT / DATABASE_PATH,
                 release="RVU27A",
                 second_done=state["answers"],
+                review_load=review_load,
             )
+        if review_load is not None:
+            if report.references[1:] or report.total.cases != len(log):
+                raise ValueError("Missing reference data or incomplete log.")
+            print(review_load.summary())
+            return
         print("Disagreements by type", dict(report.disagreements))
         print(
             "Total",

@@ -346,3 +346,67 @@ def test_coverage_uses_newest_loaded_release_unless_overridden(project, priced, 
         assert "token" not in message
         assert f"| needs:manual_value | {missing} | {missing} |" in report
         assert ("Missing reference data" in report) == ("unavailable" in explanation)
+
+
+def test_review_groups_follow_saved_answers_and_missing_inputs(project, priced):
+    from giwrvu.intake import initialize
+    from giwrvu.preferences import remember_entry, sp_key
+    from giwrvu.reports.review_load import ReviewLoad
+
+    initialize(priced)
+    catalog = load_catalog(project / "catalog")
+    text = "sheet,year,text\nColonoscopy,2099,colonoscopy\nERCP,2099,pin\nERCP,2099,pin x2\n"
+    counts = ReviewLoad()
+    measure(
+        StringIO(text),
+        catalog,
+        settings=load_settings(project),
+        database=priced,
+        review_load=counts,
+        second_done={"1": ["colon_diagnostic"], "2": [], "3": ["ercp_stent_place"]},
+    )
+    assert counts.matcher.reasons["screening"] == 1
+    assert counts.matcher.reasons["check:count_and_duct"] == 1
+    assert counts.paired.reasons["needs:readers_disagree"] == 1
+    assert counts.paired.groups.total() == 3
+    assert "pin" not in counts.summary()
+    assert "STOP" in counts.summary()
+
+    source = "sheet,year,text\nColonoscopy,2099,colonoscopy | sp token\n"
+    first = ReviewLoad()
+    measure(
+        StringIO(source),
+        catalog,
+        settings=load_settings(project),
+        database=priced,
+        review_load=first,
+    )
+    assert first.matcher.flags["check:sp_read_as_done"] == 1
+    with sqlite3.connect(priced) as db:
+        remember_entry(db, sp_key("piece"), "Piece")
+    saved = ReviewLoad()
+    measure(
+        StringIO(source),
+        catalog,
+        settings=load_settings(project),
+        database=priced,
+        review_load=saved,
+    )
+    assert "check:sp_read_as_done" not in saved.matcher.flags
+
+
+def test_review_load_counts_cases_once_and_applies_the_half_rule():
+    from giwrvu.reports.review_load import Distribution
+
+    tally = Distribution()
+    tally.add({"check:sp_read_as_done"})
+    tally.add({"check:something_new", "check:ncci_unavailable"})
+    tally.add({"check:fees_unavailable"})
+    tally.add({"needs:choice", "check:diagnosis_only"})
+    tally.add({"check:assumed_same_site"})
+    tally.add({"check:default_held"})
+    assert tally.groups == {"Ready": 1, "Take a look": 2, "Question": 3}
+    assert tally.reasons.total() == 4
+    assert tally.passes
+    tally.add({"check:reader_audit"})
+    assert not tally.passes
