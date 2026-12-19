@@ -1,0 +1,32 @@
+    <table class="lines">
+      <thead><tr><th>Code</th><th>What</th><th class="num">Units</th><th class="num">wRVU</th></tr></thead>
+      <tbody>
+        {% for line in shown_lines %}
+          <tr class="line{% if line.dropped %} dropped{% endif %}" data-lines="{{ line.line_id }}" tabindex="0">
+            <td class="mono">{{ line.code }}{% for mod in line.modifiers %}-{% if mod in guidebook.modifiers %}<a href="/guide#{{ guidebook.modifiers[mod] }}">{{ mod }}</a>{% else %}{{ mod }}{% endif %}{% endfor %}</td>
+            <td>
+              <span class="label">{{ line.label }}</span>
+              <div class="why">
+                {% if line.phrases %}From “{{ line.phrases|join('” and “') }}”.{% elif line.origin == 'edited' %}Entered during review.{% elif not line.by_default %}Inferred from the case or procedure type.{% endif %}
+                {% if line.by_default %}<div class="subtle">Added by your default</div>
+                  {% if line.sweep_note %}<div class="subtle">{{ line.sweep_note }}</div>{% endif %}{% endif %}
+                {% if line.dropped %}
+                  {% set inclusion = guidebook.inclusion(line.drop_reason) %}
+                  <div class="reason">{% if inclusion %}<a href="/guide#{{ inclusion }}">{{ line.why }}</a>{% else %}{{ line.why }}{% endif %}{% if line.included_by %} ({{ line.included_by }}){% endif %}</div>
+                {% else %}
+                  {% if line.agreed_on %}<div class="subtle">Agreed value, entered {{ line.agreed_on }}</div>{% endif %}
+                  {% if line.comparator_code %}<div>Comparator {{ line.comparator_code }}</div>{% endif %}
+                {% endif %}
+                {% for flag in line.flags %}
+                  {% for subjects in flag.pairs %}<div class="pair" {{ targets(subjects) }}>{{ about(subjects) }}</div>{% endfor %}
+                  <span class="flag {{ flag.level }}">{{ flag.message }}{% if flag.key == "check:assumed_site" and line.current %}: {{ question("site", line.variant_options, card.context).options[line.current] }}{% endif %}</span>
+                {% endfor %}
+              </div>
+              {% if editable %}{% include "line_controls.html" %}{% endif %}
+            </td>
+            <td class="num">{{ line.units }}</td>
+            <td class="num"{% if line.agreed_on %} title="agreed value"{% endif %}>{{ '—' if line.dropped else line.credit }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>

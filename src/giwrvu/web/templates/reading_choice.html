@@ -5,8 +5,9 @@
     <section>
       <h3>{{ "First reading" if loop.first else "Second reading" }}</h3>
       <dl class="reading">
-        {% for title, names in reading.items() if title == "Done" or names %}
+        {% for title, names in reading.items() if names %}
           <div><dt>{{ title }}</dt><dd>{{ names|join(" · ") or "None" }}</dd></div>
+        {% else %}<div><dt>Nothing read</dt></div>
         {% endfor %}
       </dl>
     </section>

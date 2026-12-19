@@ -4,23 +4,28 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="htmx-config" content='{"historyCacheSize":0,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"attributesToSettle":["class"]}'>
-  <title>{{ title }} · GI wRVU tracker</title>
+  <title>{{ title }} · GI Log</title>
   <link rel="stylesheet" href="/static/tracker.css">
   <script defer src="/static/htmx-2.0.8.min.js"></script>
   <script defer src="/static/tracker.js"></script>
 </head>
 <body hx-history="false">
+  {% if desktop and desktop.preview %}<div class="banner"><div class="wrap"><strong>Mac preview</strong> · Temporary practice log · Nothing will be sent. Use made-up entries only.</div></div>{% endif %}
   {% if demo %}<div class="banner"><div class="wrap"><strong>Demo</strong> · Synthetic examples · {{ release }}{% if release == "SAMPLE" %} · Only sample codes have work values.{% endif %}</div></div>{% endif %}
   <header class="top">
     <nav class="wrap" aria-label="Main">
-      <span class="brand">GI wRVU tracker</span>
-      {% for url, label in [('/add','Add cases'), ('/review','Review'), ('/visits','Visits'), ('/month','Month'), ('/credentials','Credentials')] %}
-        <a href="{{ url }}"{% if label == title %} class="on" aria-current="page"{% endif %}>{{ label }}{% if label == "Review" %} <span id="pending" class="count" aria-label="{{ pending }} flagged cases">{{ pending or '' }}</span>{% elif label == "Credentials" %} <span id="credential-due" class="count" aria-label="{{ due }} due soon or overdue">{{ due or '' }}</span>{% endif %}</a>
+      <span class="brand">GI Log</span>
+      {% for url, label in [('/add','Add cases'), ('/review','Review'), ('/month','Month')] %}
+        <a href="{{ url }}"{% if label == title %} class="on" aria-current="page"{% endif %}>{{ label }}{% if label == "Review" %} <span id="pending" class="count" aria-label="{{ pending }} flagged cases">{{ pending or '' }}</span>{% endif %}</a>
       {% endfor %}
       <span class="spacer"></span>
-      {% for url, label in [('/accuracy','Accuracy'), ('/guide','Guide'), ('/settings','Settings')] %}
-        <a href="{{ url }}"{% if label == title %} class="on" aria-current="page"{% endif %}>{{ label }}</a>
-      {% endfor %}
+      <details class="more"><summary>More</summary>
+        <div>
+          {% for url, label in [('/visits','Visits'), ('/credentials','Credentials'), ('/guide','Guide'), ('/settings','Settings'), ('/accuracy','Accuracy')] %}
+            <a href="{{ url }}"{% if label == title %} class="on" aria-current="page"{% endif %}>{{ label }}{% if label=="Credentials" %} <span id="credential-due" class="count" aria-label="{{ due }} due soon or overdue">{{ due or '' }}</span>{% endif %}</a>
+          {% endfor %}
+        </div>
+      </details>
     </nav>
   </header>
   <main class="wrap">

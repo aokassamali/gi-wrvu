@@ -1354,14 +1354,34 @@ def test_agreed_draft_revaluation_leaves_unrelated_needs_in_place(client, projec
 def test_four_reading_groups_and_timing_controls(client):
     client.post("/add", data=form("Colonoscopy | sp EMR"))
     html = client.get("/review").text
-    positions = [
-        html.index(f"<dt>{title}</dt>")
-        for title in ("Done", "Not done", "Planned", "History")
-    ]
-    assert positions == sorted(positions)
+    assert "<dt>Done</dt>" in html
+    assert "<dt>Not done</dt>" not in html and "<dt>Planned</dt>" not in html
     assert "sp EMR" in html and "sp_always" in html and "Right every time" in html
     client.post("/add", data=form("Colonoscopy | attempted EMR"))
     html = client.get("/review").text
+    assert "<dt>Not done</dt>" in html
     assert "Count it as a discontinued procedure?" in html
     assert "Whether an attempted step can be reported is with the coding team." in html
     assert "No (default)" in html
+
+
+def test_daily_navigation_compact_review_and_last_used_choices(client, project):
+    page = client.get("/add").text
+    assert "GI wRVU tracker" not in page and "GI Log" in page
+    daily, extra = page.split("<summary>More</summary>")
+    assert all(f'href="/{item}"' in daily for item in ("add", "review", "month"))
+    more = ["visits", "credentials", "guide", "settings", "accuracy"]
+    positions = [extra.index(f'href="/{item}"') for item in more]
+    assert positions == sorted(positions)
+    assert all(f'href="/{item}"' not in daily for item in more)
+    assert 'class="text-link"' in page
+    with connect(project[1]) as db:
+        db.execute("INSERT INTO sites(name) VALUES ('Second')")
+    body = client.post("/add", data={**form("Colonoscopy | token"), "site_id": 2}).text
+    assert "1 included code" in body and '<details class="review-help">' in body
+    assert "How to review a day" in body
+    assert "How to review a day" not in client.post("/settings/guide").text
+    add = client.get("/add").context
+    assert add["site_id"] == "2" and add["context"] == "colon"
+    client.post("/add", data={**form("token"), "context": "egd", "action": "preview"})
+    assert client.get("/add").context["context"] == "colon"

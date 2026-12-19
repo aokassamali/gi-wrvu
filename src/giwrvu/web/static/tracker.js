@@ -311,3 +311,28 @@ document.addEventListener("input", event => {
   const save = document.querySelector("#visit-result button[value=save]");
   if (save) save.disabled = true;
 });
+
+// Keep the destination visible after a save or a direct link to Settings.
+function revealSetting() {
+  const target = document.getElementById(location.hash.slice(1));
+  const group = target?.closest(".settings-group");
+  if (group) {
+    group.open = true;
+    target.scrollIntoView({block:"start"});
+  }
+}
+window.addEventListener("hashchange", revealSetting);
+document.querySelector(".settings-links")?.addEventListener("click", event => {
+  if (event.target.hash === location.hash) revealSetting();
+});
+revealSetting();
+const more = document.querySelector("nav .more");
+document.addEventListener("click", event => {
+  if (more?.open && !more.contains(event.target)) more.open = false;
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && more?.open) {
+    more.open = false;
+    more.querySelector("summary").focus();
+  }
+});

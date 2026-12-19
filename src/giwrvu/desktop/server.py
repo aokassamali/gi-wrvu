@@ -67,7 +67,7 @@ def main():
                     ) as response:
                         if (
                             response.status == 200
-                            and b"GI wRVU tracker" in response.read()
+                            and b"GI Log" in response.read()
                         ):
                             atomic(home / "ready", "ok")
                             return

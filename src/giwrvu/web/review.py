@@ -250,6 +250,23 @@ def _card(row, lines, number, catalog):
         line["flags"] = _flags(json.loads(line["reasons"]))
         if line["dropped"]:
             line["why"] = flag_message(line["drop_reason"])
+        # A dropped line can still need review. Fold only quiet inclusions.
+        line["fold"] = bool(
+            line["dropped"]
+            and line["included_by"]
+            and not line["flags"]
+            and not any(
+                line.get(k)
+                for k in (
+                    "inclusions",
+                    "acknowledge",
+                    "ask_duct",
+                    "ask_count",
+                    "ask_site",
+                    "ask_lesion",
+                )
+            )
+        )
         line["credit"] = (
             _amount(line["wrvu_credited"])
             if line["wrvu_credited"] is not None

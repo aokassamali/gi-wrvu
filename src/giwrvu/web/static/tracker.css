@@ -628,3 +628,46 @@ dialog h2 { margin: 0; font-size: 18px; }
 .welcome progress, .reader-status progress { width: 100%; accent-color: var(--accent); }
 #report + form textarea { display:block; width:100%; margin:8px 0; font:inherit; }
 details summary { color: var(--accent); cursor:pointer; }
+
+/* Daily navigation and the optional Settings sections. */
+.more { position: relative; }
+.more > summary { cursor: pointer; padding: 6px 12px; color: var(--accent); border-radius: 6px; }
+.more[open] > summary, .more a:hover { background: var(--bg); }
+.more > div {
+  position: absolute; right: 0; z-index: 20; top: calc(100% + 4px);
+  display: grid; gap: 2px; width: 186px; padding: 6px;
+  background: var(--card); border: 1px solid var(--line);
+  border-radius: 10px; box-shadow: 0 6px 14px #1c253018;
+}
+.more a { color: var(--ink); padding: 8px 12px; }
+.text-link { color: var(--accent); text-decoration: underline; text-underline-offset: 3px;
+  padding: 6px; border: none; font-size: 13px; background: transparent; }
+.review-help, details.included { color: var(--accent); font-size: 13px; }
+.review-help summary, .included summary { cursor: pointer; width: fit-content; padding: 6px 0; }
+.review-help .hint { margin-top: 5px; }
+.included table { color: var(--ink); }
+.settings-links a { font-size: 14px; color: var(--accent); text-underline-offset: 3px; padding: 4px; }
+.settings-group { margin-block: 10px; border: 1px solid var(--line); background: var(--card); border-radius: 10px; }
+.settings-group > summary { font-size: 17px; font-weight: 620; cursor: pointer; padding: 16px 20px; color: var(--accent); }
+.settings-group > :not(summary) { margin-inline: 20px; }
+.settings-group > summary + p { color: var(--muted); margin-top: 12px; }
+.settings-group > .group { margin-bottom: 6px; font-size: 16px; color: var(--ink); scroll-margin-top: 14px; }
+.settings-group > .group + p, .settings-group .panel > p:first-child { margin-top: 0; }
+.settings-group > .panel { background: #fafbfd; border-radius: 8px; }
+.settings-group > :last-child { margin-bottom: 20px; }
+.settings-group > table { width: calc(100% - 40px); }
+.sharing-status { margin-top: 14px; }
+.sharing-counts { display: flex; flex-wrap: wrap; gap: 16px 32px; }
+.sharing-counts dt { color: var(--muted); font-size: 13px; }
+.sharing-counts dd { margin: 2px 0; font-weight: 600; }
+.sharing-actions { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+.sharing-actions a, .welcome a { color: var(--accent); text-underline-offset: 3px; }
+.consent { display: flex; align-items: baseline; gap: 7px; padding: 14px; background: #eef5fb; border-radius: 8px; font-weight: 600; }
+.consent input { flex: none; }
+.outgoing { margin-bottom: 12px; }
+.outgoing pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 680px) {
+  .settings-group > :not(summary) { margin-inline: 10px; }
+  .more { margin-left: auto; }
+  .more > summary { font-size: 13px; padding: 5px; }
+}

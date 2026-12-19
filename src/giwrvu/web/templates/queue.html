@@ -31,10 +31,11 @@
 {% if not cards %}
   <div class="panel">No cases yet. <a href="/add">Add cases</a> to review your first drafts.</div>
 {% else %}
+  <details class="review-help"><summary>Help</summary>
   <div class="hint">
     {% include "shortcuts.html" %}
     {% include "legend.html" %}
-  </div>
+  </div></details>
   {% for key, label in groups.items() if counts[key] %}
     <h2 class="group">{{ label }} · {{ counts[key] }}</h2>
     {% for card in cards if card.group == key %}

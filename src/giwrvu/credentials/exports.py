@@ -106,7 +106,7 @@ def calendar_file(db):
     lines = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
-        "PRODID:-//GI wRVU tracker//Credentials//EN",
+        "PRODID:-//GI Log//Credentials//EN",
         "CALSCALE:GREGORIAN",
     ]
     rows = db.execute(
