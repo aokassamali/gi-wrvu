@@ -15,7 +15,7 @@ A physician who has never used GI Log can learn it alone in about five minutes, 
 
 ## Out of scope
 
-- An AI chat. The model on the Mac only lists procedures from a note, so chat would need a second large download, would be slow on the 2019 Intel Mac, and could make up billing advice. Look at it again after reading the questions the search could not answer.
+- An AI chat. The model on the Mac only lists procedures from a note, so chat would need a second large download, would be slow on the 2019 Intel Mac, and could make up billing advice.
 - New billing content. The existing Guide entries stay word for word. New pages explain the app, never which code to bill.
 - Videos and any new dependency.
 
@@ -53,18 +53,15 @@ Everything goes out in one release: feedback box, modifier 52, sharing warning, 
 
 ## Milestone 3. Ask how to
 
-- One box: "What do you want to do?" It searches the how-to pages, the Guide and the message table, and shows up to three matches, best first, each opening in place.
-- Plain word matching with the search words from the file, small spelling mistakes and common short forms. No model and no new package. Results are immediate.
-- Billing questions show the Guide entry with its existing line: "Your coding team has the final say."
-- A weak match shows nothing rather than a guess: "I don't have a page for that." with **Send this question to Asad**, which opens the feedback box with her words filled in. She still presses Send, and the identifier check still runs.
-- The question is never saved, logged or put in the page address.
-- It works in the demo, except for sending.
+The box asks “What do you want to do?” Empty input prompts her to enter a question. Every other search shows **Closest pages** with three different how-to titles, best first. All three start closed and open in place. A matching Guide entry appears separately below them and keeps “Your coding team has the final say.”
 
-**Check:** two sets of made-up questions, each with the page it should find.
+**Not what you need?** always follows the results. **Send this question to Asad** opens an unsent feedback draft filled with her words. She can edit it and must choose **Send to Asad** before anything leaves the Mac. The identifier check runs on sending. The demo cannot send. Search uses a local form submission, keeps the question out of storage, logs and page addresses and needs no model or extra package.
 
-- Codex gets 40 questions to build against, in `tests/help_questions.csv`.
-- Another 30 are written separately, kept from Codex and run once at review. At least 26 of the 30 must show the right page in the top three.
-- 10 questions the app cannot answer are also held back. At least 8 must get "I don't have a page for that."
+**Ranking.** Use up to two task matches from the word and phrase search first. Fill the remaining places with the closest different tasks from the samples. Each task's title and search words in `howto.csv` supply two samples. The other examples are in `src/giwrvu/web/howto_samples.csv`. Each row has a question and one or more acceptable page IDs separated by `|`.
+
+Compare words, neighbouring word pairs and three- to five-letter pieces within words. Count each feature once per sample and give rarer features more weight. Use cosine similarity and keep each page's best sample score. Ties follow task order, including when no words overlap.
+
+**Check.** Hold out each of the 193 example questions in turn and recompute the sample weights without it. Count a hit if any listed task appears in the first three. Print both scores. Require at least 96% for words plus samples and 79% for samples alone. Prefer samples alone if the word search gains at most two questions. Check three distinct tasks for arbitrary input, a normal lookup under 100 ms, the empty prompt, the draft, identifier checks and privacy.
 
 ## Milestone 4. Guided tour
 

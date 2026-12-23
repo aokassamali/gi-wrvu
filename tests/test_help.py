@@ -2,17 +2,19 @@
 
 import csv
 import re
-from pathlib import Path
+from time import perf_counter
 
 import pytest
 from fastapi.testclient import TestClient
 from test_desktop_web import appdir, client  # noqa: F401
+from test_web import project  # noqa: F401
 
 from giwrvu.desktop.preview import preview
 from giwrvu.intake import connect
-from giwrvu.web.app import WEB
-from giwrvu.web.help import search
-from giwrvu.web.wording import FLAGS
+from giwrvu.settings import PROJECT_ROOT
+from giwrvu.web.app import WEB, create_app
+from giwrvu.web.guide import Guide
+from giwrvu.web.help import Help, SampleIndex, features, search
 
 TASKS = """
 add-day add-file try-without-saving leave-out card-kinds see-words change-answer
@@ -95,50 +97,122 @@ def test_preview_help_does_not_offer_unavailable_actions(tmp_path):
             assert "installed Mac" in task and 'help-action" href=' not in task
 
 
-def test_all_supplied_questions():
-    with Path(__file__).with_name("help_questions.csv").open(newline="") as f:
-        rows = list(csv.DictReader(f))
-    assert len(rows) == 40
-    missing = []
-    for row in rows:
-        results = search(row["question"])
-        assert len(set(results)) == len(results) <= 3
-        if not set(results).intersection(row["pages"].split("|")):
-            missing.append((row["question"], results))
-    assert missing == []
+@pytest.fixture(scope="module")
+def help_index():
+    return Help(Guide(PROJECT_ROOT / "catalog/learn.csv"))
 
 
-@pytest.mark.parametrize("split", ["practice", "holdout"])
-def test_situations(split):
-    """One of each three situations per task or outside topic was set aside."""
-    with (
-        Path(__file__)
-        .with_name("help_situations.csv")
-        .open(encoding="utf-8", newline="") as f
-    ):
-        cases = [row for row in csv.DictReader(f) if row["split"] == split]
-    assert {r["page"] for r in cases if r["page"]} == set(TASKS.split())
-    assert len({r["question"] for r in cases}) == len(cases)
-    factor = 1 if split == "holdout" else 2
-    for label, total in [("tasks", 51 * factor), ("unanswerable", 18 * factor)]:
-        questions = [r for r in cases if bool(r["page"]) == (label == "tasks")]
-        assert len(questions) == total
-        misses = []
-        for row in questions:
-            results = search(row["question"])
-            assert len(set(results)) == len(results) <= 3
-            found = row["page"] in results if row["page"] else not results
-            if not found:
-                misses.append((row["question"], row["page"], results))
-        print(f"{split} {label} {total - len(misses)}/{total}")
-        assert len(misses) * 10 <= total, misses
+def test_leave_one_out():
+    """Recompute rarity in each fold. Even an identical title must not give it away."""
+    with (WEB / "howto_samples.csv").open(encoding="utf-8", newline="") as f:
+        questions = list(csv.DictReader(f, strict=True))
+    assert list(questions[0]) == ["question", "pages"]
+    assert len({row["question"] for row in questions}) == len(questions) == 193
+    assert {p for row in questions for p in row["pages"].split("|")} == set(
+        TASKS.split()
+    )
+
+    index = Help(Guide(PROJECT_ROOT / "catalog/learn.csv"))
+    samples = index.samples.rows
+    combined = nearest = 0
+    for row in questions:
+        query = row["question"]
+        wanted = set(row["pages"].split("|"))
+        held_out = features(query)
+        rest = [(terms, ids) for terms, ids in samples if terms != held_out]
+        assert len(rest) < len(samples)
+        index.samples = SampleIndex(rest)
+        words_and_samples = index.search(query)
+        samples_only = index.samples.search(query)
+        for results in (words_and_samples, samples_only):
+            assert len(set(results)) == len(results) == 3
+            assert set(results) <= set(TASKS.split())
+        combined += bool(wanted.intersection(words_and_samples))
+        nearest += bool(wanted.intersection(samples_only))
+    total = len(questions)
+    print(f"Words plus samples {combined}/{total} ({combined / total:.1%})")
+    print(f"Samples alone {nearest}/{total} ({nearest / total:.1%})")
+    assert combined / total >= 0.96
+    assert nearest / total >= 0.79
+    assert combined > nearest + 2
+
+
+def test_samples_use_words_pairs_and_pieces_within_words():
+    terms = features("abcde fg")
+    assert {"abcde", "fg", ("abcde", "fg"), "#cde", "#bcde", "#abcde"} <= terms
+    assert "#def" not in terms and ("fg", "abcde") not in terms
+    index = SampleIndex(
+        [
+            (features("reset counter"), ("first", "also-first")),
+            (features("reset hours"), ("second",)),
+            (features("unrelated"), ("last",)),
+        ]
+    )
+    assert set(index.search("countr")[:2]) == {"first", "also-first"}
+
+
+def test_rarity_cosine_and_best_sample_per_page():
+    # The short rare match beats the longer one. Several common matches
+    # for the same page cannot add up to outrank either of them.
+    index = SampleIndex(
+        [
+            ({"rare", "extra"}, ("long",)),
+            ({"rare"}, ("short",)),
+            ({"common"}, ("repeated",)),
+            ({"common", "other"}, ("repeated",)),
+            ({"common", "extra"}, ("repeated",)),
+            ({"common", "other", "extra"}, ("repeated",)),
+        ]
+    )
+    assert index.search("rare common") == ["short", "long", "repeated"]
+
+
+def test_word_hits_have_priority_and_samples_fill_the_open_places(help_index):
+    for question in ("???", "59", "how do I change a count?"):
+        first = help_index.word_matches(question)[:2]
+        nearest = help_index.samples.search(question)
+        expected = first + [p for p in nearest if p not in first]
+        assert help_index.search(question) == expected[:3]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "?",
+        "i",
+        "☃",
+        "asdjqlzxv",
+        pytest.param("??? " * 10000, id="long punctuation"),
+        pytest.param("x" * 10000, id="long word"),
+        "كيف أغير هذا؟",
+        "こんにちは",
+        "请帮我",
+        "why can't I do this",
+        "reset my password",
+        "book a follow up visit for next week",
+        "59",
+        "print",
+    ],
+)
+def test_three_different_tasks_even_without_a_word_match(query):
+    hits = search(query)
+    assert len(hits) == len(set(hits)) == 3
+    assert set(hits) <= set(TASKS.split())
+    assert hits == search(query)
+
+
+def test_local_lookup_time(help_index):
+    start = perf_counter()
+    help_index.search("how do i print the total for this month")
+    assert perf_counter() - start < 0.1
 
 
 @pytest.mark.parametrize("code", ["22", "26", "33", "51", "52", "53", "59"])
-def test_modifier_number_opens_task_and_guide(code):
+def test_modifier_number_opens_task_and_guide(code, help_index):
     ids = search(code)
     assert "modifiers" in ids
-    assert any(key.startswith("entry-") and code in key.split("-") for key in ids)
+    guide = help_index.guide_match(code)
+    assert guide and code in guide.id.split("-")
 
 
 @pytest.mark.parametrize("code", ["62", "80", "82"])
@@ -172,29 +246,21 @@ def test_quantity_can_be_a_correction_without_a_noun(amount):
         ("we couldn't finish", "unfinished-exam"),
     ],
 )
-def test_context_does_not_turn_a_clock_into_a_modifier_or_count(story, wanted):
+def test_context_does_not_turn_a_clock_into_a_modifier_or_count(
+    story, wanted, help_index
+):
     question = (
         f"on wednesday around 10:52 we were doing an ercp with a stent and {story}"
     )
     hits = search(question)
     assert wanted in hits
     assert "change-count" not in hits
-    assert not any("entry-52" in key for key in hits) or wanted == "unfinished-exam"
+    guide = help_index.guide_match(question)
+    assert not guide or "entry-52" not in guide.id or wanted == "unfinished-exam"
 
 
 def test_visit_is_for_done_work():
     assert "log-visit" in search("record a follow up visit from yesterday")
-    assert search("book a follow up visit for next week") == []
-    assert search("book a follow up") == []
-
-
-@pytest.mark.parametrize(
-    "event", ["consult", "case", "visit", "procedure", "clinic", "call shift"]
-)
-def test_future_work_cannot_be_scheduled_in_the_log(event):
-    assert search(f"push the upcoming {event} to a later slot") == []
-    assert search(f"can we shift friday's {event} to the morning") == []
-    assert search(f"when does my next {event} start") == []
 
 
 @pytest.mark.parametrize(
@@ -213,8 +279,6 @@ def test_time_words_also_describe_log_tasks(query, page):
 
 
 def test_general_words_need_an_object():
-    assert not search("why can't I do this")
-    assert not search("what should i fix")
     assert "reopen" in search("need to fix an old case")
     assert "add-procedure" in search("there should be another line for the second part")
     assert "leave-out" in search("what patient information should i take out")
@@ -280,62 +344,52 @@ def test_task_instructions_explain_choices_and_locations():
         ("why are these bundled", "entry-the-plain-exam-is-included"),
     ],
 )
-def test_paraphrases_and_spelling(query, wanted):
-    assert wanted in search(query)
+def test_paraphrases_and_spelling(query, wanted, help_index):
+    if wanted.startswith("entry-"):
+        guide = help_index.guide_match(query)
+        assert guide and guide.id == wanted
+    else:
+        assert wanted in search(query)
 
 
-@pytest.mark.parametrize(
-    "query",
-    [
-        "",
-        "help",
-        "what do I do",
-        "can I change it",
-        "how to cook an egg",
-        "track my stock portfolio",
-        "reschedule tomorrow's endoscopy appointment",
-        "reset my password",
-        "print new business cards",
-        "which antibiotic should I prescribe",
-        "how do I add a new patient",
-        "what is the weather this week",
-        "file an insurance claim",
-        "how to change the font size",
-        "can i send a fax",
-        "where do i save my parking permit",
-        "open an email attachment",
-        "can I sync to another device",
-        "how can I change my name",
-        "who should I call for a ride",
-        "how do I add a credit card",
-        "can I edit my billing address",
-        "will Medicare pay for this",
-        "how do I add photos to a case",
-        "how can I log out",
-        "when should my patient come back",
-        "how do I change the keyboard layout",
-        "can I use a different browser",
-        "how do I call a patient",
-        "how do I get into my account",
-        "can I schedule a colonoscopy",
-        "what treatments can I use for pain",
-    ],
-)
-def test_unrelated_or_too_vague(query):
-    assert search(query) == []
-
-
-def test_guide_and_messages_in_place(appdir):  # noqa: F811
+@pytest.mark.parametrize("question", ["", "  ", "\t\n"])
+def test_empty_input_asks_for_a_question(appdir, question):  # noqa: F811
+    assert search(question) == []
     with client(appdir) as web:
-        result = web.post("/help", data={"question": "what does modifier 59 mean"})
-        matches = result.text.split('id="results"')[1].split("</section>")[0]
-        assert "Your coding team has the final say." in matches
-        assert "59 or XS" in matches and "<details" in matches
-        msg = FLAGS["needs:unmapped"]
-        result = web.post(
-            "/help", data={"question": msg.sentence.replace("{phrase}", "your words")}
-        )
-        assert msg.action in result.text.split('id="results"')[1].split("</section>")[0]
+        result = web.post("/help", data={"question": question})
+        assert "Enter a question" in result.text
+        assert "Closest pages" not in result.text
+        assert "Send this question to Asad" not in result.text
+
+
+def test_closest_pages_are_collapsed_with_guide_and_feedback_below(appdir):  # noqa: F811
+    with client(appdir) as web:
+        for question in ("what does modifier 59 mean", "print my cases", "zzzzqqqq"):
+            result = web.post("/help", data={"question": question})
+            matches = result.text.split('id="results"')[1].split("</section>")[0]
+            tasks = result.context["matches"]
+            assert [p.id for p in tasks] == search(question)
+            assert matches.count("Closest pages") == 1
+            assert len(tasks) == 3 and all(p.steps for p in tasks)
+            assert not re.search(r"<details[^>]*\bopen\b", matches)
+            headings = re.findall(r"<summary>([^<]+)", matches)
+            assert [h.strip() for h in headings[:3]] == [p.title for p in tasks]
+            assert matches.index("</details>") < matches.index("Not what you need?")
+            assert matches.index("Not what you need?") < matches.index(
+                "Send this question to Asad"
+            )
+            assert 'action="/help/feedback" method="post"' in matches
+            assert f'name="question" value="{question}"' in matches
+            if "59" in question:
+                assert len(headings) == 4 and "59 or XS" in headings[-1]
+                assert "Your coding team has the final say." in matches
+                assert matches.index("59 or XS") < matches.index("Not what you need?")
+            else:
+                assert len(headings) == 3
+            draft = web.post("/help/feedback", data={"question": question})
+            assert question in draft.text and "Send to Asad" in draft.text
+        with connect(appdir.db) as db:
+            assert not db.execute("SELECT * FROM feedback_messages").fetchall()
 
 
 def test_ask_is_private_until_feedback_is_explicitly_sent(appdir, caplog):  # noqa: F811
@@ -343,7 +397,7 @@ def test_ask_is_private_until_feedback_is_explicitly_sent(appdir, caplog):  # no
     with client(appdir) as web:
         result = web.post("/help", data={"question": question})
         assert result.url.query == b"" and question not in result.text
-        assert "I don't have a page for that." in result.text
+        assert "Closest pages" in result.text
         assert "Send this question to Asad" in result.text
         draft = web.post("/help/feedback", data={"question": question})
         assert (
@@ -359,6 +413,17 @@ def test_ask_is_private_until_feedback_is_explicitly_sent(appdir, caplog):  # no
     for path in appdir.home.rglob("*"):
         if path.is_file():
             assert b"Chartreusequartz" not in path.read_bytes()
+
+
+def test_source_help_offers_a_draft_but_cannot_send(project):  # noqa: F811
+    root, database = project
+    with TestClient(create_app(database, root=root)) as web:
+        question = {"question": "how do i print a month"}
+        result = web.post("/help", data=question)
+        assert "Send this question to Asad" in result.text
+        draft = web.post("/help/feedback", data=question)
+        assert question["question"] in draft.text and "installed Mac" in draft.text
+        assert "Send to Asad" not in draft.text
 
 
 def test_usage_does_not_record_ask_or_tour_in_demo(appdir):  # noqa: F811

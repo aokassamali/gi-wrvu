@@ -1,19 +1,58 @@
-"""In-memory lookup over the same tasks, Guide and messages shown on screen."""
+"""Local lookup over the public tasks, examples and Guide. Never cache a question."""
 
 import csv
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from difflib import get_close_matches
 from functools import lru_cache
-from math import log
+from itertools import pairwise
+from math import fsum, log, sqrt
 from pathlib import Path
 
 from giwrvu.settings import PROJECT_ROOT
 from giwrvu.web.guide import Guide
-from giwrvu.web.wording import FLAGS, UNKNOWN
 
 HOWTO = Path(__file__).with_name("howto.csv")
+SAMPLES = HOWTO.with_name("howto_samples.csv")
+
+
+def features(text):
+    """Count a word, adjacent pair or fragment at most once per sample."""
+    words = re.findall(r"[^\W_]+", text.casefold().replace("’", "").replace("'", ""))
+    pieces = {
+        "#" + word[i : i + size]
+        for word in words
+        for size in (3, 4, 5)
+        for i in range(len(word) - size + 1)
+    }
+    return set(words) | set(pairwise(words)) | pieces
+
+
+class SampleIndex:
+    def __init__(self, rows):
+        self.rows = rows
+        frequency = Counter(term for terms, _ in rows for term in terms)
+        # Both vectors use the same inverse document frequency, so each
+        # shared feature contributes its squared weight to the dot product.
+        self.squared_idf = {
+            term: log(1 + len(rows) / count) ** 2 for term, count in frequency.items()
+        }
+        self.lengths = [self.length(terms) for terms, _ in rows]
+
+    def length(self, terms):
+        return sqrt(fsum(self.squared_idf[t] for t in terms)) or 1
+
+    def search(self, question):
+        query = features(question) & self.squared_idf.keys()
+        length = self.length(query)
+        scores = {}
+        for (terms, pages), norm in zip(self.rows, self.lengths):
+            dot = fsum(self.squared_idf[t] for t in query & terms)
+            similarity = dot / (length * norm)
+            for page in pages:
+                scores[page] = max(scores.get(page, 0), similarity)
+        # Stable sort breaks ties (including no shared words) in task order.
+        return sorted(scores, key=scores.get, reverse=True)[:3]
 
 
 def vocabulary(text):
@@ -49,25 +88,6 @@ date small old little form leave detail error place type before original
 bill track chart email test keyboard whether appointment pay mac unable fix
 """)
 
-# A strong task word can still refer to a different system or someone's records.
-OUTSIDE = vocabulary("""
-colleague coworker partner teammate staff
-epic cerner ehr quickbooks outlook payroll insurance portal formula pivot
-prescribe prescription medication medicine drug antibiotic treatment dose symptom diagnosis pain
-scheduling reschedule booking rota roster
-password passcode username login authentication subscription
-wifi bluetooth ipad iphone android macos printer monitor battery touchscreen
-""")
-OTHER_OWNER = re.compile(
-    r"\b(?:someone|somebody|anyone|everyone) else|"
-    r"\b(?:other|another) (?:doctor|physician|user|provider|person|group)"
-)
-EVENTS = vocabulary(
-    "visit case appointment procedure clinic consult follow followup slot shift call rounds"
-)
-RESCHEDULE = vocabulary("move swap shift trade delay push postpone switch rearrange")
-FUTURE = vocabulary("tomorrow tomorrows next upcoming scheduled")
-TIME_WORDS = vocabulary("time start slot date day hour morning afternoon evening")
 NUMBERS = vocabulary(
     "one two three four five six seven eight nine ten eleven twelve dozen"
 )
@@ -82,122 +102,25 @@ CLOCK_OR_DATE = re.compile(
     r"\b(?:\d{1,2}:\d\d(?:\s*[ap]m)?|\d{1,2}\s*[ap]m|\d{1,4}[/-]\d{1,2}[/-]\d{1,4})\b"
 )
 CODE_SHAPE = re.compile(r"(?:cpt)?(?:\d{5}|[a-z]\d{4}|\d{4}[a-z])")
-FORMS = {
-    "wrvus": "wrvu",
-    "rvus": "wrvu",
-    "rvu": "wrvu",
-    "cpt": "code",
-    "appt": "appointment",
-    "ptp": "ncci",
-    "macbook": "mac",
-    "couldnt": "unable",
-    "cant": "unable",
-    "cannot": "unable",
-    "paying": "payment",
-    "payments": "payment",
-    "reimbursed": "reimbursement",
-    "confirmed": "confirm",
-    "confirming": "confirm",
-    "counting": "count",
-    "saved": "save",
-    "saving": "save",
-    "adding": "add",
-    "moving": "move",
-    "changing": "change",
-    "editing": "edit",
-    "deleted": "delete",
-    "sharing": "share",
-    "shared": "share",
-    "using": "use",
-    "pasted": "paste",
-    "missed": "miss",
-    "missing": "miss",
-    "answered": "answer",
-    "approved": "approve",
-    "editable": "edit",
-    "completed": "complete",
-    "stopping": "stop",
-    "covered": "cover",
-    "covering": "cover",
-    "crashed": "crash",
-    "abandoned": "abandon",
-    "decided": "decide",
-    "added": "add",
-    "recognized": "recognize",
-    "originally": "original",
-    "counted": "count",
-    "picked": "pick",
-    "suggested": "suggestion",
-    "wrote": "write",
-    "replacing": "replace",
-    "forgotten": "forgot",
-    "written": "write",
-    "expiry": "expire",
-    "expiration": "expire",
-    "renewing": "renew",
-    "spelling": "spell",
-    "abbreviations": "abbreviation",
-    "shorthand": "abbreviation",
-    "acronym": "abbreviation",
-    "restore": "recover",
-    "undoing": "undo",
-    "accidentally": "accident",
-    "phrases": "phrase",
-    "cases": "case",
-    "answers": "answer",
-    "entries": "entry",
-    "numbers": "number",
-    "units": "unit",
-    "codes": "code",
-    "hrs": "hours",
-    "earned": "earn",
-    "recalculating": "recalculate",
-    "recalculation": "recalculate",
-    "bundled": "included",
-    "bundling": "included",
-    "bundle": "included",
-    "includes": "included",
-    "colour": "color",
-    "colours": "color",
-    "fees": "fee",
-    "sending": "send",
-    "misses": "miss",
-    "received": "receive",
-    "gets": "receive",
-    "mistakenly": "mistake",
-    "dropped": "drop",
-    "accepted": "accept",
-    "skipped": "skip",
-    "downloading": "download",
-    "importing": "import",
-    "printing": "print",
-    "printed": "print",
-    "billing": "bill",
-    "grey": "gray",
-    "grayed": "gray",
-    "greyed": "gray",
-    "expired": "expire",
-}
 
 
 def tokens(text):
-    text = text.lower().replace("’", "").replace("'", "")
-    text = CLOCK_OR_DATE.sub(" ", text)
-    text = text.replace("×", "x")
-    text = re.sub(r"\bback[ -]up\b", "backup", text)
+    text = text.casefold().replace("’", "").replace("'", "").replace("×", "x")
+    text = re.sub(r"\bback[ -]up\b", "backup", CLOCK_OR_DATE.sub(" ", text))
     return re.findall("[a-z0-9]+", text)
 
 
 def normal(word):
-    if word in FORMS:
-        return FORMS[word]
-    if len(word) > 4 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
-        return word[:-1]
-    return word
+    """Fold common inflections for word matching. Samples keep the endings."""
+    if word in {"bundle", "bundled", "bundling", "includes"}:
+        word = "included"
+    if word in {"rvus", "rvu"}:
+        return "wrvu"
+    return re.sub(r"(?<=[a-z]{3})(?:ing|ed|(?<![siu])s)$", "", word)
 
 
 def words(text):
-    return {normal(w) for w in tokens(text)} - STOP
+    return {normal(w) for w in tokens(text) if w not in STOP}
 
 
 NEGATIVE = vocabulary(
@@ -215,85 +138,23 @@ def phrase(parts):
     )
 
 
-def scheduling(subject):
-    """Distinguish arranging future work from correcting the record of a past day."""
-    if "schedule" in subject and "fee" not in subject:
-        return True
-    if not subject & EVENTS:
-        return False
-    if subject & {"book", "cancel"}:
-        return True
-    if "call" in subject and subject & {"who", "whos", "trade", "swap", "switch"}:
-        return True
-    if "appointment" in subject and subject & {"next", "move", "when"}:
-        return True
-    if (
-        subject & FUTURE
-        and subject & TIME_WORDS
-        and subject & {"change", "when", "what"}
-    ):
-        return True
-    # A shift can itself be the event ("my shift"), not a request to move it.
-    moving = subject & RESCHEDULE - {"shift"}
-    if "shift" in subject and subject & (EVENTS - {"shift"}):
-        moving.add("shift")
-    return bool(moving and subject & (FUTURE | (WHEN - {"yesterday", "yesterdays"})))
-
-
-def outside_scope(parts, subject):
-    """Check the subject before a familiar task word can outweigh it."""
-    text = " ".join(parts)
-    if subject & OUTSIDE or OTHER_OWNER.search(text) or scheduling(subject):
-        return True
-    if "account" in subject and "account number" not in text:
-        return True
-    if re.search(r"\b(?:log|sign) (?:in|out)\b", text):
-        return True
-    if subject & {"sync", "connect", "pair"} and subject & {
-        "phone",
-        "tablet",
-        "keyboard",
-        "mouse",
-    }:
-        return True
-
-    # The log cannot advise on patient care.
-    if "patient" in subject and subject & {
-        "contact",
-        "call",
-        "email",
-        "return",
-        "come",
-    }:
-        return True
-    if subject & {"soon", "often"} and subject & {"repeat", "another", "return"}:
-        return True
-    if (
-        "should" in subject
-        and subject & {"give", "take", "order", "many", "much"}
-        and not subject & {"modifier", "code", "off", "out"}
-    ):
-        return True
-    return bool(re.search(r"\b(?:medicare|payer) (?:pay|cover)\b", text))
-
-
 def describes_count(parts):
     """Recognise quantities without a list of devices or procedures."""
-    quantities = 0
-    for i, word in enumerate(parts):
-        if re.fullmatch(r"x\d{1,2}|\d{1,2}x", word):
-            return True
-        if not (word in NUMBERS or re.fullmatch(r"\d{1,2}", word)):
-            continue
-        following = parts[i + 1] if i + 1 < len(parts) else ""
-        if following in MEASURES:
-            continue
-        quantities += 1
-        if following.isalpha() and following not in NOT_OBJECTS:
-            return True
-        if word not in {"one", "1"} and following == "of":
-            return True
-    return quantities >= 2 and bool(CONTRAST.intersection(parts))
+    if any(re.fullmatch(r"x\d{1,2}|\d{1,2}x", w) for w in parts):
+        return True
+    quantities = [
+        (number, noun)
+        for number, noun in pairwise([*parts, ""])
+        if (number in NUMBERS or re.fullmatch(r"\d{1,2}", number))
+        and noun not in MEASURES
+    ]
+    if len(quantities) >= 2 and CONTRAST.intersection(parts):
+        return True
+    return any(
+        (noun.isalpha() and noun not in NOT_OBJECTS)
+        or (noun == "of" and number not in {"one", "1"})
+        for number, noun in quantities
+    )
 
 
 @dataclass(frozen=True)
@@ -317,6 +178,10 @@ class Help:
         self.phrases = {}
         self.frequency = Counter()
         self.modifiers = {code.lower(): key for code, key in guide.modifiers.items()}
+        for title, key in guide.titles.items():
+            prefix, separator, _ = title.partition(":")
+            if separator and re.fullmatch(r"\d\d", prefix):
+                self.modifiers[prefix] = key
         sections = {
             name: f"section-{i}" for i, name in enumerate(guide.sections, start=1)
         }
@@ -325,18 +190,10 @@ class Help:
             "modifiers": sections.get("modifiers"),
             "unfinished-exam": guide.modifiers.get("53"),
             "hospital-value": guide.modifiers.get("52"),
-            "more-complex": next(
-                (
-                    anchor
-                    for title, anchor in guide.titles.items()
-                    if title.startswith("22:")
-                ),
-                None,
-            ),
+            "more-complex": self.modifiers.get("22"),
             "log-visit": guide.visit_levels,
         }
-        if related["more-complex"]:
-            self.modifiers["22"] = related["more-complex"]
+        samples = []
         with HOWTO.open(encoding="utf-8", newline="") as f:
             for row in csv.DictReader(f, strict=True):
                 page = Page(
@@ -350,115 +207,76 @@ class Help:
                 )
                 self.groups[row["group"]].append(page)
                 self.add(page, row["search_words"])
-        for chapter, entries in guide.sections.items():
+                for text in (page.title, row["search_words"]):
+                    samples.append((features(text), (page.id,)))
+        with SAMPLES.open(encoding="utf-8", newline="") as f:
+            for row in csv.DictReader(f, strict=True):
+                samples.append((features(row["question"]), row["pages"].split("|")))
+        self.samples = SampleIndex(samples)
+        for entries in guide.sections.values():
             for entry in entries:
                 self.add(
-                    Page(entry.anchor, entry.title, "Guide", entry.body, entry.example),
-                    chapter,
+                    Page(entry.anchor, entry.title, "Guide", entry.body, entry.example)
                 )
-        for key, msg in [*FLAGS.items(), ("other", UNKNOWN)]:
-            self.add(
-                Page(
-                    "message-" + key.replace(":", "-"),
-                    msg.sentence.replace("{phrase}", "your words"),
-                    "Case message",
-                    msg.action,
-                )
-            )
 
     def add(self, page, keywords=""):
         self.pages[page.id] = page
-        title = words(page.title)
-        # The first field is a bag of search words. Each following field is a
-        # short expression such as "signed off", matched in word order.
         keywords, *hints = keywords.split("|")
         self.phrases[page.id] = {
             f" {key} " for hint in hints if (key := phrase(tokens(hint)))
         }
-        tags = words(keywords)
-        # Repeated instructions such as "save" and "leave out patient
-        # information" should not turn up every task in the app.
-        steps = words(" ".join(page.steps)) - BROAD
-        terms = title | tags | words(page.body + " " + page.example) | steps
+        title, tags = words(page.title), words(keywords)
+        terms = title | tags | words(page.body + " " + page.example)
+        terms |= words(" ".join(page.steps)) - BROAD
         self.index[page.id] = (title, tags, terms)
         self.frequency.update(terms)
 
-    def query_words(self, parts):
-        query = set()
-        for word in {normal(w) for w in parts} - STOP:
-            if word not in self.frequency and 5 <= len(word) <= 24:
-                close = get_close_matches(word, self.frequency, n=1, cutoff=0.85)
-                if close:
-                    word = close[0]
-            query.add(word)
-        return query
-
-    def search(self, question):
-        question = question[:2000]
+    def word_matches(self, question, *, guide=False):
         parts = tokens(question)
-        subject = set(parts) | {normal(w) for w in parts}
-        if outside_scope(parts, subject):
-            return []
-
-        # Bare numbers are navigation hints, never code recommendations.
-        if len(parts) == 1:
-            item = parts[0]
-            if re.fullmatch(r"\d\d", item) or item in self.modifiers:
-                return ["modifiers"] + (
-                    [self.modifiers[item]] if item in self.modifiers else []
-                )
         cues = set()
-        if any(CODE_SHAPE.fullmatch(w) for w in parts):
-            cues.add("fix-code")
-        if describes_count(parts):
-            cues.add("change-count")
-        if (
-            "case" in subject
-            and subject & {"tomorrow", "later"}
-            and subject & {"review", "work", "check", "finish", "decide", "handle"}
-        ):
-            cues.add("set-aside")
+        if guide:
+            for word in parts:
+                if word in self.modifiers:
+                    return [self.modifiers[word]]
+        else:
+            if len(parts) == 1 and (
+                re.fullmatch(r"\d\d", parts[0]) or parts[0] in self.modifiers
+            ):
+                return ["modifiers"]
+            if any(CODE_SHAPE.fullmatch(w) for w in parts):
+                cues.add("fix-code")
+            if describes_count(parts):
+                cues.add("change-count")
+
         sentence = f" {phrase(parts)} "
-        query = self.query_words(parts)
-        billing = re.search(
-            r"\b(mean|meaning|explain|use|why|bill|billing)\b", question, re.IGNORECASE
-        )
-        named_entries = {
-            self.modifiers[word] for word in query if word in self.modifiers
-        }
-        ranked = []
+        query = words(question)
+        scores = {}
         for key, (title, tags, terms) in self.index.items():
-            guide = self.pages[key].kind == "Guide"
-            # A request to bill can retrieve an existing Guide explanation.
-            # The verb by itself supplies no evidence for a particular entry.
-            topic = query - {"bill"} if guide else query
-            hits = topic & terms
-            anchors = hits & (title | tags)
-            cue = key in cues or any(hint in sentence for hint in self.phrases[key])
-            # Look for a distinctive word or a phrase naming the action.
-            # Extra words never subtract points, even when the device is unfamiliar.
-            if not (cue or key in named_entries or anchors - BROAD):
+            if (self.pages[key].kind == "Guide") != guide:
                 continue
-            # Rare terms carry more weight than words shared by many pages.
-            # Words from the instructions are weaker than titles or search words.
-            score = sum(
+            # Generic words support an explicit title, keyword or phrase match.
+            hint = any(h in sentence for h in self.phrases[key])
+            if key not in cues and not hint and not (query & (title | tags) - BROAD):
+                continue
+            score = fsum(
                 (1.4 if w in title else 1 if w in tags else 0.35)
                 * (0.35 if w in BROAD else 1)
                 * log(1 + len(self.pages) / self.frequency[w])
-                for w in sorted(hits)
+                for w in query & terms
             )
-            # A short phrase is worth about two specific words. A code or
-            # quantity pattern is even stronger than that phrase.
-            if key in cues:
-                score += 10
-            elif cue:
-                score += 6
-            if guide and billing:
-                score *= 1.6
-            if score >= 1.8 or key in named_entries:
-                ranked.append((score, key))
-        ranked.sort(key=lambda match: match[0], reverse=True)
-        return [key for score, key in ranked[:3] if score >= ranked[0][0] * 0.32]
+            scores[key] = score + (10 if key in cues else 6 if hint else 0)
+        return sorted(scores, key=scores.get, reverse=True)
+
+    def guide_match(self, question):
+        entries = self.word_matches(question, guide=True)
+        return self.pages[entries[0]] if entries else None
+
+    def search(self, question):
+        question = question.strip()[:2000]
+        if not question:
+            return []
+        first = self.word_matches(question)[:2]
+        return list(dict.fromkeys(first + self.samples.search(question)))[:3]
 
 
 @lru_cache(maxsize=1)
@@ -467,5 +285,5 @@ def _catalog():
 
 
 def search(question):
-    """Return up to three page IDs. Only the public index is cached."""
+    """Return three task IDs for a non-empty question. Only the public index is cached."""
     return _catalog().search(question)
