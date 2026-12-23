@@ -7,6 +7,7 @@
   </div>
   {% if desktop.demo %}
     <p>Leave the demo first to give feedback.</p>
+    {% if text %}<label>Your question<textarea readonly rows="4">{{ text }}</textarea></label>{% endif %}
   {% elif result %}
     <p role="status">
       {% if result == "sent" %}Sent to Asad, encrypted.

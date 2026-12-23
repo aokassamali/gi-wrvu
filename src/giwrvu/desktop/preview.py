@@ -30,7 +30,31 @@ def preview(folder):
             "Try the new Review screen with made-up cases. Choose Later, then Try demo.",
         ],
     }
-    return session(Desktop(store, folder, options, lambda: None))
+    desktop = Desktop(store, folder, options, lambda: None)
+    app = session(desktop)
+    practice = session(
+        Desktop(Store(folder), folder, {"preview": True, "demo": True}, lambda: None)
+    )
+    desktop.preview_tour = practice.state.desktop.tour
+    app.add_middleware(PracticeSwitch, practice=practice)
+    return app
+
+
+class PracticeSwitch:
+    """The preview stays in one process. Keep each app bound to its own database."""
+
+    def __init__(self, app, practice):
+        self.app = app
+        self.practice = practice
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "lifespan":
+            async with self.practice.router.lifespan_context(self.practice):
+                await self.app(scope, receive, send)
+        elif self.practice.state.desktop.tour.active:
+            await self.practice(scope, receive, send)
+        else:
+            await self.app(scope, receive, send)
 
 
 def serve(port):

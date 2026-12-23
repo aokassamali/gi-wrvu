@@ -139,7 +139,7 @@ document.addEventListener("htmx:afterSwap", () => {
   document.querySelector(".warning, [role=alert]")?.focus();
 });
 
-function showPanel(card, name, toggle = false) {
+function showPanel(card, name, toggle = false, focus = true) {
   const button = card.querySelector('[data-toggle="' + name + '"]');
   if (!button) return;
   card.querySelector(".compact").open = true;
@@ -150,7 +150,7 @@ function showPanel(card, name, toggle = false) {
     panel.hidden = control !== button || !opening;
     control.setAttribute("aria-expanded", String(!panel.hidden));
     if (control.dataset.toggle === "edit") control.textContent = panel.hidden ? "Edit" : "Done editing";
-    if (!panel.hidden) {
+    if (!panel.hidden && focus) {
       panel.scrollIntoView({block: "nearest"});
       panel.querySelector("input[name=reason], [data-procedure], button:enabled")?.focus();
     }
@@ -310,6 +310,11 @@ function activateQueue() {
   const queue = document.getElementById("queue");
   if (!queue) return;
   queue.querySelectorAll(".card").forEach(lightQuestion);
+  if (document.getElementById("tour")) {
+    const editor = queue.querySelector("[data-tour-reset]");
+    if (editor) showPanel(editor.closest(".card"), "edit", false, false);
+    return;
+  }
   if (queue.querySelector("[role=alert]")) return;
   const card = document.getElementById(queue.dataset.focus);
   const move = queue.dataset.move;

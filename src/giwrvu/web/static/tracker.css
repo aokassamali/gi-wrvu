@@ -643,8 +643,7 @@ details summary { color: var(--accent); cursor:pointer; }
 .text-link { color: var(--accent); text-decoration: underline; text-underline-offset: 3px;
   padding: 6px; border: none; font-size: 13px; background: transparent; }
 @media (max-width: 760px) {
-  nav.wrap:has(.give-feedback) .brand { order: -2; flex: 1 0 60%; width: auto; margin-right: 0; }
-  nav.wrap .give-feedback { order: -1; font-size: 13px; }
+  nav.wrap .give-feedback { font-size: 13px; }
 }
 #message ~ .consent { margin-top: 16px; }
 .review-help, details.included { color: var(--accent); font-size: 13px; }
@@ -822,3 +821,54 @@ details summary { color: var(--accent); cursor:pointer; }
 }
 
 .cms-terms { max-height: 22rem; overflow: auto; white-space: pre-line; padding: 1rem; border: 1px solid var(--line); margin-bottom: 1rem; }
+
+/* Local Help and the practice tour */
+.help-center { max-width: 780px; margin: 8px auto 38px; }
+.help-center h2, .tour-offer h2, .tour h2 { font-size: 19px; margin: 0; }
+.help-center > h2, .help-center > h3, #results h2 { margin: 24px 0 10px; }
+.help-center > h3 { font-size: 17px; }
+.ask-how { border-color: #b8cde1; }
+.ask-how label { display: block; color: var(--ink); font-size: 20px; font-weight: 600; }
+.ask-how p { margin: 4px 0 14px; }
+.ask-how > div, .tour-progress, .help-actions, .tour-controls {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px;
+}
+.ask-how input { flex: 1; min-width: 0; font-size: 16px; }
+.ask-how input, .ask-how button, .help-action { min-height: 44px; }
+.help-action {
+  display: inline-flex; align-items: center; padding: 8px 14px; border-radius: 7px;
+  background: var(--accent); color: white; font-weight: 600; text-decoration: none;
+}
+.help-action:hover { text-decoration: underline; }
+.howto { background: white; border: 1px solid var(--line); margin-top: 6px; border-radius: 8px; }
+.howto > summary { color: var(--accent); font-weight: 550; padding: 13px 16px; cursor: pointer; }
+.howto[open] { border-color: #a5bfd9; }
+.howto[open] > summary { background: #f3f7fc; border-radius: 8px 8px 0 0; }
+.howto > summary small { color: var(--muted); margin-left: 8px; }
+.howto > div { padding: 0 18px 18px; overflow-wrap: anywhere; }
+.howto ol { padding-left: 1.35em; }
+.howto li { margin: 9px 0; padding-left: 5px; line-height: 1.55; }
+.howto li::marker { font-weight: 600; color: var(--accent); }
+.tour-offer, .tour { margin: 16px auto; padding: 16px 20px; max-width: 780px; background: #f5faff; border-color: #acc8e1; }
+.tour-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.tour-offer div { flex: 1 1 260px; }
+.tour-offer p { margin: 4px 0 0; }
+.tour-progress { margin-bottom: 6px; color: var(--accent); font-size: 14px; }
+.tour-progress progress { width: 90px; height: 8px; accent-color: var(--accent); }
+.tour-progress form, .tour-controls button:last-child { margin-left: auto; }
+.tour p { margin: 5px 0 10px; line-height: 1.5; }
+.tour-controls { margin-top: 10px; gap: 6px; }
+.tour .tour-controls button, .tour .tour-progress button { min-height: 38px; font-size: 14px; padding: 6px 10px; }
+.tour .tour-progress button { background: transparent; border: 0; color: var(--accent); text-decoration: underline; }
+.tour .tour-controls button:last-child { color: var(--accent); }
+.tour + #queue :is(.review-top, .case-actions) { position: static; }
+.tour + #queue .look summary span:last-child { flex-shrink: 0; }
+@media (max-width: 760px) {
+  nav.wrap:has(.help-link) .brand { order: -2; flex: 1 0 42%; margin: 0; width: auto; }
+  nav.wrap:has(.help-link)::before { content: ""; order: -1; flex-basis: 100%; }
+  nav.wrap .help-link, nav.wrap .give-feedback { order: -2; }
+  .help-center .panel, .tour, .tour-offer { padding: 12px; }
+  .tour p { font-size: 15px; }
+  .howto > summary { padding: 13px 12px; }
+  .howto > div { padding-inline: 12px; }
+}

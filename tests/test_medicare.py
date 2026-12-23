@@ -3,7 +3,7 @@
 import json
 import re
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from io import BytesIO
 from urllib.request import Request
 from zipfile import BadZipFile, ZipFile
@@ -428,6 +428,50 @@ def test_manual_picker_and_deadlines_without_permission(site, store, monkeypatch
         assert "Medicare files are missing for 2027Q2" in result.text
 
 
+def test_help_opens_medicare_and_manual_import_without_a_warning(
+    site, store, monkeypatch
+):
+    monkeypatch.setenv("GI_LOG_FIXTURES", "offline")
+    state = installed(store)
+    with TestClient(create_app(store.db, desktop=state)) as web:
+        job = state.medicare
+        accept(job)
+        help_page = (
+            web.get("/help").text.split('id="medicare-files"')[1].split("</details>")[0]
+        )
+        assert 'href="/settings#medicare-files"' in help_page
+        settings = web.get("/settings#medicare-files").text
+        assert "Medicare files are missing" not in settings
+        section = settings.split('id="medicare-files"')[1]
+        assert "Review licence and change choice" in section
+        result = web.post(
+            "/desktop/medicare/licence",
+            data={
+                "choice": "decline",
+                "digest": job.state["digest"],
+            },
+        )
+        section = result.text.split('id="medicare-files"')[1]
+        assert "Declined" in section
+        assert "Open CMS links and import from Downloads" in section
+        assert 'action="/desktop/medicare/downloads"' in section
+        picker = web.post("/desktop/medicare/downloads")
+        assert "Choose ZIPs in Downloads" in picker.text
+        assert "Import selected files" in picker.text
+        result = web.post(
+            "/desktop/reference",
+            files=[
+                ("files", (name, data, "application/zip"))
+                for name, data in bundle(1, amount="3.00").items()
+            ],
+        )
+        assert result.url.path == "/settings"
+        assert (
+            "Medicare files updated for January to March 2027"
+            in result.text.split('id="medicare-files"')[1]
+        )
+
+
 def test_same_hash_renamed_fee_and_revised_unit_check(site, store):
     job = Medicare(installed(store), review(store))
     accept(job)
@@ -596,13 +640,27 @@ def test_installed_preview_reversal_and_real_service_month_checks(site, store):
     count = len(store.backups())
     with TestClient(create_app(store.db, desktop=installed(store))) as web:
         path = "/settings/recalculate"
-        assert "2027-04" in web.get(path).text
+        task = web.get("/help").text.split('id="past-months"')[1].split("</details>")[0]
+        assert f'href="{path}"' in task
+        assert f'href="{path}">Recalculate past months' in web.get("/settings").text
+        choose = web.get(path)
+        for label in ("Fee schedule release", "Months", "2027-04", "Preview totals"):
+            assert label in choose.text
         fields = {"months": "2027-04", "target": "RVU27B"}
         page = web.post(path, data=fields)
-        assert "+1.00" in page.text
+        for label in (
+            "Old total",
+            "New total",
+            "Difference",
+            "+1.00",
+            "Confirm recalculation",
+        ):
+            assert label in page.text
         assert dump(store) == before and len(store.backups()) == count
         token = re.search('name="confirm" value="([^"]+)"', page.text)[1]
-        assert web.post(path, data=dict(fields, confirm=token)).is_success
+        saved = web.post(path, data=dict(fields, confirm=token))
+        assert saved.url.path == "/settings"
+        assert "Past months recalculated. A backup was saved first." in saved.text
         assert len(store.backups()) == count + 1 and dump(store) != before
     store.restore(store.backups()[0])
     assert dump(store) == before
@@ -915,3 +973,110 @@ def test_manual_update_notice_rearms_for_same_period_and_survives_restart(
     with TestClient(create_app(store.db, desktop=state)) as web:
         assert notice in web.get("/review").text
         assert notice not in web.get("/review").text
+
+
+def test_upgrade_offers_one_question_at_a_time_and_keeps_warnings(
+    site, store, monkeypatch
+):
+    monkeypatch.setenv("GI_LOG_FIXTURES", "offline")
+    usage = "Share future usage with Asad?"
+    licence = "Review the Medicare licence"
+    tour = "Take a five-minute tour"
+    warning = "Medicare files are missing for 2027Q1"
+    update = "Update installed."
+    path = "/review?move=next"
+
+    def check(page, expected):
+        assert page.is_success and page.url.path == "/review"
+        assert page.url.query == b"move=next"
+        assert [q for q in (usage, licence, tour) if q in page.text] == expected
+        assert warning in page.text
+        if usage in page.text:
+            assert page.text.index(usage) < page.text.index(warning)
+        if tour in page.text:
+            assert (
+                page.text.index(warning)
+                < page.text.index(tour)
+                < page.text.index(update)
+            )
+
+    state = installed(store, message=update)
+    with TestClient(create_app(store.db, desktop=state)) as web:
+        state.sharing.consent.write_text("yes")
+        job = state.medicare
+        job.check(DAY)
+        check(web.get(path), [usage])
+        assert licence not in web.get("/desktop/medicare/status").text
+        answered = web.post("/sharing/usage", data={"choice": "no", "return_to": path})
+        check(answered, [licence])
+        assert "Usage stays on this Mac." in answered.text
+        assert (
+            "Not now" in answered.text
+            and 'action="/desktop/medicare/later"' in answered.text
+        )
+        assert 'name="return_to" value="/review?move=next"' in answered.text
+        fields = {"digest": job.state["digest"], "return_to": path}
+        check(web.post("/desktop/medicare/later", data=fields), [tour])
+        assert not job.state["decision"] and not site.pairs()
+        assert "Accept" in web.get("/settings#medicare-files").text
+        check(web.post("/tour/dismiss", data={"return_to": path}), [])
+        assert tour in web.get("/help").text
+
+    state = installed(store)
+    with TestClient(create_app(store.db, desktop=state)) as web:
+        for days, prompts in ((6, []), (7, [licence])):
+            day = DAY + timedelta(days=days)
+            monkeypatch.setattr("giwrvu.desktop.medicare.today", lambda day=day: day)
+            state.medicare.check(day)
+            check(web.get(path), prompts)
+            assert (licence in web.get("/add").text) == bool(prompts)
+        assert not site.pairs()
+
+
+def test_licence_defer_is_local_to_shown_terms_and_cannot_override_a_decision(
+    site, store, monkeypatch
+):
+    monkeypatch.setenv("GI_LOG_FIXTURES", "offline")
+    state = installed(store)
+    later = "/desktop/medicare/later"
+    with TestClient(create_app(store.db, desktop=state)) as web:
+        job = state.medicare
+        job.check(DAY)
+        fields = {"digest": job.state["digest"], "return_to": "//elsewhere.invalid"}
+        result = web.post(later, data=fields, follow_redirects=False)
+        assert result.status_code == 303 and result.headers["location"] == "/"
+        assert "Review the Medicare licence" not in web.get("/add").text
+        site.pages[cms.LICENCE] = TERMS.replace("conditions", "changed terms")
+        job.check(DAY + timedelta(days=1))
+        assert web.post(later, data=fields).status_code == 400
+        assert "Review the Medicare licence" in web.get("/review").text
+        fields["digest"] = job.state["digest"]
+        assert web.post(
+            "/desktop/medicare/licence", data=dict(fields, choice="decline")
+        ).is_success
+        assert web.post(later, data=fields).status_code == 400
+        assert "Start tour" in web.get("/review").text
+        assert job.state["decision"] == "decline"
+
+
+def test_review_poll_offers_only_the_next_prompt_and_keeps_the_return_path(
+    site, store, monkeypatch
+):
+    monkeypatch.setenv("GI_LOG_FIXTURES", "offline")
+    state = installed(store)
+    with TestClient(create_app(store.db, desktop=state)) as web:
+        job = state.medicare
+        path = "/review?move=next"
+        with job.lock:
+            waiting = web.get(path).text
+            assert "Start tour" not in waiting
+            poll = re.search('hx-get="(/desktop/medicare/status[^"]*)"', waiting)[1]
+        job.check(DAY)
+        prompt = web.get(poll).text
+        assert "Review the Medicare licence" in prompt and "Start tour" not in prompt
+        assert f'name="return_to" value="{path}"' in prompt
+        job.decide("decline", job.state["digest"])
+        invitation = web.get(poll).text
+        assert "Review the Medicare licence" not in invitation
+        assert "Start tour" in invitation and "No thanks" in invitation
+        assert f'name="return_to" value="{path}"' in invitation

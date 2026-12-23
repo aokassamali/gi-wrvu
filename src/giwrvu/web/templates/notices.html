@@ -1,0 +1,27 @@
+{% set path = return_to.partition("?")[0] %}
+{% set ask_usage = desktop.sharing.needs_usage_choice %}
+{% if ask_usage and not polling %}
+  <section class="panel" aria-labelledby="usage-choice">
+    <h2 id="usage-choice">Share future usage with Asad?</h2>
+    <p>You already share confirmed cases. This Mac keeps 90 days of activity. You can also send future usage entries encrypted to help improve GI Log. Either choice keeps case sharing on.</p>
+    {% include "usage_details.html" %}
+    <form class="bar" method="post" action="/sharing/usage">
+      <input type="hidden" name="return_to" value="{{ return_to }}">
+      <button name="choice" value="yes">Yes, share future usage</button>
+      <button name="choice" value="no">No, keep sharing cases only</button>
+    </form>
+  </section>
+{% endif %}
+{% if ms %}{% include "medicare_status.html" %}{% endif %}
+{% if not ask_usage and not (ms and ms.checking) %}
+  {% if ms and ms.ask_licence and path not in ["/settings", "/setup"] %}
+    <form class="bar" method="post" action="/desktop/medicare/later">
+      <span><a href="/settings#medicare-files">Review the Medicare licence</a> to enable automatic downloads.</span>
+      <input type="hidden" name="digest" value="{{ ms.digest }}">
+      <input type="hidden" name="return_to" value="{{ return_to }}">
+      <button>Not now</button>
+    </form>
+  {% elif path == "/review" and not desktop.tour.dismissed.exists() %}
+    {% include "tour_offer.html" %}
+  {% endif %}
+{% endif %}

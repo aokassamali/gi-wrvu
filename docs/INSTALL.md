@@ -1,6 +1,6 @@
 # GI Log on your Mac
 
-GI Log opens in your browser. Your log is stored on this Mac. Sharing confirmed cases is optional and starts off. Use it only if your hospital allows it. Leave out patient information.
+GI Log opens in your browser. Your log is stored on this Mac. Sharing confirmed cases and future usage is optional and starts off. Use it only if your hospital allows it. Leave out patient information.
 
 ## Install once
 
@@ -14,32 +14,54 @@ GI Log opens in your browser. Your log is stored on this Mac. Sharing confirmed 
 3. The optional AI double-check downloads during installation. The file is 2.55 GiB and may take several minutes. Wait for **GI Log is ready**. Close Terminal. Open **Applications** in Finder and double-click **GI Log**. If it’s missing, press **Command–Space** and search for **GI Log**. If the Mac blocks it or asks you to change security settings, stop and ask for help.
 4. Leave the GI Log icon running while you work in the browser. To stop it, click that icon in the Dock and press **Command–Q**. Closing the browser tab alone leaves it running.
 
+## First start after updating from v0.11.3
+
+Your log stays in place. Open **Review** and keep working. When more than one choice applies, GI Log shows them one at a time above your cases.
+
+1. If you already share cases, **Share future usage with Asad?** appears first. **Yes, share future usage** includes activity from now on. **No, keep sharing cases only** keeps activity on your Mac. Either choice keeps case sharing on and returns you to the same screen.
+2. **Review the Medicare licence** opens the terms in Settings. **Not now** hides this reminder for a week. You can still decide in Settings. Warnings about missing files stay visible.
+3. **Start tour** opens the separate practice log. **No thanks** hides the invitation on Review. You can always start the tour from **Help**.
+
+An update to Medicare files leaves the release on your confirmed work in place. Check **More → Settings → My setup → Contract** before changing it. To preview a different release for saved work, choose **Recalculate past months** below **Save contract**.
+
 ## First time
 
 ![The welcome screen with Try demo and Continue](screenshots/m11b-welcome.png)
 
-Choose **Try demo** to open Review with ten made-up cases. **Practice values** means each unit is worth a pretend 1.00 wRVU in this separate log. **Leave demo** returns you to your own log. You can quit during setup and continue next time. **More → Settings → Help → Open setup** starts the tour again.
+Choose **Try demo** to open Review with ten made-up cases. **Practice values** means each unit is worth a pretend 1.00 wRVU in this separate log. **Leave demo** returns you to your own log. You can quit during setup and continue next time. **More → Settings → Help → Open setup** restarts setup.
 
 ![The practice screen showing what to paste](screenshots/m11b-paste.png)
 
 - Put each case on its own line. Never paste a chart, patient details, names, record numbers, contact information or full dates. Choose the date separately. Read what you pasted even if no warning appears.
 - **AI double-check** is optional. A small AI model on this Mac reads each note again. When it disagrees with the first reading, you are asked which is right. When you see **SHA-256 matches the release**, choose **Continue**. If the connection broke, choose **Resume download**. If you installed an earlier version, choose **Update now** when opening GI Log, then **More → Settings → This Mac → AI double-check → Download AI double-check** if the file is missing. You can keep working with the first reader alone.
 - Choose **Test AI double-check**. It reads five made-up entries and sets a time limit for this Mac. Wait for **seconds per note**. If the test fails, finish setup with the first reader and ask your helper later.
-- Give the site a short nickname and choose how much of the date to save. The log reopens. Check the defaults in **More → Settings → My setup** and add your own contract figures there if you want pay estimates.
-- Before relying on values, have your helper [load the Medicare files](SUPPORT.md#medicare-files) and check **More → Settings → Help**. The database should say **OK**, reference data **Loaded** and FileVault **On**. Keep any backups and exports away from cloud folders.
+- At step 5, **Your settings**, read **Medicare files and the CPT licence**. Choose **Accept** for automatic downloads or **Don't accept** to load files yourself. If the terms are unavailable, you can return to them in Settings.
+- Give the site a short nickname and choose how much of the date to save. Choose **Save and reopen** to continue to the review instructions. Step 7 lets you choose whether to share and try the tour.
+
+### Medicare files
+
+After you accept, GI Log downloads the files in the background. It checks for updates when you open it, at most once per day. A new licence needs your decision again. The next page after a load shows which quarter was updated. You can see it again under **More → Settings → This Mac → Medicare files**.
+
+If you decline or a download fails, open **Medicare files** there. Choose **Open CMS links and import from Downloads**. Read the terms on CMS and save the six ZIPs for the quarter in Downloads with their original names. Select them together under **Choose ZIPs in Downloads** and choose **Import selected files**. See [Medicare files](SUPPORT.md#medicare-files) for the file list and offline instructions.
+
+Before relying on values, check **More → Settings → Help**. The database should say **OK**, reference data **Loaded** and FileVault **On**. Check **Fee schedule release** and the coding defaults in **More → Settings → My setup**. Enter your contract figures there if you want pay estimates. Keep backups and exports away from cloud folders.
+
+### Try the five-minute tour
+
+Choose **Start tour** at the end of setup or in **Help** beside **Give feedback**. Follow the eight steps to add a made-up case, review cards, try Undo and see your total in Month. Choose **Leave demo** at the end or **End tour** to leave early. You’ll return to where you started. If you left early, choose **Resume tour** in Help to continue. **Start over** replaces only the practice entries. The demo records no usage and sends nothing.
 
 ## Share only if you choose
 
-![The unchecked consent box at the end of setup](screenshots/m11b-consent.png)
+Leave the box empty and choose **Finish** to keep cases and activity on this Mac. If your hospital allows sharing and you want to opt in, have Asad [set up the connection](SUPPORT.md#encrypted-feedback) first. Choose **Show what will be sent** to inspect the entries.
 
-Leave the box empty and choose **Finish** to keep cases on this Mac. If your hospital allows it and you want Asad to receive your confirmed cases, have him [set up the connection](SUPPORT.md#encrypted-feedback) first. Select **Show what will be sent** to inspect the exact entries. Check the box only if you agree.
+The checkbox reads **Share my confirmed cases and future usage log with Asad to improve GI Log.** Check it only if you agree, then choose **Finish**.
 
 GI Log checks confirmed cases for possible identifiers again. A warning keeps that case out, even if you accepted the warning earlier. The check can miss things. Every shared case includes your original procedure text and how it was read and reviewed. Matching saved phrases can be included. The case date, site, separate notes, pay and contract settings stay out.
 
-![Sharing controls with made-up cases](screenshots/m11b-sharing.png)
+GI Log keeps 90 days of activity on this Mac. It records screens opened, review steps, question types, time from first opening a card to confirmation and whether operations worked. Unopened cards have no review time. Usage leaves out your words, codes, answers and searches. Only activity after you agree can be sent, with cases or on its own.
 
 - GI Log encrypts the entries on this Mac so only Asad’s private key can open them. It sends existing cases when you opt in. It sends new or revised confirmed cases the next time the app opens.
-- Open **More → Settings → This Mac → Sharing** to check the last send, cases waiting and cases held back. **Pause** stops future sends. It cannot recall a delivery already made. To resume, choose **Share my confirmed cases with Asad so the app can improve**.
+- Open **More → Settings → This Mac → Sharing** to check the last send, cases waiting and cases held back. **Pause** stops future sends. It cannot recall a delivery already made. To resume, read the sharing choice again and choose **Share my confirmed cases and future usage log with Asad to improve GI Log.**
 - **Sharing is paused** means the last send did not finish. Keep working. The queue stays here for the next opening. If it persists, ask Asad to check the connection.
 - **Export my confirmed cases** saves a readable CSV in a folder you choose, even with sharing off. It skips cases without a saved reading and entries that fail the identifier check. Keep this file private and outside cloud folders.
 

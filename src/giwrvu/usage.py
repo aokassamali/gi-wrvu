@@ -17,6 +17,7 @@ PAGES = frozenset(
         "Visits",
         "Credentials",
         "Guide",
+        "Help",
         "Settings",
         "Recalculate past months",
         "Accuracy",
@@ -38,7 +39,7 @@ CASE_EVENTS = {
     "case_edited": (),
     "case_parked": (),
     "case_undone": (),
-    "case_confirmed": ("seconds", "capped"),
+    "case_confirmed": (),
     "question_shown": ("question",),
     "question_answered": ("question",),
     "question_changed": ("question",),
@@ -59,6 +60,8 @@ def validate(row):
     keys = {"event", "time", "version"}
     if event in CASE_EVENTS:
         keys.update(CASE_EVENTS[event])
+        if event == "case_confirmed" and "seconds" in row:
+            keys.update(("seconds", "capped"))
         # An unsent event loses its link if the case is deleted.
         if "case" in row:
             keys.add("case")
@@ -119,6 +122,8 @@ def describe(row):
     event = row["event"]
     if event == "page_opened":
         return row["page"] + " opened"
+    if event == "case_confirmed" and "seconds" not in row:
+        return "Case confirmed without opening"
     label = {
         "reader_finished": "AI double-check finished",
         "reader_timeout": "AI double-check timed out",
@@ -145,7 +150,9 @@ def describe(row):
 
 def summary(rows):
     weeks, questions, failures = Counter(), Counter(), Counter()
-    timings = {}
+    confirmed = set()
+    timings = []
+    unopened = 0
     compared = disagreements = timeouts = 0
     last = None
     for row in rows:
@@ -154,8 +161,16 @@ def summary(rows):
         stamp = datetime.fromisoformat(row["time"])
         if name == "case_added":
             weeks[stamp.strftime("%G-W%V")] += 1
-        elif name == "case_confirmed" and "case" in row:
-            timings.setdefault(row["case"], row["seconds"])
+        elif name == "case_confirmed":
+            ref = row.get("case")
+            if ref and ref in confirmed:
+                continue
+            if ref:
+                confirmed.add(ref)
+            if "seconds" not in row:
+                unopened += 1
+            elif ref:
+                timings.append(row["seconds"])
         elif name == "question_shown":
             questions[question_label(row["question"])] += 1
         elif name == "reader_finished":
@@ -172,8 +187,9 @@ def summary(rows):
         print(week, n)
     print(
         "Median seconds to confirm",
-        f"{median(timings.values()):g}" if len(timings) >= 5 else "not enough data yet",
+        f"{median(timings):g}" if len(timings) >= 5 else "not enough data yet",
     )
+    print("Confirmed without opening", unopened)
     print("Most-asked question types", sum(questions.values()))
     for key, n in questions.most_common():
         print(key, n)
