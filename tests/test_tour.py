@@ -70,7 +70,9 @@ def test_preview_tour_uses_review_and_doing_the_wrong_thing_does_not_advance(tmp
             1,
         )
         page = add(web, page)
-        stage(page, 2)
+        assert all(
+            name in stage(page, 2) for name in ("Change", "Edit", "More", "Later")
+        )
         assert all(page.context["counts"][key] for key in ("needs", "check", "clear"))
         assert f"{page.context['counts']['clear']} cases are ready" in page.text
         assert "How to review a day" not in page.text
@@ -99,7 +101,7 @@ def test_preview_tour_uses_review_and_doing_the_wrong_thing_does_not_advance(tmp
         page = submit(web, page, "reset")
         stage(page, 5)
         page = submit(web, page, "confirm")
-        assert "Undo" in stage(page, 5)
+        assert "Undo" in stage(page, 5) and "again" in stage(page, 5)
         token = page.context["undo"]["token"]
         page = web.post("/review/11/undo", data={"undo": token})
         stage(page, 6)
@@ -113,13 +115,13 @@ def test_preview_tour_uses_review_and_doing_the_wrong_thing_does_not_advance(tmp
         page = web.get("/month")
         assert page.context["report"].month.total > 0
         assert "Help" in stage(page, 8)
-        assert "Resume tour" in web.post("/tour/end").text
+        assert "Continue tour" in web.post("/tour/end").text
         stage(web.post("/tour/resume", data={"return_to": "/help"}), 8)
         assert "Give feedback" in stage(web.get("/help"), 8)
         assert "Leave demo" in stage(web.get("/feedback"), 8)
         result = web.post("/tour/end")
         assert result.url.path == "/help" and 'id="tour"' not in result.text
-        assert "Resume tour" not in result.text
+        assert "Continue tour" not in result.text
         assert baseline == (tmp_path / "data/giwrvu.sqlite3").read_bytes()
 
 
@@ -138,7 +140,7 @@ def test_preview_skip_back_resume_and_reset(tmp_path):
         stage(add(web, start(web)), 2)
         web.post("/tour/skip")
         web.post("/tour/end")
-        assert "Resume tour" in web.get("/help").text
+        assert "Continue tour" in web.get("/help").text
         stage(web.post("/tour/resume", data={"return_to": "/review"}), 3)
         stage(web.post("/tour/reset"), 1)
         stage(web.post("/tour/skip"), 2)

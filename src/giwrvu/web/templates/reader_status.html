@@ -9,7 +9,7 @@
     <form class="bar" method="post" action="/reader/test">
       {% if step %}<input type="hidden" name="setup" value="yes">{% endif %}
       {% if result.can_download and (not step or not result.verified) %}
-        <button formaction="/reader/download">{% if result.partial %}Resume download{% elif result.verified %}Download again{% else %}Download AI double-check{% endif %} · 2.55 GiB</button>
+        <button formaction="/reader/download">{% if result.partial %}Continue download{% elif result.verified %}Download again{% else %}Download AI double-check{% endif %} · 2.55 GiB</button>
       {% endif %}
       {% if step==3 and result.verified %}<p>The file is ready. Continue to test its speed.</p>
       {% else %}<button {% if not result.verified %}disabled{% endif %}>Test AI double-check</button>{% endif %}

@@ -1,12 +1,12 @@
 # A simpler Review
 
-Status: approved on 22 December 2026. To be built before the next release.
+Approved on 22 December 2026. All four milestones are built. See the [milestone notes](../notes/M12.md).
 
 ## Goal
 
 Every fact on a case has one place to change it, and every action has the same way back. No coding rule, total, stored record or question changes.
 
-## Today
+## Before these changes
 
 - Ways back on Review: **Undo** (last confirmation only), **Reopen**, **Reset to suggestion**, **Resume**, and **Change** on an answer. Settings adds another **Undo**, which forgets a saved choice.
 - Units can be changed twice in the same panel (− / + and a number box). Screening and the kind of procedure can each appear on the card and again in Edit. A code is added in a different box from a procedure name.

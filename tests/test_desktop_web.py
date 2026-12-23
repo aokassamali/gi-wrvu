@@ -67,7 +67,16 @@ def test_open_only_update_and_resume_wizard(appdir):
             page = web.post("/desktop/setup", data={"step": step})
             assert page.status_code == 200
             if step == 6:
-                for label in ("Question", "Take a look", "Ready", "Change", "Undo"):
+                for label in (
+                    "Question",
+                    "Take a look",
+                    "Ready",
+                    "Change",
+                    "More",
+                    "Later",
+                    "Undo",
+                    "Edit",
+                ):
                     assert label in page.text
         assert web.get("/").url.path == "/add"
         page = web.get("/settings").text
@@ -330,12 +339,12 @@ def test_reader_setup_offers_to_resume_after_interruption(appdir, monkeypatch):
     monkeypatch.setattr(reader, "download", resume)
     with client(appdir) as web:
         wizard = web.post("/desktop/setup", data={"step": "3"})
-        assert "Resume download" in wizard.text
+        assert "Continue download" in wizard.text
         web.post("/reader/download", data={"setup": "yes"})
         web.app.state.desktop.reader.wait()
         result = web.get("/reader/status?setup=yes").text
         assert "SHA-256 matches" in result and "100%" in result
-        assert "Resume download" not in result
+        assert "Continue download" not in result
         assert "Download again" in web.get("/reader/status").text
 
 

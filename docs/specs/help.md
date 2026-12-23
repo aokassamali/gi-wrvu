@@ -8,7 +8,7 @@ A physician who has never used GI Log can learn it alone in about five minutes, 
 
 ## What exists today
 
-- A seven-step setup, a ten-case practice demo, and a short "How to review a day" card.
+- A seven-step setup, a ten-case practice demo, and a short introduction to Review.
 - A Guide with 21 billing entries, a table of messages and the keyboard shortcuts.
 - Missing: practice with someone showing the way, instructions for tasks, and any way to search or ask.
 - Also missing: a saved case cannot be deleted, and its date, site or text cannot be corrected. A help page cannot explain a fix that does not exist, so this is milestone 1.
@@ -25,7 +25,7 @@ Everything goes out in one release: feedback box, modifier 52, sharing warning, 
 
 ## Milestone 1. Delete a case
 
-- **Delete case** sits under More on a draft or set-aside case. A confirmed case must be reopened first.
+- **Delete case** sits under More on a draft or set-aside case. Choose **Edit** first on a confirmed case.
 - A second screen shows her words and asks again. Deleting is permanent and has no Undo.
 - It removes the case, its lines, readings, answers, note and sharing receipt together, or nothing at all. Freed database space is overwritten, because the usual reason is a patient detail pasted by mistake.
 - It says plainly what remains: backups made earlier still contain the case, a copy already shared with Asad is not recalled, and phrases she saved stay under My saved phrases.
@@ -44,7 +44,7 @@ Everything goes out in one release: feedback box, modifier 52, sharing warning, 
 | Group | Tasks |
 | --- | --- |
 | Add | Add a day of cases · Add from a file · Try a case without saving · What to leave out |
-| Review | What Question, Take a look and Ready mean · See which words gave a code · Change an answer · Fix a wrong code · Add a missed procedure · Change a count · Add or remove a modifier · Report an unfinished exam · Mark a case as more complex · Set a case aside · Confirm and undo · Reopen a confirmed case · Delete a case · Teach it a phrase, or remove one · Keep a private note · Copy the codes |
+| Review | What Question, Take a look and Ready mean · See which words gave a code · Change an answer · Fix a wrong code · Add a missed procedure · Change a count · Add or remove a modifier · Report an unfinished exam · Mark a case as more complex · Set a case aside · Confirm cases or edit a confirmed case · How Undo works · Delete a case · Teach it a phrase, or remove one · Keep a private note · Copy the codes |
 | Month | Read the month page · Full and modifier-adjusted credit · Compare with the hospital · Add call weeks · Print a summary |
 | Visits and credentials | Log a visit or consult · Add a credential and its reminder · Record a payment · Log education hours |
 | This Mac | Enter contract terms · Coding defaults · Back up and restore · Move to a new Mac · Update the app · Load the Medicare files · AI double-check · Turn sharing on or off · Send feedback · Report a problem |
@@ -70,7 +70,7 @@ Compare words, neighbouring word pairs and three- to five-letter pieces within w
   1. Add a made-up case from ready-filled text.
   2. Read the three kinds of card.
   3. Answer the "same lesion?" question on golden case g07 and see what the answer changed.
-  4. Use Edit to change a count, then reset it.
+  4. Use Edit and + to change a count, then More → Start this case over.
   5. Confirm the case, then Undo.
   6. Confirm the ready cases together.
   7. Open Month and see where the credit went.

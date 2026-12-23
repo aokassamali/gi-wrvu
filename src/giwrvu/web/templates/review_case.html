@@ -69,7 +69,7 @@
   {% else %}
     {% call post(card,"reopen") %}<button data-reopen>Edit</button>{% endcall %}
   {% endif %}
-  <button type="button" data-toggle="more" aria-controls="more-{{ card.id }}" aria-expanded="{{ 'true' if open_item else 'false' }}">More ▾</button>
+  <button type="button" data-toggle="more" aria-controls="more-{{ card.id }}" aria-expanded="{{ 'true' if open_item else 'false' }}">More</button>
   {% if editable %}
     {% call post(card,"confirm") %}
       <button class="primary" data-confirm{% if card.needs or card.waiting %} disabled{% endif %}>{{ "Answer to confirm" if card.needs else "Comparing…" if card.waiting else "Confirm" }}</button>
@@ -77,40 +77,47 @@
   {% endif %}
 </div>
 <div id="more-{{ card.id }}" class="case-more"{% if not open_item %} hidden{% endif %}{% if tour and tour.phase=="reset" and card.id==tour.target %} data-tour-reset{% endif %}>
-  {% if editable %}
-    <details name="more-{{ card.id }}" class="park"{% if open_item=="later" %} open{% endif %}>
-      <summary>Later</summary>
-      {% call post(card, "later") %}
-        <label>Reason <input type="text" name="reason" value="{{ card.later_reason or '' }}" required maxlength="240" autocomplete="off" placeholder="Leave out identifiers"></label>
-        <button>Set aside</button>
-      {% endcall %}
-    </details>
-  {% endif %}
-  <details name="more-{{ card.id }}"{% if open_item=="note" %} open{% endif %}>
-    <summary>Private note</summary>
-    <div class="notes" id="notes-{{ card.id }}" hx-preserve>
-      {% with saved=open_item=="note" %}{% include "note.html" %}{% endwith %}
-    </div>
-  </details>
-  <div id="effort-{{ card.id }}" hx-preserve>
-    {% with open_panel=open_item=="complexity", saved=open_item=="complexity" %}{% include "complexity.html" %}{% endwith %}
+  <ul class="more-list">
+    {% if editable %}
+      <li><details name="more-{{ card.id }}" class="park"{% if open_item=="later" %} open{% endif %}>
+        <summary>Later</summary>
+        {% call post(card, "later") %}
+          <label>Reason <input type="text" name="reason" value="{{ card.later_reason or '' }}" required maxlength="240" autocomplete="off" placeholder="Leave out identifiers"></label>
+          <button>Set aside</button>
+        {% endcall %}
+      </details></li>
+    {% endif %}
+    <li><details name="more-{{ card.id }}"{% if open_item=="note" %} open{% endif %}>
+      <summary>Private note</summary>
+      <div class="notes" id="notes-{{ card.id }}" hx-preserve>
+        {% with saved=open_item=="note" %}{% include "note.html" %}{% endwith %}
+      </div>
+    </details></li>
+    <li id="effort-{{ card.id }}" hx-preserve>
+      {% with open_panel=open_item=="complexity", saved=open_item=="complexity" %}{% include "complexity.html" %}{% endwith %}
+    </li>
+    <li>
+      <button type="button" class="more-action" data-copy-codes="{{ card.copy_codes }}"{% if not card.copy_codes %} disabled{% endif %}>Copy codes</button>
+      <span class="copy-status subtle" role="status"></span>
+      <noscript><label>Copy codes <textarea readonly>{{ card.copy_codes }}</textarea></label></noscript>
+    </li>
+    <li><details class="report-checklist" name="more-{{ card.id }}">
+      <summary>Report checklist</summary>
+      {% if card.checklist %}<ul>{% for sentence in card.checklist %}<li>{{ sentence }}</li>{% endfor %}</ul>{% else %}<p>No report reminders for this case.</p>{% endif %}
+    </details></li>
+    {% if desktop and card.reference %}
+      <li><a class="more-action" href="/feedback?page=Review&amp;case={{ card.reference }}">Give feedback on this case</a></li>
+    {% endif %}
+    {% if editable %}
+      <li>{% call post(card, "reset") %}<button class="more-action">Start this case over</button>{% endcall %}</li>
+      <li><a class="more-action danger" href="/review/{{ card.id }}/delete">Delete case</a></li>
+    {% endif %}
+  </ul>
+  <div class="case-reading">
+    {% if card.reading and not card.comparison %}
+      <strong>How GI Log read it</strong>
+      <dl class="reading">{% for title,names in card.reading.items() if names %}<div><dt>{{ title }}</dt><dd>{{ names|join(" · ") }}</dd></div>{% endfor %}</dl>
+    {% endif %}
+    <small class="subtle">Fee schedule {{ card.release }}</small>
   </div>
-  <button type="button" data-copy-codes="{{ card.copy_codes }}"{% if not card.copy_codes %} disabled{% endif %}>Copy codes</button>
-  <span class="copy-status subtle" role="status"></span>
-  <noscript><label>Copy codes <textarea readonly>{{ card.copy_codes }}</textarea></label></noscript>
-  <details class="report-checklist" name="more-{{ card.id }}">
-    <summary>Report checklist</summary>
-    {% if card.checklist %}<ul>{% for sentence in card.checklist %}<li>{{ sentence }}</li>{% endfor %}</ul>{% else %}<p>No report reminders for this case.</p>{% endif %}
-  </details>
-  {% if desktop and card.reference %}
-    <a class="text-link" href="/feedback?page=Review&amp;case={{ card.reference }}">Give feedback on this case</a>
-  {% endif %}
-  {% if editable %}
-    {% call post(card, "reset") %}<button class="link">Start this case over</button>{% endcall %}
-    <a class="danger" href="/review/{{ card.id }}/delete">Delete case</a>
-  {% endif %}
-  {% if card.reading and not card.comparison %}
-    <dl class="reading">{% for title,names in card.reading.items() if names %}<div><dt>{{ title }}</dt><dd>{{ names|join(" · ") }}</dd></div>{% endfor %}</dl>
-  {% endif %}
-  <small>{{ card.release }}</small>
 </div>

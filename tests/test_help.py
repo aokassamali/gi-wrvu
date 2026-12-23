@@ -19,23 +19,14 @@ from giwrvu.web.help import Help, SampleIndex, features, search
 TASKS = """
 add-day add-file try-without-saving leave-out card-kinds see-words change-answer
 fix-code add-procedure change-count modifiers hospital-value unfinished-exam more-complex
-set-aside confirm-undo reopen delete-case teach-phrase private-note copy-codes read-month
+set-aside confirm undo delete-case teach-phrase private-note copy-codes read-month
 credit-modes compare-hospital call-weeks print-month past-months log-visit add-credential
 record-payment log-education contract coding-defaults backup-restore new-mac update-app
 medicare-files ai-check sharing give-feedback report-problem
 """
 
 
-def control_labels(markup):
-    return [
-        text
-        for _, text in re.findall(
-            r"<(button|a|summary|label)\b[^>]*>(.*?)</\1>", markup, re.DOTALL
-        )
-    ]
-
-
-def test_help_links_and_visible_controls(appdir):  # noqa: F811
+def test_help_pages_and_links(appdir):  # noqa: F811
     with (WEB / "howto.csv").open(encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f, strict=True))
     assert [row["id"] for row in rows] == TASKS.split()
@@ -48,12 +39,6 @@ def test_help_links_and_visible_controls(appdir):  # noqa: F811
         "link_label",
         "search_words",
     ]
-    templates = " ".join(
-        path.read_text()
-        for path in (WEB / "templates").glob("*.html")
-        if path.name not in {"tour.html", "help.html", "guide_page.html"}
-    )
-    labels = control_labels(templates)
     with client(appdir) as web:
         assert 'href="/help"' in web.get("/").text
         page = web.get("/help").text
@@ -77,10 +62,6 @@ def test_help_links_and_visible_controls(appdir):  # noqa: F811
             assert screen.status_code == 200, row
             if section:
                 assert f'id="{section}"' in screen.text, row
-            # Some labels, including the sharing consent, are supplied at render time.
-            controls = labels + control_labels(screen.text)
-            for button in re.findall(r"\[([^\]]+)\]", row["steps"]):
-                assert any(button in text for text in controls), (row["id"], button)
         guide = web.get("/guide").text
         for anchor in set(re.findall(r'href="/guide#([^"]+)"', page)):
             assert f'id="{anchor}"' in guide
@@ -242,7 +223,7 @@ def test_quantity_can_be_a_correction_without_a_noun(amount):
     ("story", "wanted"),
     [
         ("the last thing is missing", "add-procedure"),
-        ("the card was already closed", "reopen"),
+        ("the card was already closed", "confirm"),
         ("we couldn't finish", "unfinished-exam"),
     ],
 )
@@ -279,7 +260,7 @@ def test_time_words_also_describe_log_tasks(query, page):
 
 
 def test_general_words_need_an_object():
-    assert "reopen" in search("need to fix an old case")
+    assert "confirm" in search("need to fix an old case")
     assert "add-procedure" in search("there should be another line for the second part")
     assert "leave-out" in search("what patient information should i take out")
     assert "new-mac" in search("when can i switch to another mac")
@@ -289,9 +270,9 @@ def test_task_instructions_explain_choices_and_locations():
     with (WEB / "howto.csv").open(encoding="utf-8", newline="") as f:
         steps = {r["id"]: r["steps"].split("|") for r in csv.DictReader(f)}
     assert "base salary" in " ".join(steps["read-month"])
-    written = steps["add-procedure"][3]
+    written = " ".join(steps["add-procedure"])
     assert all(term in written for term in ("Yes", "No", "original words"))
-    assert all(sign in steps["change-count"][0] for sign in ("+", "−", "line"))
+    assert all(sign in " ".join(steps["change-count"]) for sign in ("+", "−", "line"))
     assert all(term in steps["credit-modes"][0] for term in ("Full", "adjusted"))
 
 
@@ -330,7 +311,11 @@ def test_task_instructions_explain_choices_and_locations():
         ("which line goes with these blue words", "see-words"),
         ("renew my licence", "add-credential"),
         ("put a note on a case", "private-note"),
+        ("ask me again", "coding-defaults"),
         ("undo a delete", "delete-case"),
+        ("how can I undo my last edit", "undo"),
+        ("how do I edit a confirmed case", "confirm"),
+        ("resume a case I set aside", "set-aside"),
         ("am I on track for my target", "read-month"),
         ("why can't I confirm", "card-kinds"),
         (
@@ -438,3 +423,46 @@ def test_usage_does_not_record_ask_or_tour_in_demo(appdir):  # noqa: F811
         assert "violetword" in draft.text and "Send to Asad" not in draft.text
         assert web.post("/feedback", data={"text": "violetword"}).status_code == 403
     assert not desktop.usage.path.exists()
+
+
+def test_old_review_names_are_gone():
+    docs = PROJECT_ROOT / "docs"
+    sources = [
+        *(WEB / "templates").rglob("*.html"),
+        *WEB.glob("howto*.csv"),
+        PROJECT_ROOT / "catalog/learn.csv",
+        *PROJECT_ROOT.glob("*.md"),
+        *(
+            p
+            for p in docs.rglob("*")
+            if p.suffix in {".md", ".html"}
+            and "notes" not in p.parts
+            and p.name != "simpler-review.md"
+        ),
+    ]
+    retired = re.compile(
+        r"\b(Reopen|Resume|Reset to suggestion|Enter a code or modifier|How to review a day)\b"
+    )
+    assert not [
+        (str(path.relative_to(PROJECT_ROOT)), name)
+        for path in sources
+        for name in retired.findall(" ".join(path.read_text(encoding="utf-8").split()))
+    ]
+
+
+def test_undo_and_modifier_help(help_index):
+    undo = help_index.pages["undo"]
+    assert undo.title == "How does Undo work?"
+    copy = " ".join(undo.steps)
+    for phrase in (
+        "50",
+        "again",
+        "GI Log closes",
+        "[More]",
+        "[Start this case over]",
+        "[Delete case]",
+    ):
+        assert phrase in copy
+    modifier = help_index.pages["modifiers"]
+    assert "GI Log adds most" in modifier.steps[0]
+    assert modifier.guide

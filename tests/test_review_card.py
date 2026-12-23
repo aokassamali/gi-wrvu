@@ -31,9 +31,18 @@ def test_one_footer_and_more_below_it_for_every_demo_card(tmp_path):
             key = case["id"]
             body, rest = card_markup(page, key).split('class="case-actions"')
             foot, more = rest.split('class="case-more"')
+            actions, reading = more.split('class="case-reading"')
+            assert '<ul class="more-list">' in actions
+            assert (
+                f'<small class="subtle">Fee schedule {case["release"]}</small>'
+                in reading
+            )
+            if case.get("reading") and not case.get("comparison"):
+                assert "How GI Log read it" in reading
+            assert not re.search(r"<(?:button|a)\b", reading.rsplit("</details>", 1)[0])
             assert 'class="total"' in foot
             buttons = re.findall(r"<button [^>]*>(.*?)</button>", foot)
-            assert buttons[:2] == ["Edit", "More ▾"]
+            assert buttons[:2] == ["Edit", "More"]
             assert len(re.findall(r"<(?:button|a|summary)\b", foot)) <= 4
             assert "Later" not in body + foot and "Reopen" not in foot
             if case["status"] == "confirmed":
@@ -52,6 +61,10 @@ def test_one_footer_and_more_below_it_for_every_demo_card(tmp_path):
                 ]
                 positions = [more.index(title) for title in ordered]
                 assert positions == sorted(positions)
+                assert re.search(
+                    r'class="[^"]*danger[^"]*"[^>]*>Delete case</a>\s*</li>\s*</ul>',
+                    actions,
+                )
                 assert 'name="reason"' in more and 'name="reason"' not in body
                 assert 'name="note"' in more and 'name="duration_minutes"' in more
             # Native disclosure groups remain exclusive without scripting.
@@ -77,7 +90,7 @@ def test_plain_more_save_keeps_only_its_own_item_open(
     assert page.context["opened"] == key and not page.context["undo"]
     assert "Saved" in more
     assert more.count(" open>") == 1
-    assert re.search(rf"<details [^>]* open>\s*<summary>{title}", more)
+    assert re.search(rf"<details [^>]* open>\s*<summary>{title}</summary>", more)
     partial = web.post(
         f"/review/{key}/{operation}", data=fields, headers={"HX-Request": "true"}
     )
@@ -203,6 +216,16 @@ def test_review_width_sticky_foot_and_shortcuts(tmp_path, width):
         card.get_by_text("Private note", exact=True).click()
         assert not card.locator("input[name=reason]").is_visible()
         assert card.locator("input[name=note]").is_visible()
+        rows = card.locator(".more-list summary, .more-list .more-action")
+        sizes = rows.evaluate_all("""nodes => nodes.map(node => {
+            const rect = node.getBoundingClientRect(), style = getComputedStyle(node);
+            return [rect.x, rect.height, style.fontSize, style.fontWeight];
+        })""")
+        assert len(sizes) == 7 and len(set(map(tuple, sizes))) == 1
+        assert sizes[0][1] >= 44
+        assert rows.first.evaluate(
+            "row => parseFloat(getComputedStyle(row).outlineOffset) <= -2"
+        )
         fits()
         page = browser.new_page(
             viewport={"width": width, "height": 800}, java_script_enabled=False

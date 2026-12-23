@@ -20,6 +20,7 @@
     <a class="help-action" href="{{ tour.destination }}">Return to the practice cards</a>
   {% elif tour.step==2 %}
     <p><strong>Question</strong> needs an answer in yellow. <strong>Take a look</strong> needs an individual check. <strong>Ready</strong> cases can be confirmed together.</p>
+    <p>Use <strong>Change</strong> beside an answer and <strong>Edit</strong> for codes. To set a case aside, use <strong>More → Later</strong>.</p>
     <form method="post" action="/tour/next"><button class="primary">I’ve read the cards</button></form>
   {% elif practice_card and practice_card.status=="confirmed" and tour.phase!="undo" %}
     <p>You already confirmed this case. Choose <strong>Edit</strong> on <a href="#case-{{ tour.target }}">the practice card</a> to try again.</p>
@@ -34,14 +35,14 @@
     {% endif %}
   {% elif tour.step==4 %}
     {% if tour.phase=="reset" %}
-      <p>The count changed. Choose <strong>Start this case over</strong> in <a href="#more-{{ tour.target }}">More</a> to restore the original count.</p>
+      <p>The count changed. Under <a href="#more-{{ tour.target }}">More</a>, choose <strong>Start this case over</strong> to restore the original count.</p>
     {% else %}
       <p>On <a href="#case-{{ tour.target }}">this practice card</a>, open <strong>Edit</strong>. Use <strong>+</strong> beside the count to change it to 2.</p>
       <noscript><p>The editor is already expanded when scripts are off.</p></noscript>
     {% endif %}
   {% elif tour.step==5 %}
     {% if tour.phase=="undo" and undo %}
-      <p>The case counted toward the month. Choose <strong>Undo</strong> above the cards to take it back out.</p>
+      <p>The case counted toward the month. Choose <strong>Undo</strong> at the top of Review to take it back out. In your own log, you can press it again to undo earlier steps until GI Log closes.</p>
     {% elif tour.phase=="undo" %}
       <p>The last Undo is no longer available. Choose <strong>Edit</strong> on <a href="#case-{{ tour.target }}">your practice card</a> to try again.</p>
     {% else %}

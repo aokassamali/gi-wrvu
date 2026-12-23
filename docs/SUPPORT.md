@@ -10,7 +10,7 @@ Start with the [installation walkthrough](INSTALL.md). On a support call, ask fo
 4. Open **GI Log** from Applications or Spotlight. If the system Applications folder was read-only, look in the user's Applications folder. Verify that the browser address starts with `http://127.0.0.1:`. The port can change each time. Open it from the Dock again to find a lost tab.
 5. Practice in the demo. Leave it and complete the setup pages. Use the [local reader instructions](LOCAL_READER.md) and **Test AI double-check**. Check the time, timeout and file match. Recheck on the January Mac. The matcher works while the AI double-check is disabled or unavailable.
 6. Load the licensed Medicare files below, then review **More → Settings → My setup → Contract** and **Coding defaults** together. Have her enter private figures herself. Saving contract settings before loading data can leave the example release selected. Check the release again after loading.
-7. Choose **Back up now**. Before real use, restore that copy and verify the settings. Create a practice problem report, check the two JSON files and quit from the Dock. Reopen offline, then confirm the data and the daily backup are present.
+7. Choose **Back up now**. Before real use, restore that copy and verify the settings. Create a practice problem report, check the two JSON files and quit from the Dock. Open GI Log again offline, then confirm the data and the daily backup are present.
 
 ## Medicare files
 
@@ -32,19 +32,25 @@ The folder route also works offline. Choose **Open reference folder**. Place the
 
 Check **My setup → Contract → Fee schedule release** against the hospital's choice. Each case uses its service quarter for checks. A new release leaves the existing fee selection in place. Changing the release rechecks all drafts and set-aside cases. Changing just the credit mode rechecks affected drafts and set-aside cases. The Medicare section shows the impact of revisions on confirmed work. Keep all, apply selected changes or apply all. Changed pair or unit checks reopen selected cases for review.
 
-**Past months.** A change to the selected release leaves saved visits and confirmed case amounts alone. Reopening a case from Review or the Medicare revisions screen uses the current settings. To change saved prices without recoding, use **My setup → Recalculate past months**. Choose a release and credit months, including both months of a split case. Check the old and new totals and the difference before confirming. To undo, use **This Mac → Restore from a backup** and choose the corresponding `before-` copy. Restoring replaces the whole log, including any later edits.
+**Past months.** A change to the selected release leaves saved visits and confirmed case amounts alone. Choosing **Edit** on a confirmed case uses the current settings. The same applies when revised Medicare checks send a case back to Review. To change saved prices without recoding, use **My setup → Recalculate past months**. Choose a release and credit months, including both months of a split case. Check the old and new totals and the difference before confirming. To undo, use **This Mac → Restore from a backup** and choose the corresponding `before-` copy. Restoring replaces the whole log, including any later edits.
 
 **Network use.** GI Log uses the network only for GitHub release checks and updates, the pinned model download, encrypted case sharing, encrypted feedback and problem reports to the private repository, and the Medicare licence, listings and downloads from cms.gov. Usage entries can leave the Mac only while case sharing is on and after consent to share future usage. The app sends CMS no cookies, identifiers, settings or case data.
+
+## Changes on Review
+
+Use **Change** beside an answer. **Edit** shows controls under each code and one **Add a procedure or code** box below the lines. On a confirmed case, **Edit** takes the case out of the total until the next **Confirm**. **More → Later** sets a case aside. Answering a question, editing a line or confirming brings it back.
+
+At the top of Review, **Undo** names the last step. It works repeatedly for up to 50 steps until GI Log closes. It can reverse **More → Start this case over**. It skips deleted cases and leaves private notes, duration and complexity alone. If a case has changed elsewhere, check its current values before editing it again. In **More → Settings → Advanced**, **Ask me again** brings a saved question back for future cases.
 
 ## Reviewing hospital credit
 
 Check **More → Settings → My setup → Contract → Credit mode**. In **Modifier-adjusted** mode, Review asks for the hospital’s final wRVUs per unit for a line with 52, 62, 80, 82 or AS. If the amount is unknown, set the case aside. Full mode keeps its usual credit.
 
-Use **Save for future** to remember a code and modifier together. To change the rule, change the amount in Review and save it for future cases again. Remove a rule under **My setup → Saved hospital values**. Cases that already have an answer keep it. Combinations of these modifiers with each other or with 26, TC or 53 always need their own answer. An older automatic amount does not count as a hospital answer. If a confirmed line lacks that answer, reopen it to enter one. Recalculating a month uses the saved answer times units, with no further reduction.
+Use **Save for future** to remember a code and modifier together. To change the rule, change the amount in Review and save it for future cases again. Remove a rule under **My setup → Saved hospital values**. Cases that already have an answer keep it. Combinations of these modifiers with each other or with 26, TC or 53 always need their own answer. An older automatic amount does not count as a hospital answer. If a confirmed line lacks that answer, choose **Edit** on the case to enter one. Recalculating a month uses the saved answer times units, with no further reduction.
 
 ## Deleting a case
 
-Open the draft or set-aside case in **Review → More → Delete case**. For a confirmed case, choose **Reopen** first. Check the original words and choose **Cancel** or **Delete case permanently**. If the case changed in another tab, open it again and check the latest version. To correct the date, site or text, add the case again after deleting it.
+Open the draft or set-aside case in **Review → More → Delete case**. For a confirmed case, choose **Edit** first. It leaves the total until you confirm it again. Check the original words and choose **Cancel** or **Delete case permanently**. If the case changed in another tab, open it again and check the latest version. To correct the date, site or text, add the case again after deleting it.
 
 There is no Undo. The app removes the case, its lines, answers, note, readings, edit history and sharing receipt together. It clears the case from local feedback attachments and keeps the messages. If a Medicare load is using a working copy, the case stays intact. Try again in a minute. The first deletion after an upgrade can take longer while SQLite clears old free space. Let it finish. Earlier backups still contain the case, and a copy already sent to Asad cannot be recalled. Phrases saved separately remain under **Settings → My setup → My saved phrases**.
 
@@ -73,7 +79,7 @@ Only ask for the file named **GI-Log-problem-…zip**. She can send that technic
 
 - Open `report.json` first. Check app version and commit, macOS and chip, database, reference data, FileVault and backup. Flag levels are totals. Reader states, speed and timeout help distinguish a missing reader from a slow one.
 - Open `events.json` for the last 100 allowed events from the current log in UTC. Read from the last successful operation to the first error. A trace identifies Python modules and line numbers in that commit. It omits source, exception messages, arguments and local paths. Reproduce with the matching tag and synthetic entries.
-- Ask her to check the local model hash and test speed if a reader is unavailable. A timeout leaves the first reading in force. In **More → Settings → This Mac → AI double-check**, use **Download AI double-check** for a missing file or **Resume download** after an interruption. For an offline install, follow the [manual file instructions](LOCAL_READER.md#installed-mac-app). Keep her notes and files on her Mac.
+- Ask her to check the local model hash and test speed if a reader is unavailable. A timeout leaves the first reading in force. In **More → Settings → This Mac → AI double-check**, use **Download AI double-check · 2.55 GiB** for a missing file or **Continue download · 2.55 GiB** after an interruption. For an offline install, follow the [manual file instructions](LOCAL_READER.md#installed-mac-app). Keep her notes and files on her Mac.
 
 ## Recover and roll back
 
@@ -96,7 +102,7 @@ Choose **Give feedback** on any installed screen. Describe a problem or suggesti
 
 Remove any record numbers, long numbers or full dates the app highlights. If ordinary words were mistaken for a name, check the box for each occurrence. Editing the message clears those confirmations. GI Log keeps the text in the form while you correct it and saves nothing until the checks pass.
 
-On an open Review card, **Give feedback on this case** offers **Attach this case**. Leave it unchecked to send just the message. Checking it adds that case’s original text, first reading, second reading if available and random reference. Service date, site, private note, duration, codes and financial values stay out. Any identifier warning on the case blocks the attachment, even if you cleared it during intake. You can still send your message alone.
+On an open Review card, **More → Give feedback on this case** offers **Attach this case**. Leave it unchecked to send just the message. Checking it adds that case’s original text, first reading, second reading if available and random reference. Service date, site, private note, duration, codes and financial values stay out. Any identifier warning on the case blocks the attachment, even if you cleared it during intake. You can still send your message alone.
 
 **More → Settings → Help → My feedback** lists the newest messages first. **Sent** means the encrypted upload succeeded. **Waiting** means the message is on the Mac. Use **Send now** to retry or **Delete** to remove a waiting message. If sending needs setup, follow the link to **This Mac → Sharing** and save the token as described below. You can leave sharing off. GI Log retries waiting messages when it opens, when a token is saved and when you send another message. The demo requires you to leave first. The temporary preview lets you try the form without saving or sending.
 
@@ -216,14 +222,14 @@ Search runs on this Mac. Questions stay out of page addresses, logs and storage.
 
 Choose **Start tour** in Help, at the end of Setup or on Review. **No thanks** hides the Review invitation permanently. Starting a fresh tour replaces any previous practice entries. Look for **Demo** and **Practice values** before adding anything. Always use made-up examples.
 
-1. Save the filled-in case. Read the three types of card and choose **I’ve read the cards**.
+1. Choose **Save drafts and review** on the filled-in case. Read the three types of card and choose **I’ve read the cards**.
 2. Follow the two prompts on the highlighted case. Compare the credit and the lines after each answer.
-3. On the case you added, choose **Edit** and expand **Enter a code or modifier**. If JavaScript is off, the editor is already open. Set **Units** to 2, save and choose **Reset to suggestion**.
-4. Confirm the case and choose **Undo**. If you left Review and lost Undo, reopen the case and try again.
-5. Confirm the ready group and check **Month → Work credit → Confirmed cases**.
+3. On the case you added, choose **Edit**. Press **+** beside the count to change it to 2. Choose **More → Start this case over**. With JavaScript off, the controls are already visible.
+4. Choose **Confirm**, then **Undo** at the top of Review. If GI Log closed after confirmation, choose **Edit** on the practice case to try again.
+5. Choose the button above the ready group, such as **Confirm all 2** for two cases. Check **Month → Work credit → Confirmed cases**.
 6. Open **Help**, then **Give feedback** and choose **Leave demo**. Check that you return to the screen where you started.
 
-**End tour** lets you leave early. Choose **Resume tour** in Help to continue. **Start over** replaces only the practice log. Neither the demo nor the preview collects usage.
+**End tour** lets you leave early. Choose **Continue tour** in Help. **Start over** replaces only the practice log. Neither the demo nor the preview collects usage.
 
 Edit task text in `src/giwrvu/web/howto.csv`. Separate steps with `|` and put button names in square brackets. Restart to load edits. The Help checks open all 41 task links on a temporary installation. Use the installed app for Medicare imports and past-month recalculation.
 
