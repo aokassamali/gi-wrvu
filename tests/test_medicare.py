@@ -314,6 +314,35 @@ def test_licence_text_decision_daily_check_and_hash_gate(site, store):
         assert "revised conditions" in web.get("/settings").text
 
 
+def test_daily_check_waits_for_update_on_first_open(site, store):
+    pending = store.home / "pending.json"
+    pending.write_text("{}")
+    state = installed(store)
+    with TestClient(create_app(store.db, desktop=state)) as web:
+        job = state.medicare
+        assert "Checking Medicare files" not in web.get("/review").text
+        assert not site.calls
+        assert not job.lock.locked()
+        assert job.thread is not None and job.thread.is_alive()
+
+        pending.replace(store.home / "rollback.json")
+        job.thread.join(timeout=1)
+        assert not job.thread.is_alive()
+        assert site.calls.count(("GET", cms.LICENCE)) == 1
+        assert "Review the Medicare licence" in web.get("/review").text
+
+
+def test_closing_app_stops_wait_for_update(site, store):
+    (store.home / "pending.json").write_text("{}")
+    state = installed(store)
+    with TestClient(create_app(store.db, desktop=state)):
+        thread = state.medicare.thread
+        assert thread is not None and thread.is_alive()
+    thread.join(timeout=1)
+    assert not thread.is_alive()
+    assert not site.calls
+
+
 @pytest.mark.parametrize(
     "options", [{"demo": True}, {"preview": True}, {"available": ["v1.0.0", "pending"]}]
 )
@@ -322,6 +351,12 @@ def test_no_checks_in_demo_preview_or_update(site, store, options):
     with TestClient(create_app(store.db, desktop=state)) as web:
         web.get("/add")
         assert not site.calls
+
+    (store.home / "pending.json").write_text("{}")
+    job = Medicare(state, review(store))
+    job.start()
+    assert job.thread is None
+    assert not site.calls
 
 
 def accept(job):

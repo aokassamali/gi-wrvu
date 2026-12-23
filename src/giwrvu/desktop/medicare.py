@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Lock, Thread
+from time import monotonic
 
 from giwrvu.contract import read_contract, releases
 from giwrvu.desktop.reference import load_local, quarter
@@ -36,6 +37,7 @@ class Medicare:
         self.store = desktop.store
         self.reviewer = reviewer
         self.path = self.store.home / "medicare.json"
+        self.pending = self.store.home / "pending.json"
         self.state = json.loads(self.path.read_text()) if self.path.exists() else {}
         self.lock = Lock()
         self.stopping = Event()
@@ -49,25 +51,31 @@ class Medicare:
     def _cancelled(self):
         return self.stopping.is_set() or self.desktop.quitting
 
-    def _eligible(self):
+    def _can_start(self):
         d = self.desktop
-        return not (
-            d.demo
-            or d.preview
-            or d.available
-            or self._cancelled()
-            or (self.store.home / "pending.json").exists()
-        )
+        return not (d.demo or d.preview or d.available or self._cancelled())
+
+    def _eligible(self):
+        return self._can_start() and not self.pending.exists()
 
     def _run(self, task):
-        if not self._eligible() or self.lock.locked():
+        if self.lock.locked():
             return
         self.thread = Thread(target=task, daemon=True)
         self.thread.start()
 
     def start(self):
-        if not os.environ.get("GI_LOG_FIXTURES"):
-            self._run(self.check)
+        if not os.environ.get("GI_LOG_FIXTURES") and self._can_start():
+            self._run(self._check_on_start)
+
+    def _check_on_start(self):
+        # The launcher clears pending.json only after the home page loads.
+        deadline = monotonic() + 120
+        while self._can_start() and monotonic() < deadline:
+            if not self.pending.exists():
+                self.check()
+                return
+            self.stopping.wait(0.1)
 
     def wait(self):
         if self.thread:
@@ -85,7 +93,7 @@ class Medicare:
             self._save(
                 decision=choice, decided=today().isoformat(), decision_hash=digest
             )
-        if choice == "accept":
+        if choice == "accept" and self._eligible():
             self._run(lambda: self.check(resume=True))
 
     def remind_later(self, digest):
