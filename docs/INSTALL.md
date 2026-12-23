@@ -8,7 +8,7 @@ GI Log opens in your browser. Your log is stored on this Mac. Sharing confirmed 
 2. Copy this whole line, paste it into Terminal and press **Return** once.
 
    ```sh
-   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/aokassamali/gi-wrvu/v0.12.0/scripts/install.sh)"
+   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/aokassamali/gi-wrvu/v0.12.1/scripts/install.sh)"
    ```
 
 3. The optional AI double-check downloads during installation. The file is 2.55 GiB and may take several minutes. Wait for **GI Log is ready**. Close Terminal. Open **Applications** in Finder and double-click **GI Log**. If it’s missing, press **Command–Space** and search for **GI Log**. If the Mac blocks it or asks you to change security settings, stop and ask for help.
