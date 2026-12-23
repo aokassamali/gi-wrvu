@@ -6,5 +6,14 @@
   {% for row in batch.rows %}
     <section class="panel outgoing"><h2>Case {{ loop.index }}</h2>
     <pre>{{ row|tojson(indent=2) }}</pre></section>
-  {% else %}<p>There is nothing to send.</p>{% endfor %}
+  {% else %}<p>No cases are waiting.</p>{% endfor %}
+  <h2>Usage log</h2>
+  <p>Only entries recorded after you agree are eligible. Times below are in UTC.</p>
+  {% for item, words in entries %}
+    <div class="panel">
+      <strong>{{ words }}</strong>
+      <div>{{ item.time[:19]|replace("T"," ") }} UTC · {{ item.version }}</div>
+      {% if item.case %}<small class="words">Case reference {{ item.case }}</small>{% endif %}
+    </div>
+  {% else %}<p>No usage entries are waiting to be sent.</p>{% endfor %}
 {% endblock %}

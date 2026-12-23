@@ -12,6 +12,7 @@ from giwrvu import labels
 from giwrvu.engine.choices import controls, review_lines
 from giwrvu.engine.resolve import flag_message
 from giwrvu.engine.review_policy import assess
+from giwrvu.engine.value import hospital_modifiers
 from giwrvu.preferences import assume_one
 from giwrvu.pricing import line_credits
 from giwrvu.refdata.ncci import practitioner_checks_loaded
@@ -251,6 +252,11 @@ def _card(row, lines, number, catalog):
         line["spans"] = json.loads(line["spans"])
         line["phrases"] = [text[left:right] for left, right in line["spans"]]
         line["modifiers"] = json.loads(line["modifiers"])
+        line["hospital_modifiers"] = (
+            hospital_modifiers(line["modifiers"])
+            if row["credit_mode"] == "modifier_adjusted" and not line["dropped"]
+            else ()
+        )
         line["display"] = "-".join([line["code"], *line["modifiers"]])
         line["flags"] = _flags(json.loads(line["reasons"]))
         if line["dropped"]:
@@ -443,7 +449,9 @@ def review_page(db, case_id=None, catalog=None, *, contract=None):
     warnings = set()
     default_count = assume_one(db)
     for row in db.execute(
-        """SELECT * FROM cases WHERE site_id=? AND service_date=?
+        """SELECT cases.*, feedback_receipts.reference
+           FROM cases LEFT JOIN feedback_receipts USING(case_id)
+           WHERE site_id=? AND service_date=?
            ORDER BY CASE status WHEN 'draft' THEN 0 WHEN 'confirmed' THEN 1 ELSE 2 END,
            CASE flag_level WHEN 'needs' THEN 0 WHEN 'check' THEN 1 ELSE 2 END, case_id""",
         (selected["site_id"], selected["service_date"]),
@@ -463,6 +471,7 @@ def review_page(db, case_id=None, catalog=None, *, contract=None):
                 if line["label"] == "Her own reading of the ERCP fluoroscopy images":
                     line["label"] = "Your own reading of the ERCP images"
         card = _card(row, lines, len(cards) + 1, catalog)
+        card["reference"] = row["reference"]
         card.update(_readings(labels.get(db, row["case_id"]), row, catalog))
         if catalog:
             prepare(card, result)

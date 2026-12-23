@@ -1,6 +1,6 @@
 <h2 class="group" id="sharing">Sharing</h2>
 <section class="panel">
-  <p>Choose whether Asad receives your confirmed cases to improve GI Log.</p>
+  <p>Choose whether Asad receives your confirmed cases and future usage to improve GI Log.</p>
   {% include "sharing_status.html" %}
   {% if desktop.message %}<p role="status">{{ desktop.message }}</p>{% endif %}
   <div class="sharing-actions">
@@ -15,6 +15,7 @@
   {% if not desktop.sharing.enabled %}
     {% include "consent.html" %}
     <form method="post" action="/sharing/consent">
+      <input type="hidden" name="usage" value="yes">
       <button name="choice" value="on" class="primary">{{ support.consent }}</button>
     </form>
   {% else %}

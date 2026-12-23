@@ -3,7 +3,9 @@
 import base64
 import io
 import json
+import os
 import sqlite3
+from datetime import UTC, datetime, timedelta
 from zipfile import ZipFile
 
 import pytest
@@ -61,6 +63,80 @@ def example(db, text="indigo", status="confirmed"):
     return key
 
 
+def test_review_reminder_uses_success_receipts_and_actual_queue(
+    appdir,  # noqa: F811
+    channel,
+    monkeypatch,
+):
+    def offline(*args, **kwargs):
+        raise OSError
+
+    delivered = sharing.upload
+    monkeypatch.setattr(sharing, "upload", offline)
+    now = datetime.now(UTC)
+    old = now - timedelta(days=14)
+    marker = "No cases shared in 14 days"
+    with client(appdir) as web:
+        service = web.app.state.desktop.sharing
+        example(appdir.db, "record 12345678")
+        example(appdir.db, status="draft")
+        example(appdir.db, status="review_later")
+        service.choose(True)
+        service.wait()
+        os.utime(service.consent, (old.timestamp(),) * 2)
+        assert marker not in web.get("/review").text
+        key = example(appdir.db)
+        assert marker not in web.get("/add").text + web.get("/settings").text
+        page = web.get("/review").text
+        assert page.count(marker) == 1 and 'href="/settings#sharing"' in page
+        service.choose(True)
+        service.wait()
+        assert (
+            service.failed
+            and marker in web.get("/review", headers={"HX-Request": "true"}).text
+        )
+        service.choose(False)
+        assert marker not in web.get("/review").text
+        service.choose(True)
+        service.wait()
+        assert marker not in web.get("/review").text
+        os.utime(service.consent, (old.timestamp(),) * 2)
+        monkeypatch.setattr(sharing, "upload", delivered)
+        service.start()
+        service.wait()
+        assert marker not in web.get("/review").text
+        example(appdir.db, "violet")
+        assert marker not in web.get("/review").text
+        with connect(appdir.db) as db:
+            receipt = db.execute(
+                "SELECT sent_at FROM feedback_receipts WHERE case_id=?", (key,)
+            ).fetchone()
+            assert datetime.fromisoformat(receipt[0]) >= now
+            db.execute(
+                "UPDATE feedback_receipts SET sent_at=? WHERE case_id=?",
+                (old.isoformat(), key),
+            )
+        assert marker in web.get("/review").text
+        with connect(appdir.db) as db:
+            db.execute(
+                "UPDATE feedback_receipts SET sent_at=? WHERE case_id=?",
+                ((old + timedelta(hours=1)).isoformat(), key),
+            )
+        assert marker not in web.get("/review").text
+        with connect(appdir.db) as db:
+            db.execute(
+                "UPDATE feedback_receipts SET sent_at=NULL WHERE case_id=?", (key,)
+            )
+        # A pre-upgrade send has a receipt and a saved local display time.
+        assert marker not in web.get("/review").text
+        with connect(appdir.db) as db:
+            db.execute("UPDATE feedback_receipts SET sent_version=NULL")
+        assert marker in web.get("/review").text
+    for mode in ("demo", "preview"):
+        with client(appdir, **{mode: True}) as web:
+            assert marker not in web.get("/review").text
+
+
 def test_consent_scan_preview_round_trip_edit_and_pull(
     appdir,  # noqa: F811
     channel,
@@ -89,7 +165,12 @@ def test_consent_scan_preview_round_trip_edit_and_pull(
         assert len(uploads) == 1 and not service.pending().rows
         assert b"indigo" not in uploads[0] and b"stamp" not in uploads[0]
         clear = decrypt(owner, uploads[0])
-        assert json.loads(clear) == pending.rows
+        assert json.loads(clear) == {
+            "kind": "sharing",
+            "schema": 1,
+            "cases": pending.rows,
+            "usage": [],
+        }
         for bad in (b"hidden-comment", b"2099", b"12345678", b"Local site"):
             assert bad not in clear
         row = pending.rows[0]
@@ -112,10 +193,11 @@ def test_consent_scan_preview_round_trip_edit_and_pull(
         assert len(uploads) == 1
         web.post("/sharing/consent", data={"choice": "on"})
         web.app.state.desktop.sharing.wait()
-        (edited,) = json.loads(decrypt(owner, uploads[1]))
+        (edited,) = json.loads(decrypt(owner, uploads[1]))["cases"]
         assert row["case"] == edited["case"] and row["version"] != edited["version"]
+    legacy = sharing.seal(json.dumps(pending.rows).encode())
     monkeypatch.setattr(
-        feedback, "incoming", lambda seen: enumerate(uploads + [uploads[0]])
+        feedback, "incoming", lambda seen: enumerate([legacy, *uploads, uploads[0]])
     )
     assert main(["feedback", "pull"], root=owner) == 0
     out = capsys.readouterr().out
@@ -226,7 +308,9 @@ def test_unconfirmed_and_confirmed_csv_from_settings(work, monkeypatch):  # noqa
     key = add(work)
     work.change(key, "confirm")
     add(work, "indigo")
-    with TestClient(create_app(work.database)) as web:
+    with TestClient(create_app(work.database, root=work.database.parent)) as web:
+        assert "Give feedback" not in web.get("/add").text
+        assert web.post("/feedback", data={"text": "demo"}).status_code == 404
         response = web.post("/settings/export-labels")
         assert response.status_code == 200
         assert "attachment" in response.headers["content-disposition"]

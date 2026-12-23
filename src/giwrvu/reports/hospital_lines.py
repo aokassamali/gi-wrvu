@@ -68,7 +68,7 @@ class Discrepancies:
 def _confirmed(db, period, contract):
     rows = db.execute(
         """SELECT c.case_id,c.service_date,s.name AS site,l.code,l.modifiers,l.units,
-                  l.wrvu_full,l.wrvu_adjusted,l.release,l.agreed_wrvu,l.reasons,c.reasons AS case_reasons
+                  l.wrvu_full,l.wrvu_adjusted,l.release,l.agreed_wrvu,l.agreed_on,l.reasons,c.reasons AS case_reasons
            FROM cases c JOIN sites s USING(site_id) JOIN case_lines l USING(case_id)
            WHERE c.status='confirmed' AND NOT l.dropped AND substr(c.service_date,1,7)=?
            ORDER BY c.service_date,c.case_id,l.line_id""",
@@ -86,7 +86,7 @@ def _confirmed(db, period, contract):
                 price.credit(contract.credit_mode),
                 row["site"],
                 case_id,
-                row["agreed_wrvu"] is not None,
+                row["agreed_on"] is not None,
                 row["release"],
             )
 

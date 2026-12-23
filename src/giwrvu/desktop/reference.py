@@ -15,6 +15,7 @@ from giwrvu.contract import read_contract, releases
 from giwrvu.desktop.storage import (
     REFERENCE_TABLES,
     WORK_PREFIX,
+    case_copy_lock,
     discard_reference_tables,
     snapshot,
 )
@@ -127,6 +128,37 @@ def _members(pairs, limit, period):
             raise ValueError("Wrong practitioner unit table.")
     if len(versions) > 1:
         raise ValueError("Mixed practitioner versions.")
+
+
+def _verify_carried(db, periods, fees):
+    """Check every field, including retired pair records, before publishing."""
+    for table in REFERENCE_TABLES:
+        column, replaced = (
+            ("release", fees) if table == "fee_schedule" else ("quarter", periods)
+        )
+
+        def retained(source, column=column, replaced=replaced):
+            return {
+                key: count
+                for key, count in db.execute(
+                    f"SELECT {column},count(*) FROM {source} GROUP BY {column}"
+                )
+                if key not in replaced
+            }
+
+        new = "medicare_new_" + table
+        counts = retained(table)
+        # Keys are unique in both tables. With equal sizes, checking that
+        # every old row exists in the replacement also rules out extra rows.
+        if counts != retained(new) or any(
+            db.execute(
+                f"""SELECT * FROM {table} WHERE {column}=?
+                    EXCEPT SELECT * FROM {new} WHERE {column}=? LIMIT 1""",
+                (key, key),
+            ).fetchone()
+            for key in counts
+        ):
+            raise ValueError("A carried Medicare table changed during the load.")
 
 
 def _counts(db, periods, fees):
@@ -261,13 +293,16 @@ def _insert_pairs(db, rows):
 
 
 def _build_pairs(db, parts, cancelled):
-    # Bound the scan as well as the insert. Importers store each quarter
-    # contiguously, but keep the predicate for older databases with gaps.
-    for (quarter,) in db.execute("SELECT DISTINCT quarter FROM ptp_edits").fetchall():
+    # Only use row numbers from the frozen snapshot. A VACUUM on the live
+    # log can renumber its pairs between two batches.
+    for (quarter,) in db.execute(
+        "SELECT DISTINCT quarter FROM previous.ptp_edits"
+    ).fetchall():
         if quarter in parts:
             continue
         low, high = db.execute(
-            "SELECT min(rowid), max(rowid) FROM ptp_edits WHERE quarter=?", (quarter,)
+            "SELECT min(rowid), max(rowid) FROM previous.ptp_edits WHERE quarter=?",
+            (quarter,),
         ).fetchone()
         for start in range(low, high + 1, BATCH):
             if cancelled():
@@ -275,7 +310,7 @@ def _build_pairs(db, parts, cancelled):
             _copy_batch(
                 db,
                 "ptp_edits",
-                """SELECT * FROM ptp_edits NOT INDEXED WHERE rowid BETWEEN ? AND ?
+                """SELECT * FROM previous.ptp_edits NOT INDEXED WHERE rowid BETWEEN ? AND ?
                    AND quarter=?""",
                 (start, start + BATCH - 1, quarter),
             )
@@ -297,20 +332,23 @@ def _build(db, parts, fees, cancelled):
     # Only unpublished CMS rows use NORMAL. The live switch has its own
     # connection with full durability, as do all user saves.
     db.execute("PRAGMA main.synchronous=NORMAL")
+    # Checkpoint more often on this connection so the next foreground save
+    # has less accumulated WAL data to flush.
+    db.execute("PRAGMA wal_autocheckpoint=256")
     _create_tables(db)
     _build_pairs(db, parts, cancelled)
     for table, column, keys in (
         ("fee_schedule", "release", fees),
         ("unit_limits", "quarter", parts),
     ):
-        for schema in ("main", "staged"):
+        for schema in ("previous", "staged"):
             if not keys and schema == "staged":
                 continue
             source = f"{schema}.{table}"
             for (key,) in db.execute(
                 f"SELECT DISTINCT {column} FROM {source}"
             ).fetchall():
-                if schema == "main" and key in keys:
+                if schema == "previous" and key in keys:
                     continue
                 offset = 0
                 query = f"SELECT * FROM {source} WHERE {column}=? LIMIT ? OFFSET ?"
@@ -428,8 +466,11 @@ def _install(store, reviewer, stage, parts, fees, metadata, cancelled):
             # Take a consistent copy before adding working tables. Only archive
             # it once all the incoming files have passed validation.
             snapshot(store.db, path, temporary=True)
+            db.execute("ATTACH DATABASE ? AS previous", (str(path),))
             _build(db, parts, fees, cancelled)
+            db.execute("DETACH DATABASE previous")
             _counts(db, periods, fees)
+            _verify_carried(db, periods, fees)
             while not cancelled():
                 backup = store.backup("before", prepared=path)
                 state = _prepare_cases(path, store.db, reviewer, periods, fees)
@@ -466,7 +507,10 @@ def load_local(
     periods, fees = _inventory(root, expected, published_fee)
     if expected and (periods != {expected} or set(fees) != {cms.release_for(expected)}):
         raise ValueError("Wrong CMS quarter or release.")
-    with TemporaryDirectory(dir=store.home, prefix=WORK_PREFIX) as tmp:
+    with (
+        case_copy_lock(store.db),
+        TemporaryDirectory(dir=store.home, prefix=WORK_PREFIX) as tmp,
+    ):
         work = Path(tmp)
         stage = work / "tables.sqlite3"
         for release, source in fees.items():

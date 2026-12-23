@@ -32,6 +32,65 @@ def adjusted(db, *lines):
     return value(lines, "SAMPLE", "modifier_adjusted", database=db)
 
 
+@pytest.mark.parametrize(
+    "mods",
+    [
+        ("52",),
+        ("62",),
+        ("80",),
+        ("82",),
+        ("AS",),
+        ("52", "AS"),
+        ("80", "26"),
+        ("62", "TC"),
+        ("82", "53"),
+    ],
+)
+def test_hospital_credit_keeps_full_value_and_reasons(db, mods):
+    line = Line("Z0002", mods, 2)
+    plain = Line("Z0002", tuple(m for m in mods if m in ("26", "TC", "53")), 2)
+    baseline = value([plain], "SAMPLE", "full", database=db)
+    for both in (False, True):
+        full = value([line], "SAMPLE", "full", database=db, both=both)
+        assert full.credited_total == baseline.credited_total
+        assert full.lines[0].reasons == baseline.lines[0].reasons
+        assert full.lines[0].adjusted is None
+    result = adjusted(db, line)
+    assert result.full_total == baseline.full_total
+    assert result.credited_total is result.lines[0].adjusted is None
+    assert any(
+        r.code == "needs_manual_value" and "hospital" in r.message
+        for r in result.lines[0].reasons
+    )
+    for mode in ("full", "modifier_adjusted"):
+        result = value(
+            [line],
+            "SAMPLE",
+            mode,
+            database=db,
+            both=True,
+            agreed_values={0: Decimal("0.2345")},
+        )
+        assert result.lines[0].adjusted == Decimal("0.4690")
+        assert result.full_total == baseline.full_total
+        if mode == "full":
+            assert result.lines[0].reasons == baseline.lines[0].reasons
+            assert result.credited_total == baseline.credited_total
+        else:
+            assert result.credited_total == Decimal("0.47")
+
+
+def test_hospital_answer_does_not_create_a_missing_full_fee(db):
+    line = Line("Z0001", ("53", "52"))
+    baseline = value([line], "SAMPLE", "full", database=db)
+    result = value(
+        [line], "SAMPLE", "full", database=db, both=True, agreed_values={0: Decimal(0)}
+    )
+    assert result.full_total is result.credited_total is None
+    assert result.lines[0].reasons == baseline.lines[0].reasons
+    assert result.lines[0].adjusted == 0
+
+
 def test_combined_family_regression(db, tmp_path, capsys):
     path = Path(__file__).parent / "golden/m3_combined_case.json"
     case = json.loads(path.read_text(encoding="utf-8"))

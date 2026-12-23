@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from threading import Thread
 from time import sleep
-from urllib.request import ProxyHandler, build_opener
+from urllib.request import ProxyHandler, Request, build_opener
 
 import uvicorn
 
@@ -76,7 +76,10 @@ def main():
             for _ in range(150):
                 try:
                     with client.open(
-                        f"http://127.0.0.1:{port}/", timeout=3
+                        Request(
+                            f"http://127.0.0.1:{port}/", headers={"X-GI-Probe": "1"}
+                        ),
+                        timeout=3,
                     ) as response:
                         if response.status == 200 and b"GI Log" in response.read():
                             atomic(home / "ready", "ok")

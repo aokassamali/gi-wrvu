@@ -1,15 +1,18 @@
 """Transactional review commands. The engine owns every change to a suggestion."""
 
+import hmac
 import json
 import secrets
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 
-from giwrvu import labels
+from giwrvu import hospital_credit, labels
 from giwrvu.agreements import line_key, read_agreements, save_agreement
 from giwrvu.catalog import Catalog
 from giwrvu.contract import read_contract
+from giwrvu.desktop.storage import case_copy_lock
+from giwrvu.desktop.usage import UsageLog
 from giwrvu.engine.answers import change_answer, remember_answer
 from giwrvu.engine.choices import (
     ReviewError,
@@ -21,6 +24,7 @@ from giwrvu.engine.choices import (
 from giwrvu.engine.coding import code_match
 from giwrvu.engine.review import Decisions
 from giwrvu.engine.review_policy import assess
+from giwrvu.engine.value import hospital_modifiers
 from giwrvu.extract.display import groups
 from giwrvu.extract.matcher import Matcher
 from giwrvu.intake import _read_cases, connect, save_case
@@ -106,6 +110,92 @@ class Review:
     catalog: Catalog
     settings: Settings
     last_confirmation: Confirmation | None = None
+    usage_log: UsageLog | None = None
+    _delete_key: bytes = field(
+        default_factory=lambda: secrets.token_bytes(32), repr=False
+    )
+
+    def _deletion(self, db, case_id):
+        row = _case(db, case_id)
+        if row["status"] not in {"draft", "review_later"}:
+            raise ReviewError("Reopen this case before deleting it.")
+        # Notes and effort edits intentionally leave the coding revision alone.
+        # Bind the confirmation to those fields too, without sending them back.
+        token = hmac.digest(
+            self._delete_key, json.dumps(tuple(row)).encode(), "sha256"
+        ).hex()
+        return row, token
+
+    def deletion(self, case_id):
+        with connect(self.database, read_only=True) as db:
+            row, token = self._deletion(db, case_id)
+            return {
+                "case_id": case_id,
+                "raw": row["raw_text"],
+                "revision": row["revision"],
+                "confirmation": token,
+            }
+
+    def delete(self, case_id, revision, confirmation):
+        def check(db):
+            row, token = self._deletion(db, case_id)
+            if (
+                revision != row["revision"]
+                or not confirmation.isascii()
+                or not secrets.compare_digest(confirmation, token)
+            ):
+                raise ReviewError("This case changed. Review it again before deleting.")
+
+        with case_copy_lock(self.database, deleting=True), connect(self.database) as db:
+            db.execute("PRAGMA journal_size_limit=0")
+            wal = db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+            # Do not start a deletion while an older snapshot pins the log.
+            if wal and db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+                raise ReviewError("The log is busy. Try deleting the case again.")
+            if db.execute(
+                "SELECT 1 FROM app_settings WHERE name='case_cleanup_pending'"
+            ).fetchone():
+                # Only on the first deletion after upgrading. SQLite cannot
+                # VACUUM inside a transaction, so validate again under the lock.
+                check(db)
+                db.execute("VACUUM")
+            db.execute("BEGIN IMMEDIATE")
+            check(db)
+            db.execute("DELETE FROM app_settings WHERE name='case_cleanup_pending'")
+            # Never reuse a deleted number for a new case while old tabs or
+            # a background reader may still be working with that number.
+            db.execute(
+                """INSERT INTO app_settings(name,value) VALUES ('next_case_id',?)
+                   ON CONFLICT(name) DO UPDATE SET value=max(CAST(value AS INTEGER),?)""",
+                (case_id + 1, case_id + 1),
+            )
+            db.execute(
+                """UPDATE feedback_messages SET attachment=NULL
+                   WHERE json_extract(attachment,'$.reference')=
+                     (SELECT reference FROM feedback_receipts WHERE case_id=?)""",
+                (case_id,),
+            )
+            db.execute("DELETE FROM corrections WHERE case_id=?", (case_id,))
+            db.execute("DELETE FROM case_lines WHERE case_id=?", (case_id,))
+            # Readings and their sharing receipts cascade in this transaction.
+            removed = db.execute("DELETE FROM cases WHERE case_id=?", (case_id,))
+            if removed.rowcount != 1:
+                raise ReviewError("The case could not be deleted. Nothing changed.")
+            db.commit()
+            if self.usage_log:
+                self.usage_log.forget(case_id)
+            batch = self.last_confirmation
+            if batch:
+                batch.previous.pop(case_id, None)
+            if wal:
+                # Give reads that started during the write time to release
+                # their snapshots. Each checkpoint waits up to five seconds.
+                for _ in range(3):
+                    if not db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+                        return
+                raise ReviewError(
+                    "The case was deleted. Close and reopen GI Log to finish clearing the busy log file."
+                )
 
     def _guard(self, db, row, lines):
         reading = labels.get(db, row["case_id"])
@@ -136,8 +226,14 @@ class Review:
                 or not secrets.compare_digest(batch.token, token)
             ):
                 raise ReviewError("That confirmation is no longer available.")
+            restored = []
             for key, (revision, status, reason) in batch.previous.items():
-                row = _case(db, key)
+                row = db.execute(
+                    "SELECT * FROM cases WHERE case_id=?", (key,)
+                ).fetchone()
+                if not row:
+                    continue
+                restored.append(key)
                 if row["status"] != "confirmed" or row["revision"] != revision + 1:
                     raise ReviewError(
                         "A confirmed case changed. Reopen it individually."
@@ -158,7 +254,10 @@ class Review:
                     (key, before, _snapshot(current, _lines(db, current))),
                 )
             self.last_confirmation = None
-            return next(iter(batch.previous))
+        if self.usage_log:
+            for key in restored:
+                self.usage_log.case(key, "case_undone")
+        return next(iter(restored), None)
 
     def refresh_references(self, db, quarters=None, releases=()):
         """Use the same transaction as the new tables or contract selection."""
@@ -221,6 +320,8 @@ class Review:
         with connect(self.database) as db:
             _case(db, case_id)
             db.execute("UPDATE cases SET note=? WHERE case_id=?", (text, case_id))
+        if self.usage_log:
+            self.usage_log.case(case_id, "case_edited")
         return []
 
     def complexity(self, case_id, minutes, marked, reason, accepted=()):
@@ -242,6 +343,8 @@ class Review:
                 "UPDATE cases SET duration_minutes=?, complex=?, complex_reason=? WHERE case_id=?",
                 (int(minutes) if minutes else None, marked, reason, case_id),
             )
+        if self.usage_log:
+            self.usage_log.case(case_id, "case_edited")
         return []
 
     def update_agreements(self, db, fields):
@@ -265,6 +368,34 @@ class Review:
             if line_key(self.catalog, r, r["details"]) in changed
         }
         for case_id in cases:
+            row = _case(db, case_id)
+            self._recalculate(db, row, json.loads(row["review_state"]))
+            db.execute(
+                "UPDATE cases SET revision=revision+1 WHERE case_id=?", (case_id,)
+            )
+
+    def refresh_credit(self, db):
+        """Refresh affected drafts on a mode change or upgrade, never confirmations."""
+        mode = read_contract(db, self.settings).credit_mode
+        rows = db.execute(
+            """SELECT c.case_id,c.credit_mode,l.modifiers,l.agreed_wrvu,l.reasons
+               FROM cases c JOIN case_lines l USING(case_id)
+               WHERE c.status!='confirmed' AND NOT l.dropped AND l.modifiers!='[]'"""
+        )
+        affected = {
+            row["case_id"]
+            for row in rows
+            if hospital_modifiers(json.loads(row["modifiers"]))
+            and (
+                row["credit_mode"] != mode
+                or (
+                    mode == "modifier_adjusted"
+                    and row["agreed_wrvu"] is None
+                    and "needs:manual_value" not in row["reasons"]
+                )
+            )
+        }
+        for case_id in affected:
             row = _case(db, case_id)
             self._recalculate(db, row, json.loads(row["review_state"]))
             db.execute(
@@ -300,9 +431,24 @@ class Review:
             )
             if clear:
                 self.last_confirmation = Confirmation.capture(clear)
-            return len(clear)
+        if self.usage_log:
+            for row in clear:
+                self.usage_log.case(row["case_id"], "case_confirmed")
+        return len(clear)
 
     def change(self, case_id, operation, *, revision=None, **fields):
+        question, confirmed = self._change(case_id, operation, revision, fields)
+        if self.usage_log:
+            self.usage_log.changed(
+                case_id,
+                operation,
+                question,
+                operation == "reader_audit" and fields.get("decision") == "skip",
+                confirmed,
+            )
+
+    def _change(self, case_id, operation, revision, fields):
+        question = None
         with connect(self.database) as db:
             db.execute("BEGIN IMMEDIATE")
             row = _case(db, case_id)
@@ -312,7 +458,7 @@ class Review:
                 if row["status"] != "confirmed":
                     raise ReviewError("Only confirmed cases can be reopened.")
                 self.reopen(db, row)
-                return
+                return None, False
             if operation == "confirm" and row["status"] != "confirmed":
                 row = self._current(db, row)
             lines = _lines(db, row)
@@ -352,7 +498,7 @@ class Review:
                 )
             else:
                 before = _snapshot(row, lines)
-                self._rerun(db, row, lines, operation, fields)
+                question = self._rerun(db, row, lines, operation, fields)
                 if operation == "reader_audit" and fields.get("decision") == "skip":
                     current = _case(db, case_id)
                     # Skipping the audit cannot resolve another required choice.
@@ -372,18 +518,20 @@ class Review:
                 "UPDATE cases SET revision=revision+1 WHERE case_id=?", (case_id,)
             )
 
-            if operation == "confirm" or (
+            confirmed = operation == "confirm" or (
                 operation == "reader_audit" and updated["status"] == "confirmed"
-            ):
+            )
+            if confirmed:
                 self.last_confirmation = Confirmation.capture(
                     [row], skipped=operation == "reader_audit"
                 )
+        return question, confirmed
 
     def reopen(self, db, row):
         """Apply current settings and service-date checks to a new draft."""
         key = row["case_id"]
-        if self.last_confirmation and key in self.last_confirmation.previous:
-            self.last_confirmation = None
+        # Undo checks the status and revision of every remaining member.
+        # Keep the batch so a subsequent deletion can remove just this case.
         before = _snapshot(row, _lines(db, row))
         db.execute(
             "UPDATE cases SET status='draft',revision=revision+1 WHERE case_id=?",
@@ -412,14 +560,19 @@ class Review:
             )
             return
         if operation == "change_answer":
-            change_answer(state, fields.get("index", ""))
+            index = fields.get("index", "")
+            change_answer(state, index)
             self._recalculate(db, row, state)
-            return
+            return old["answers"][int(index)].get("question_key")
         if operation == "context":
             state.setdefault("original_context", state.get("context"))
         saved_action = None
         if operation in labels.CHOICES:
             labels.record_choice(db, row, state, operation, fields)
+        elif operation == "hospital_value":
+            hospital_credit.record(
+                db, state, lines, fields, read_contract(db, self.settings).credit_mode
+            )
         elif operation == "sp_always":
             action = next(
                 (
@@ -462,6 +615,13 @@ class Review:
         }:
             state["review_edit"] = True
         remember_answer(state, old, operation, fields, self.catalog)
+        question = None
+        if self.usage_log:
+            question = self.usage_log.question(
+                row["case_id"], operation, fields.get("question_key")
+            )
+            if question and len(state.get("answers", [])) > len(old.get("answers", [])):
+                state["answers"][-1]["question_key"] = question
         self._recalculate(db, row, state)
         if saved_action:
             # Other drafts in the same paste may already be asking the same question.
@@ -477,6 +637,7 @@ class Review:
                     "UPDATE cases SET revision=revision+1 WHERE case_id=?",
                     (other["case_id"],),
                 )
+        return question
 
     def _recalculate(self, db, row, state):
         decisions = Decisions(state, self.catalog)
@@ -526,6 +687,8 @@ class Review:
             reviewed=reviewed_rows(db),
             comparisons=comparison_answers(db),
             agreements=read_agreements(db),
+            hospital_rules=hospital_credit.rules(db),
+            review_state=state,
         )
         labels.update(db, row["case_id"], case, match, self.catalog, state)
         save_case(

@@ -1,4 +1,4 @@
-"""Opt-in case deliveries and one-shot support uploads. Only ciphertext goes to GitHub."""
+"""Encrypted delivery to GitHub and opt-in confirmed case sharing."""
 
 import base64
 import hashlib
@@ -9,9 +9,9 @@ import subprocess
 import sys
 from collections import Counter
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from http.client import HTTPSConnection
-from itertools import batched
+from itertools import batched, zip_longest
 from pathlib import Path
 from threading import Lock, Thread
 from uuid import uuid4
@@ -20,13 +20,14 @@ from nacl.public import PublicKey, SealedBox
 
 from giwrvu import labels
 from giwrvu.desktop.storage import atomic
+from giwrvu.desktop.usage import now, stamp
 from giwrvu.intake import connect
 from giwrvu.privacy import identifiers
 
 RECIPIENT = Path(__file__).with_name("recipient.pub")
 REPOSITORY = "aokassamali/gi-wrvu-feedback"
 SERVICE = "GI Log encrypted feedback"
-CONSENT = "Share my confirmed cases with Asad so the app can improve"
+CONSENT = "Share my confirmed cases and future usage log with Asad to improve GI Log."
 
 
 def recipient():
@@ -70,10 +71,18 @@ def configure():
     vault.set_password(SERVICE, REPOSITORY, token)
 
 
+class MissingToken(ValueError):
+    """The Keychain lookup succeeded but no delivery token has been set."""
+
+
+class ChangedBatch(ValueError):
+    """The user paused sharing or changed a case while preparing the send."""
+
+
 def credential():
     token = keychain().get_password(SERVICE, REPOSITORY)
     if not token:
-        raise ValueError
+        raise MissingToken
     return token
 
 
@@ -105,8 +114,7 @@ def upload(sealed, *, current=None):
     if repository["private"] is not True or repository["full_name"] != REPOSITORY:
         raise ValueError
     if current is not None and not current():
-        # The user can pause or reopen a case during a Keychain or network wait.
-        raise ValueError
+        raise ChangedBatch
     api(
         "PUT",
         "/contents/incoming/" + uuid4().hex + ".sealed",
@@ -161,10 +169,12 @@ def phrases(r, aliases):
 class Sharing:
     """A durable queue derived from confirmed readings minus acknowledged versions."""
 
-    def __init__(self, store, preview=False):
+    def __init__(self, store, preview=False, usage=None):
         self.store = store
         self.preview = preview
         self.consent = store.home / "sharing-enabled"
+        self.choice = store.home / "sharing-usage"
+        self.usage = usage
         self.lock = Lock()
         self.thread = None
         self.failed = False
@@ -180,13 +190,94 @@ class Sharing:
     def busy(self):
         return self.thread is not None and self.thread.is_alive()
 
-    def choose(self, on):
+    @property
+    def usage_choice(self):
+        if self.preview or not self.enabled or self.choice.is_symlink():
+            return None
+        try:
+            value = self.choice.read_text(encoding="ascii")
+            if (
+                value == "no"
+                or stamp(datetime.fromisoformat(value).astimezone(UTC)) == value
+            ):
+                return value
+        except (OSError, ValueError, OverflowError):
+            pass
+        return None
+
+    @property
+    def needs_usage_choice(self):
+        return not self.preview and self.enabled and self.usage_choice is None
+
+    def choose_usage(self, on):
+        if not self.needs_usage_choice:
+            return
+        self._record_choice(on)
         if on:
-            atomic(self.consent, "yes")
+            self.start()
+
+    def _record_choice(self, on):
+        value = stamp(now()) if on else "no"
+        if on and self.usage:
+            self.usage.begin_delivery(value)
+        atomic(self.choice, value)
+
+    def choose(self, on, *, include_usage=False):
+        if on:
+            # A retry must not reset the start of the current consent period.
+            if not self.enabled:
+                self.choice.unlink(missing_ok=True)
+                atomic(self.consent, "yes")
+                if include_usage and not self.preview:
+                    self._record_choice(True)
             self.start()
         else:
             self.consent.unlink(missing_ok=True)
+            self.choice.unlink(missing_ok=True)
             self.failed = False
+
+    def _usage_rows(self, since):
+        if not self.usage or not since or since == "no":
+            return []
+        try:
+            return self.usage.pending(since)
+        except Exception:  # noqa: BLE001 - a damaged local usage log must not stop case sharing
+            return []
+
+    def pending_usage(self):
+        return [item for _, item in self._usage_rows(self.usage_choice)]
+
+    def overdue(self):
+        if self.preview or not self.enabled:
+            return False
+        cutoff = datetime.now(UTC) - timedelta(days=14)
+        try:
+            if self.consent.stat().st_mtime > cutoff.timestamp():
+                return False
+        except OSError:
+            return False
+        with connect(self.store.db, read_only=True) as db:
+            last, count = db.execute(
+                "SELECT max(sent_at),count(*) FROM feedback_receipts WHERE sent_version IS NOT NULL"
+            ).fetchone()
+            if last and datetime.fromisoformat(last) > cutoff:
+                return False
+            if count and not last:
+                # Earlier receipts only stored the version. The batch's local
+                # display time was committed in the same transaction.
+                legacy = db.execute(
+                    "SELECT value FROM app_settings WHERE name='desktop.last_sent'"
+                ).fetchone()
+                if legacy:
+                    try:
+                        local = datetime.strptime(
+                            legacy[0][:16], "%Y-%m-%d %H:%M"
+                        ).astimezone(UTC)
+                        if local > cutoff:
+                            return False
+                    except ValueError:
+                        pass
+        return bool(self.pending().rows)
 
     def pending(self, references=None):
         counts = Counter()
@@ -228,40 +319,84 @@ class Sharing:
         if self.thread:
             self.thread.join(timeout=5)
 
-    def current(self, batch):
+    def current(self, batch, entries=(), since=None):
         if not self.enabled:
             return False
+        if entries:
+            if self.usage_choice != since:
+                return False
+            waiting = dict(self._usage_rows(since))
+            if any(waiting.get(key) != item for key, item in entries):
+                return False
+        if not batch:
+            return self.enabled and self.usage_choice == since
         subset = self.pending({r["case"] for r in batch})
         ready = {r["case"]: r["version"] for r in subset.rows}
-        return all(ready.get(r["case"]) == r["version"] for r in batch) and self.enabled
+        return (
+            all(ready.get(r["case"]) == r["version"] for r in batch)
+            and self.enabled
+            and (not entries or self.usage_choice == since)
+        )
 
     def _send(self):
         try:
             self.failed = False
             sent = 0
-            # New confirmations wait until the next launch.
-            for batch in batched(self.pending().rows, 100):
-                sealed = seal(json.dumps(batch).encode())
+            # Freeze this pass before recording its result. A sharing event
+            # belongs to the next delivery and cannot trigger its own upload.
+            since = self.usage_choice
+            cases = batched(self.pending().rows, 100)
+            events = batched(self._usage_rows(since), 1000)
+            for batch, entries in zip_longest(cases, events, fillvalue=()):
+                packet = {
+                    "kind": "sharing",
+                    "schema": 1,
+                    "cases": batch,
+                    "usage": [item for _, item in entries],
+                }
+                sealed = seal(json.dumps(packet, allow_nan=False).encode())
                 if not self.enabled:
                     return
-                upload(sealed, current=lambda batch=batch: self.current(batch))
-                sent += len(batch)
-                with connect(self.store.db) as db:
-                    db.executemany(
-                        "UPDATE feedback_receipts SET sent_version=? WHERE reference=?",
-                        [(row["version"], row["case"]) for row in batch],
+                try:
+                    upload(
+                        sealed,
+                        current=lambda batch=batch, entries=entries: self.current(
+                            batch, entries, since
+                        ),
                     )
+                except ChangedBatch:
+                    continue
+                if self.usage:
+                    self.usage.delivered(entries)
+                    self.usage.outcome("sharing")
+                if not batch:
+                    continue
+                now = datetime.now(UTC)
+                with connect(self.store.db) as db:
+                    recorded = db.executemany(
+                        "UPDATE feedback_receipts SET sent_version=?,sent_at=? WHERE reference=?",
+                        [
+                            (row["version"], now.isoformat(), row["case"])
+                            for row in batch
+                        ],
+                    ).rowcount
+                    if not recorded:
+                        continue
+                    sent += recorded
                     db.executemany(
                         "INSERT OR REPLACE INTO app_settings VALUES (?,?)",
                         [
                             (
                                 "desktop.last_sent",
-                                datetime.now(UTC)
-                                .astimezone()
-                                .strftime("%Y-%m-%d %H:%M %Z"),
+                                now.astimezone().strftime("%Y-%m-%d %H:%M %Z"),
                             ),
                             ("desktop.sent_count", str(sent)),
                         ],
                     )
-        except Exception:  # noqa: BLE001 - No network or Keychain exception text may reach a log.
+        except Exception as exc:  # noqa: BLE001 - No network or Keychain exception text may reach a log.
             self.failed = self.enabled
+            if self.usage and self.failed:
+                if isinstance(exc, MissingToken):
+                    self.usage.emit("sharing", worked=False, error="token")
+                else:
+                    self.usage.outcome("sharing", exc)

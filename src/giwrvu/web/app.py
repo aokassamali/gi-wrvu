@@ -1,5 +1,6 @@
 """Server-rendered case entry and review on the local loopback interface."""
 
+import sqlite3
 from calendar import month_name
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -82,6 +83,12 @@ def create_app(
         demo = bool(
             db.execute("SELECT 1 FROM sites WHERE name=?", (DEMO_SITE,)).fetchone()
         )
+    if desktop and demo:
+        desktop.demo = True
+        desktop.messages.disabled = True
+        desktop.usage.disabled = True
+        desktop.sharing.preview = True
+    usage_log = desktop.usage if desktop and not desktop.usage.disabled else None
     settings = (
         demo_settings(root, database)[1]
         if demo
@@ -100,24 +107,31 @@ def create_app(
         )
         reader_timeout = int(prefs.get("desktop.timeout", reader_timeout))
     catalog = load_catalog(root / "catalog")
-    reviewer = Review(database, catalog, settings)
+    reviewer = Review(database, catalog, settings, usage_log=usage_log)
+    with connect(database) as db:
+        db.execute("BEGIN IMMEDIATE")
+        reviewer.refresh_credit(db)
     picker = Picker(catalog)
     prompts = Prompts(root / "catalog/prompts.csv")
     guidebook = Guide(root / "catalog/learn.csv")
     worker = readers.BackgroundReader(
         database, root, catalog, second_reader, reader_timeout
     )
+    worker.usage_log = usage_log
 
     @asynccontextmanager
     async def lifespan(app):
         try:
             if desktop and not demo and not desktop.demo:
                 desktop.sharing.start()
+                desktop.messages.start()
             yield
         finally:
             if desktop and desktop.reader:
                 await run_in_threadpool(desktop.reader.close)
             await run_in_threadpool(worker.close)
+            if desktop:
+                await run_in_threadpool(desktop.usage.close)
 
     app = FastAPI(
         lifespan=lifespan,
@@ -156,6 +170,7 @@ def create_app(
                     "/credentials",
                     "/guide",
                     "/accuracy",
+                    "/feedback",
                 }
             )
         ):
@@ -198,7 +213,7 @@ def create_app(
             pending = db.execute(
                 "SELECT count(*) FROM cases WHERE status!='confirmed' AND flag_level!='clear'"
             ).fetchone()[0]
-        return TEMPLATES.TemplateResponse(
+        response = TEMPLATES.TemplateResponse(
             request,
             template,
             dict(
@@ -224,6 +239,33 @@ def create_app(
             ),
             status_code=status,
         )
+        if (
+            usage_log
+            and request.method == "GET"
+            and status == 200
+            and "hx-request" not in request.headers
+            and "x-gi-probe" not in request.headers
+            and template
+            in {
+                "add.html",
+                "review.html",
+                "month.html",
+                "visits.html",
+                "credentials.html",
+                "guide_page.html",
+                "settings.html",
+                "recalculate.html",
+                "accuracy.html",
+                "setup.html",
+                "update.html",
+                "outgoing.html",
+                "feedback.html",
+                "delete_case.html",
+                "hospital_lines.html",
+            }
+        ):
+            usage_log.emit("page_opened", page=title)
+        return response
 
     @app.get("/")
     def home():
@@ -341,6 +383,9 @@ def create_app(
                 "INSERT OR REPLACE INTO app_settings VALUES (?,?)",
                 [("entry.site", site_id), ("entry.context", context)],
             )
+        if usage_log:
+            for key in result.case_ids:
+                usage_log.case(key, "case_added")
         worker.enqueue(result.case_ids)
         target = f"/review?case_id={result.case_ids[0]}"
         if request.headers.get("HX-Request") == "true":
@@ -362,7 +407,7 @@ def create_app(
         cards = snapshot["cards"]
         batch = reviewer.last_confirmation
         undo = None
-        if batch:
+        if batch and batch.previous:
             saved = [
                 c
                 for c in cards
@@ -386,6 +431,8 @@ def create_app(
         if move == "next":
             focus = next_id
         opened = focus or next_id
+        if usage_log and "x-gi-probe" not in request.headers:
+            usage_log.review(cards, opened)
         return render(
             request,
             "queue.html" if partial else "review.html",
@@ -396,6 +443,10 @@ def create_app(
             opened=opened,
             move=move,
             undo=undo,
+            sharing_overdue=desktop
+            and not demo
+            and not desktop.demo
+            and desktop.sharing.overdue(),
             partial=partial,
             show_guide=guide,
             **snapshot,
@@ -468,6 +519,9 @@ def create_app(
             count_choice = assume_one(db)
             agreed = agreements.read_agreements(db, include_estimates=True)
             count_agreed = agreements.enabled(db)
+            hospital_values = db.execute(
+                "SELECT * FROM hospital_values ORDER BY code,modifier"
+            ).fetchall()
             entries = db.execute(
                 "SELECT * FROM reviewed_rows ORDER BY reviewed_on DESC, label"
             ).fetchall()
@@ -488,6 +542,7 @@ def create_app(
             model_name=MODEL,
             reader=reader,
             support=desktop.settings() if desktop and not demo else None,
+            messages=desktop.messages.history() if desktop and not demo else [],
             aliases=aliases,
             contract=contract,
             month_names=month_name,
@@ -502,6 +557,7 @@ def create_app(
             entries=entries,
             comparisons=comparisons,
             count_agreed=count_agreed,
+            hospital_values=hospital_values,
             agreed_rows=[
                 (r, agreed.get(agreements.key(r))) for r in agreements.options(catalog)
             ],
@@ -531,6 +587,8 @@ def create_app(
                     updated = save_contract(db, settings, fields)
                     if updated.fee_schedule_release != previous.fee_schedule_release:
                         reviewer.refresh_references(db)
+                    elif updated.credit_mode != previous.credit_mode:
+                        reviewer.refresh_credit(db)
         except ValueError as exc:
             return settings_page(request, error=str(exc))
         if group == "reader":
@@ -558,6 +616,12 @@ def create_app(
         with connect(database) as db:
             db.execute("DELETE FROM personal_aliases WHERE alias_id=?", (alias_id,))
         return RedirectResponse("/settings#aliases", 303)
+
+    @app.post("/settings/hospital-values/{rule_id}/delete")
+    def delete_hospital_value(rule_id: int):
+        with connect(database) as db:
+            db.execute("DELETE FROM hospital_values WHERE rule_id=?", (rule_id,))
+        return RedirectResponse("/settings#hospital-values", 303)
 
     @app.post("/settings/comparisons/{answer_id}/undo")
     def undo_comparison(answer_id: int):
@@ -657,6 +721,34 @@ def create_app(
             open_panel=True,
         )
 
+    @app.post("/review/{case_id}/shown")
+    def shown(case_id: int, question: str = Form("")):
+        if usage_log:
+            usage_log.shown(case_id, question)
+        return Response(status_code=204)
+
+    @app.get("/review/{case_id}/delete")
+    def confirm_delete(request: Request, case_id: int):
+        try:
+            case = reviewer.deletion(case_id)
+        except ReviewError as exc:
+            return PlainTextResponse(str(exc), 409)
+        return render(request, "delete_case.html", "Delete case", **case)
+
+    @app.post("/review/{case_id}/delete")
+    def delete_case(
+        case_id: int, revision: str = Form(""), confirmation: str = Form("")
+    ):
+        try:
+            reviewer.delete(case_id, int(revision), confirmation)
+        except ReviewError as exc:
+            return PlainTextResponse(str(exc), 409)
+        except (ValueError, OverflowError, sqlite3.Error):
+            return PlainTextResponse(
+                "Could not delete this case. Return to Review and try again.", 409
+            )
+        return RedirectResponse("/review?move=open", 303)
+
     @app.post("/review/{case_id}/{operation}")
     async def change(request: Request, case_id: int, operation: str):
         form = await request.form()
@@ -665,6 +757,8 @@ def create_app(
         try:
             if operation == "undo":
                 case_id = await run_in_threadpool(reviewer.undo, fields.get("undo", ""))
+                if case_id is None:
+                    return RedirectResponse("/review", 303)
             elif operation == "confirm_clear":
                 await run_in_threadpool(
                     reviewer.confirm_clear, case_id, int(fields.get("expected", ""))

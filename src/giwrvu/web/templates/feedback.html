@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel welcome">
+  <div class="bar">
+    <h1>Give feedback</h1>
+    {% if not result and not desktop.demo %}<span class="pill">{{ page }}</span>{% endif %}
+  </div>
+  {% if desktop.demo %}
+    <p>Leave the demo first to give feedback.</p>
+  {% elif result %}
+    <p role="status">
+      {% if result == "sent" %}Sent to Asad, encrypted.
+      {% elif result == "setup" %}Saved on this Mac, but sending is not set up yet. <a href="/settings#sharing">Set the token in Sharing settings</a>.
+      {% elif result == "preview" %}Preview only. Nothing was saved or sent.
+      {% else %}Saved on this Mac. GI Log will try again the next time it opens.{% endif %}
+    </p>
+    {% if desktop.available %}<a href="/update">Back to the update</a>
+    {% else %}<a href="/settings#feedback">View my feedback</a>{% endif %}
+  {% else %}
+    <form method="post" action="/feedback" autocomplete="off">
+      <input type="hidden" name="page" value="{{ page }}">
+      <p id="feedback-guide">Goes to Asad, encrypted. Leave out patient details.</p>
+      <label for="message">What happened, or what would you change?</label>
+      <textarea id="message" name="text" rows="6" maxlength="{{ limit }}" required
+                spellcheck="false" autocorrect="off" aria-describedby="feedback-guide">{{ text }}</textarea>
+      {% if error %}<p role="alert" class="resolve">Nothing has been saved. {{ error }}</p>{% endif %}
+      {% if findings %}
+        <fieldset class="warning">
+          <legend>Check for identifiers</legend>
+          {% if not error %}<p role="alert">Nothing has been saved. Remove patient details before sending.</p>{% endif %}
+          {% for hit in findings %}
+            {% if hit.kind == "Possible name" %}
+              <label><input type="checkbox" name="accepted" value="{{ hit.token }}"{% if hit.token in accepted %} checked{% endif %}>
+                <mark>{{ text[hit.start:hit.end] }}</mark> · This is not a person's name</label>
+            {% else %}
+              <p>{{ hit.kind }} · Remove <mark>{{ text[hit.start:hit.end] }}</mark></p>
+            {% endif %}
+          {% endfor %}
+        </fieldset>
+      {% endif %}
+      {% if case %}
+        <input name="case" type="hidden" value="{{ case }}">
+        <label class="consent"><input type="checkbox" name="attach" value="yes"{% if attach %} checked{% endif %}> Attach this case</label>
+        <small>Includes the case text, its readings and a random reference. Your private note stays on this Mac.</small>
+      {% endif %}
+      <div class="form-end">
+        <span class="subtle">Up to 2,000 characters</span>
+        <button class="primary">Send to Asad</button>
+      </div>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}

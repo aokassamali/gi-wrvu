@@ -2,6 +2,7 @@
 <form class="choice {{ css }}" method="post" action="/review/{{ card.id }}/{{ operation }}"
     hx-post="/review/{{ card.id }}/{{ operation }}" hx-target="#queue" hx-swap="outerHTML">
   <input type="hidden" name="revision" value="{{ card.revision }}">
+  {% if desktop and not desktop.usage.disabled and card.question_key %}<input type="hidden" name="question_key" value="{{ card.question_key }}">{% endif %}
   {% if line %}<input type="hidden" name="line_id" value="{{ line.line_id }}">{% endif %}
   {% if source %}<input type="hidden" name="source" value="{{ source }}">{% endif %}
   {% if start is not none %}<input type="hidden" name="start" value="{{ start }}">{% endif %}

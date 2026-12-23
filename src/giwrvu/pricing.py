@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from giwrvu.engine.check import Line
-from giwrvu.engine.value import value
+from giwrvu.engine.value import hospital_modifiers, value
 from giwrvu.refdata.fee_schedule import release_loaded
 
 
@@ -43,8 +43,14 @@ def line_credits(db, active, *, draft_release=None, case_reasons=()):
     for i, row in enumerate(active):
         release = draft_release or row["release"]
         full, adjusted = row["wrvu_full"], row["wrvu_adjusted"]
-        if release != row["release"] and row["agreed_wrvu"] is None:
+        hospital = hospital_modifiers(json.loads(row["modifiers"]))
+        agreed = row["agreed_wrvu"]
+        if release != row["release"] and (hospital or agreed is None):
             full = adjusted = None
+        # Earlier versions could store an automatic adjustment here. Only
+        # the hospital's answer on this line establishes adjusted credit.
+        if hospital:
+            adjusted = Decimal(agreed) * row["units"] if agreed is not None else None
         # An explicit missing fee or an unvalued comparison is a saved decision.
         missing = (
             full is None
@@ -57,7 +63,9 @@ def line_credits(db, active, *, draft_release=None, case_reasons=()):
                 )
             )
         )
-        if (full is None or adjusted is None) and (draft_release or not missing):
+        if (full is None or (adjusted is None and not hospital)) and (
+            draft_release or not missing
+        ):
             if release not in calculated:
                 calculated[release] = (
                     reprice(db, active, release).lines
@@ -67,7 +75,7 @@ def line_credits(db, active, *, draft_release=None, case_reasons=()):
             if lines := calculated[release]:
                 if full is None:
                     full = lines[i].full
-                if adjusted is None:
+                if adjusted is None and not hospital:
                     adjusted = lines[i].adjusted
         prices.append(
             Price(
