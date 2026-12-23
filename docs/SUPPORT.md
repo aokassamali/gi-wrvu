@@ -14,7 +14,9 @@ Start with the [installation walkthrough](INSTALL.md). On a support call, ask fo
 
 ## Medicare files
 
-GI Log ships without Medicare tables. In setup or **More → Settings → This Mac → Medicare files**, read the licence from CMS. Choose **Accept** to enable automatic downloads or **Don't accept** to use manual import. The choice, date and text hash stay on this installation. A new licence needs a new decision. Moving a log to another Mac leaves this choice behind.
+GI Log ships without Medicare tables. At step 5 of setup or under **More → Settings → This Mac → Medicare files**, read the licence from CMS. Choose **Accept** to enable automatic downloads or **Don't accept** to use manual import. The choice, date and text hash stay on this installation. A new licence needs a new decision. Moving a log to another Mac leaves this choice behind.
+
+When several choices are due on Review, existing sharers see the usage question first. The licence reminder comes next. **Not now** hides that reminder for a week, including after a restart, unless the terms change. The licence remains in Settings. The practice tour comes last. Missing-file warnings remain visible throughout.
 
 **Automatic checks.** On open, the installed app checks in the background at most once per local day. It checks the current quarter, starts looking for the next one 30 days before it begins and looks for revisions to loaded quarters still listed by CMS. A failed check or a missing quarter within seven days of its start brings up a manual import button. The next automatic attempt is on a later day. Demo and preview skip these checks.
 
@@ -55,6 +57,7 @@ In Finder press **Command–Shift–G** and paste `~/Library/Application Support
 | `data/giwrvu.sqlite3` | Log, settings, personal phrases, reviewed answers and Medicare tables |
 | `data/files/` and optional `data/settings.toml` | Attachments and any local settings overrides |
 | `demo/demo.sqlite3` | Practice only |
+| `demo/tour.json` and `demo/tour-dismissed` | Practice step and whether to hide the Review invitation |
 | `backups/` | Daily, manual, pre-restore and pre-update snapshots |
 | `exports/` | Local staging for moving and problem ZIPs. Finder reveals the selected destination. |
 | `models/` | Optional verified reader and unfinished downloads. Each managed version has a hash folder. |
@@ -108,18 +111,18 @@ On an open Review card, **Give feedback on this case** offers **Attach this case
 
 ### Usage and consent
 
-Someone already sharing cases on v0.11.3 gets a separate choice once. Until she says yes, only cases continue to go. Saying no keeps that arrangement. A new opt-in after a pause starts fresh. GI Log never sends activity from before the current agreement.
+Someone already sharing cases on v0.11.3 gets a separate choice once. Until she says yes, only cases continue to go. Saying no keeps that arrangement. Either answer returns her to the screen she was using. A new opt-in after a pause starts fresh. GI Log never sends activity from before the current agreement.
 
 The installed app keeps up to 90 days of activity locally even when offline or sharing is off. It clears older entries once a day when in use. Demo and preview record nothing. Each entry has a UTC time and app version. Only these details can be added.
 
 - Opening a full screen records its name, including **Recalculate past months**. Background refreshes and searches stay out.
-- Review records cases added, edited, set aside, confirmed or undone, question types shown, answered or changed, and spot checks answered or skipped. Reopening a case counts as one edit once saved. Confirmation time starts when the case first appears. Times above 30 minutes are marked and counted as 1,800 seconds.
+- Review records cases added, edited, set aside, confirmed or undone, question types shown, answered or changed, and spot checks answered or skipped. Reopening a case counts as one edit once saved. Timing starts when a card first opens, either automatically or when she opens it. Reloading or opening the same card again keeps the original start. Times above 30 minutes are marked and counted as 1,800 seconds. An unopened card confirmed from the list or in a group has no time.
 - The AI check records elapsed seconds, whether it finished, timed out or was unavailable, and whether completed readings agreed.
 - Sharing, updates, backups and automatic or manual Medicare loads can report success or a failure category. A daily check that finds nothing new records nothing. Exception messages stay out.
 
 Case activity uses the same random reference as the confirmed case. Deleting the case removes the reference from unsent entries. Usage excludes case text, codes, procedure types, actions, counts, phrases, answers, service dates, sites, settings and search words.
 
-**Show what will be sent** lists waiting usage in plain words. GI Log includes it in the encrypted case delivery or sends it alone if no cases are ready. Only a successful upload marks entries sent. Sending usage alone leaves the case reminder and case totals unchanged.
+**Show what will be sent** lists waiting usage in plain words. **Case confirmed without opening** means no review time was recorded. GI Log includes waiting usage in the encrypted case delivery or sends it alone if no cases are ready. Only a successful upload marks entries sent. Sending usage alone leaves the case reminder and case totals unchanged.
 
 ### Receive on Asad’s machine
 
@@ -137,7 +140,7 @@ The receiver still accepts earlier case lists. It checks each usage entry, ignor
 uv run --offline --locked giwrvu feedback usage
 ```
 
-The summary groups new cases by UTC week and shows the median first confirmation time for at least five distinct cases with references. With fewer, it says “not enough data yet”. It also shows the most frequent question types, disagreement rate among completed AI checks, timeout count, failures by operation and category, and UTC days since the last recorded screen opening. It prints no references or individual events.
+The summary groups new cases by UTC week. Only the first confirmation of each case counts, even after Undo or reopening. It counts cases confirmed without opening separately. The median needs at least five distinct cases with a timed first confirmation and a reference. With fewer, it says “not enough data yet”. It also shows the most frequent question types, disagreement rate among completed AI checks, timeout count, failures by operation and category, and UTC days since the last recorded screen opening. It prints no references or individual events.
 
 For messages, `pull` prints only the new count. Duplicate message IDs are ignored. In a private terminal, read the local messages with the first command. Use the second only when you need to see the attached cases.
 
@@ -205,6 +208,25 @@ Use the existing WSL2 checkout with the receiving key in `private/feedback/`. Ke
 
 To customize these thresholds, use the `[feedback_check]` section of [the example settings](../sample/settings.example.toml) in the receiver's `private/data/settings.toml`. If creating the file, start with the whole example. Leave `last_retrain` empty until the first retrain. Then set it to the last full local receipt date included, in quotes as `"YYYY-MM-DD"`. Only later first receipts count toward the next reminder. Older undated gold cases count only when the cutoff is empty.
 
+## Help and the practice tour
+
+Use **Help** beside **Give feedback**. Ask in your own words or open a task by group. The original Guide, keyboard shortcuts and case messages are below the tasks. Billing questions use the Guide. Your coding team has the final say.
+
+Questions stay out of page addresses, logs and storage. If there is no good match, **Send this question to Asad** opens a draft. Check the wording and remove patient information before choosing **Send to Asad**. The normal identifier check still runs. The demo cannot send.
+
+Choose **Start tour** in Help, at the end of Setup or on Review. **No thanks** hides the Review invitation permanently. Starting a fresh tour replaces any previous practice entries. Look for **Demo** and **Practice values** before adding anything. Always use made-up examples.
+
+1. Save the filled-in case. Read the three types of card and choose **I’ve read the cards**.
+2. Follow the two prompts on the highlighted case. Compare the credit and the lines after each answer.
+3. On the case you added, choose **Edit** and expand **Enter a code or modifier**. If JavaScript is off, the editor is already open. Set **Units** to 2, save and choose **Reset to suggestion**.
+4. Confirm the case and choose **Undo**. If you left Review and lost Undo, reopen the case and try again.
+5. Confirm the ready group and check **Month → Work credit → Confirmed cases**.
+6. Open **Help**, then **Give feedback** and choose **Leave demo**. Check that you return to the screen where you started.
+
+**End tour** lets you leave early. Choose **Resume tour** in Help to continue. **Start over** replaces only the practice log. Neither the demo nor the preview collects usage.
+
+Edit task text in `src/giwrvu/web/howto.csv`. Separate steps with `|` and put button names in square brackets. Restart to load edits. The Help checks open all 41 task links on a temporary installation. Use the installed app for Medicare imports and past-month recalculation.
+
 ## Preview the Mac screens on Linux
 
-From the repository root, run `uv run --locked giwrvu preview-mac` and open [the temporary preview](http://127.0.0.1:8011/). Choose **Later** on the simulated update to reach setup. Step seven is the consent screen. Under **More → Settings**, open **This Mac** or **Help**. Use only synthetic entries. The preview uses its own disposable database. Network delivery, Keychain access, model installation and imports are disabled. Backup files stay in the temporary folder, and a file you explicitly download remains wherever your browser saves it. Ctrl+C removes the temporary log. The ordinary `giwrvu serve` command keeps the source interface.
+From the repository root, run `uv run --offline --locked giwrvu preview-mac` and open [the temporary preview](http://127.0.0.1:8011/). Choose **Later** on the simulated update to reach setup. Step seven is the consent screen. Use **Help → Start tour** to try all eight steps, or open **More → Settings** to see **This Mac** and **Help**. Use only synthetic entries. The preview uses its own disposable database. Network delivery, Keychain access, model installation and imports are disabled. Backup files stay in the temporary folder, and a file you explicitly download remains wherever your browser saves it. Ctrl+C removes the temporary log and tour progress. The ordinary `giwrvu serve` command keeps the source interface.

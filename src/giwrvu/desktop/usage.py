@@ -139,16 +139,13 @@ class UsageLog:
                 started = db.execute(
                     "SELECT time FROM timers WHERE reference=?", (ref,)
                 ).fetchone()
-                seconds = (
-                    max(0, (when - datetime.fromisoformat(started[0])).total_seconds())
-                    if started
-                    else 0
-                )
-                fields = dict(
-                    fields,
-                    seconds=min(usage.LIMIT, round(seconds, 3)),
-                    capped=seconds > usage.LIMIT,
-                )
+                if started:
+                    elapsed = when - datetime.fromisoformat(started[0])
+                    seconds = max(0, elapsed.total_seconds())
+                    fields = {
+                        "seconds": min(usage.LIMIT, round(seconds, 3)),
+                        "capped": seconds > usage.LIMIT,
+                    }
         payload = {
             "event": event,
             "time": stamp(when),
@@ -193,41 +190,44 @@ class UsageLog:
             self.emit(event, worked=False, error=error_type(exc))
 
     @staticmethod
-    def _start(db, refs, when):
-        db.executemany(
+    def _start(db, ref, when):
+        db.execute(
             "INSERT OR IGNORE INTO timers(reference,time) VALUES (?,?)",
-            [(ref, stamp(when)) for ref in refs if usage.REFERENCE.fullmatch(ref)],
+            (ref, stamp(when)),
         )
 
     @best_effort
     def review(self, cards, opened):
-        # All summary cards are visible, including the ready group. Only the
-        # question on the expanded card is visible to the reviewer.
-        refs = []
+        # Remember the collapsed cards so the browser can report a later open.
         with self.lock:
             for card in cards:
                 key = card["id"]
-                if not card["reference"] or card["status"] == "confirmed":
+                ref = card["reference"]
+                if (
+                    not ref
+                    or not usage.REFERENCE.fullmatch(ref)
+                    or card["status"] == "confirmed"
+                ):
                     self.cards.pop(key, None)
                     continue
-                if key not in self.cards:
-                    refs.append(card["reference"])
                 first = card["questions"][0]["key"] if card["questions"] else None
                 notices = {item["key"] for item in card["notices"]}
-                self.cards[key] = (card["revision"], first, notices)
-        if refs:
-            self._submit(self._start, refs, now())
+                self.cards[key] = (card["revision"], first, notices, ref)
         if opened:
             self.shown(opened)
 
     @best_effort
     def shown(self, key, notice=""):
         with self.lock:
-            revision, question, notices = self.cards.get(key, (None, None, set()))
+            if key not in self.cards:
+                return
+            revision, question, notices, ref = self.cards[key]
             if notice:
                 if notice not in notices:
                     return
                 question = notice
+            # Ready cases have no question but still need a timer when opened.
+            self._submit(self._start, ref, now())
             if not question or (key, revision, question) in self.visible:
                 return
             self.visible.add((key, revision, question))
@@ -236,7 +236,7 @@ class UsageLog:
     @best_effort
     def question(self, key, operation, supplied):
         with self.lock:
-            current = self.cards.get(key, (None, None, None))[1]
+            current = self.cards[key][1] if key in self.cards else None
         return answer_key(operation, supplied, current)
 
     @best_effort

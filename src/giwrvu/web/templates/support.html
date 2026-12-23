@@ -27,5 +27,8 @@
 <div class="panel">
   <p>Load the files GI Log uses to check codes and look up work values.</p>
   {% if support.checks["Reference data"]!="Loaded" %}<p>Load the local Medicare files before relying on codes, edits or work values.</p>{% endif %}
+  {% if desktop.medicare %}
+    <form method="post" action="/desktop/medicare/downloads"><button>Open CMS links and import from Downloads</button></form>
+  {% endif %}
   <form method="post" class="bar" action="/desktop/reference"><button formaction="/desktop/folder">Open reference folder</button><button>Load local Medicare files</button></form>
 </div>

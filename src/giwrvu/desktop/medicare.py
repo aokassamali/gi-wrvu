@@ -3,7 +3,7 @@
 import json
 import os
 from contextlib import nullcontext
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Lock, Thread
@@ -88,11 +88,28 @@ class Medicare:
         if choice == "accept":
             self._run(lambda: self.check(resume=True))
 
+    def remind_later(self, digest):
+        with self.lock:
+            if (
+                not digest
+                or digest != self.state.get("digest")
+                or self.state.get("decision")
+            ):
+                raise ValueError("Review the current licence.")
+            self._save(remind_on=(today() + timedelta(days=7)).isoformat())
+
     def _accepted(self):
         text, digest = cms.licence()
         if self.state.get("decision_hash") != digest:
             self._save(
-                decision="", decided="", decision_hash="", text=text, digest=digest
+                decision="",
+                decided="",
+                decision_hash="",
+                text=text,
+                digest=digest,
+                remind_on=self.state.get("remind_on", "")
+                if self.state.get("digest") == digest
+                else "",
             )
         else:
             self._save(text=text, digest=digest)
@@ -268,6 +285,11 @@ class Medicare:
     def status(self, *, opened=False):
         snapshot = self.state
         state = snapshot.copy()
+        state["ask_licence"] = (
+            state.get("digest")
+            and not state.get("decision")
+            and state.get("remind_on", "") <= today().isoformat()
+        )
         state["checking"] = self.lock.locked()
         if (
             opened

@@ -13,6 +13,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 
 from giwrvu.desktop.medicare import Medicare, period_name
 from giwrvu.desktop.storage import WORK_PREFIX
+from giwrvu.desktop.web import app_path
 from giwrvu.engine.value import ZERO
 from giwrvu.intake import connect
 from giwrvu.pricing import line_credits, reprice
@@ -121,8 +122,23 @@ def register(app, render, reviewer, desktop):
         return response
 
     @router.get("/desktop/medicare/status")
-    def status(request: Request):
-        return render(request, "medicare_status.html", "Medicare files")
+    def status(request: Request, return_to: str = "/"):
+        return render(
+            request,
+            "notices.html",
+            "Medicare files",
+            ms=job.status(),
+            polling=True,
+            return_to=app_path(return_to),
+        )
+
+    @router.post("/desktop/medicare/later")
+    def later(digest: str = Form(""), return_to: str = Form("/")):
+        try:
+            job.remind_later(digest)
+        except ValueError:
+            return PlainTextResponse("Review the current licence.", 400)
+        return RedirectResponse(app_path(return_to), 303)
 
     @router.post("/desktop/medicare/licence")
     def decision(choice: str = Form(""), digest: str = Form(""), setup: str = Form("")):

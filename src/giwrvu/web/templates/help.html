@@ -1,0 +1,67 @@
+{% macro topic(page, match=false, first=false) %}
+<details class="howto"{% if not match %} id="{{ page.id }}"{% endif %}{% if first %} open{% endif %}>
+  <summary>{{ page.title }}{% if match %} <small>{{ page.kind }}</small>{% endif %}</summary>
+  <div>
+    {% if page.steps %}
+      <ol>
+        {% for step in page.steps %}
+          <li>{% for piece in step.split('[') %}{% if loop.first %}{{ piece }}{% else %}<strong>{{ piece.partition(']')[0] }}</strong>{{ piece.partition(']')[2] }}{% endif %}{% endfor %}</li>
+        {% endfor %}
+      </ol>
+      <div class="help-actions">
+        {% if (page.id == "give-feedback" and not desktop) or
+            (page.id == "medicare-files" and not (desktop and desktop.medicare)) or
+            (page.id == "past-months" and (demo or (desktop and desktop.preview))) or
+            (page.id in ("sharing", "backup-restore", "new-mac", "report-problem", "update-app", "ai-check") and (not desktop or desktop.demo)) %}
+          <span class="subtle">Use this on your installed Mac outside the demo.</span>
+        {% else %}
+          <a class="help-action" href="{{ page.link }}">{{ page.label }}</a>
+        {% endif %}
+        {% if page.guide %}<a href="/guide#{{ page.guide }}">Read more in the Guide</a>{% endif %}
+      </div>
+    {% else %}
+      <p>{{ page.body }}</p>
+      {% if page.example %}<p class="guide-example"><strong>Example:</strong> {{ page.example }}</p>{% endif %}
+      <p class="subtle">Your coding team has the final say.</p>
+    {% endif %}
+  </div>
+</details>
+{% endmacro %}
+<div class="help-center">
+  <div class="bar"><h1>Help</h1><span class="spacer"></span><a href="#billing-guide">Go to the Guide</a></div>
+  <form action="/help" method="post" class="panel ask-how" autocomplete="off">
+    <label for="ask-how">What do you want to do?</label>
+    <p class="subtle" id="ask-hint">Search on this Mac. Leave out patient information.</p>
+    <div><input type="search" name="question" id="ask-how" placeholder="Try “change a count”" maxlength="2000"
+        value="{{ asked_text or '' }}" spellcheck="false" autocorrect="off" aria-describedby="ask-hint" required>
+      <button class="primary">Ask how to</button></div>
+  </form>
+  {% if asked_text is not none %}
+    <section id="results" aria-labelledby="results-heading">
+      {% if matches %}
+        <h2 id="results-heading">Best matches</h2>
+        {% for page in matches %}{{ topic(page, true, loop.first) }}{% endfor %}
+      {% else %}
+        <h2 id="results-heading">I don't have a page for that.</h2>
+        {% if desktop %}
+          <form action="/help/feedback" method="post">
+            <input type="hidden" name="question" value="{{ asked_text }}">
+            <button>Send this question to Asad</button>
+            <p class="subtle">Opens a draft for you to check. Nothing is sent yet.</p>
+          </form>
+        {% else %}<p>You can ask Asad through Give feedback on the installed Mac.</p>{% endif %}
+      {% endif %}
+    </section>
+  {% endif %}
+  {% if desktop and not desktop.available and not tour %}
+    {% include "tour_offer.html" %}
+  {% endif %}
+  <h2>Find a task</h2>
+  <div class="guide-links" aria-label="Task groups">
+    {% for name in groups %}<a href="#tasks-{{ loop.index }}">{{ name }}</a>{% endfor %}
+  </div>
+  {% for name, pages in groups.items() %}
+    <h3 id="tasks-{{ loop.index }}">{{ name }}</h3>
+    {% for page in pages %}{{ topic(page) }}{% endfor %}
+  {% endfor %}
+</div>

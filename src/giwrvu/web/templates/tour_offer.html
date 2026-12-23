@@ -1,0 +1,14 @@
+<section class="tour-offer panel">
+  <div><h2>Take a five-minute tour</h2>
+    <p>Try a day in a separate practice log. Starting a new tour replaces only the practice entries.</p></div>
+  <form method="post" action="/tour/start" class="help-actions">
+    <input type="hidden" name="return_to" value="{{ return_to }}">
+    {% if desktop.tour and desktop.tour.saved %}
+      <button class="primary" formaction="/tour/resume">Resume tour</button>
+      <button>Start over</button>
+    {% else %}
+      <button class="primary">Start tour</button>
+    {% endif %}
+    {% if return_to.partition("?")[0] == "/review" %}<button formaction="/tour/dismiss">No thanks</button>{% endif %}
+  </form>
+</section>

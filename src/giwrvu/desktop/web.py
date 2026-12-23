@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,14 @@ from giwrvu.desktop.support import checks, log, report
 from giwrvu.desktop.usage import UsageLog
 from giwrvu.intake import connect
 from giwrvu.privacy import identifiers
+from giwrvu.web.tour import Tour
+
+
+def app_path(path):
+    """Allow one local path and its optional query, never a host or scheme."""
+    if re.fullmatch(r"/(?:[\w-]+(?:/[\w-]+)*)?(?:\?[^\\\s#]*)?", path, re.ASCII):
+        return path
+    return "/"
 
 
 def export_file(path, *, repository=None):
@@ -72,6 +81,10 @@ class Desktop:
         self.release = release
         self.demo = options.get("demo", False)
         self.preview = options.get("preview", False)
+        self.tour = Tour(store)
+        self.start_tour = options.get("tour")
+        self.return_to = app_path(options.get("return_to", "/"))
+        self.preview_tour = None
         self.info = json.loads((release / "release.json").read_text())
         self.usage = UsageLog(
             store, self.info["version"], disabled=self.preview or self.demo
@@ -81,10 +94,15 @@ class Desktop:
         self.messages = messages.Outbox(store.db, disabled=self.preview or self.demo)
         self.available = options.get("available")
         self.message = options.get("message", "")
+        self.usage_notice = ""
         self.quitting = False
         self.quit_request = quit_request
         self.reader = None
         self.step = int(self.prefs().get("desktop.step", "1"))
+
+    def take_usage_notice(self):
+        notice, self.usage_notice = self.usage_notice, ""
+        return notice
 
     def prefs(self):
         with connect(self.store.db, read_only=True) as db:
@@ -125,7 +143,16 @@ class Desktop:
             self.available
             and not path.startswith("/static/")
             and path
-            not in {"/", "/update", "/desktop/later", "/desktop/update", "/feedback"}
+            not in {
+                "/",
+                "/update",
+                "/desktop/later",
+                "/desktop/update",
+                "/feedback",
+                "/help",
+                "/help/feedback",
+                "/guide",
+            }
         ):
             return (
                 RedirectResponse("/update", 303)
@@ -263,11 +290,52 @@ class Desktop:
             return redirect("/settings#sharing")
 
         @app.post("/sharing/usage")
-        def usage_choice(choice: str = Form("")):
+        def usage_choice(choice: str = Form(""), return_to: str = Form("/")):
             if choice not in {"yes", "no"} or not self.sharing.needs_usage_choice:
                 return invalid()
             self.sharing.choose_usage(choice == "yes")
-            return redirect("/settings#sharing")
+            self.usage_notice = (
+                "Future usage sharing is on."
+                if choice == "yes"
+                else "Usage stays on this Mac."
+            )
+            return redirect(app_path(return_to))
+
+        @app.post("/tour/{action}")
+        def tour_action(
+            request: Request, action: str, return_to: str = Form("/review")
+        ):
+            tour = self.tour
+            origin = app_path(return_to)
+            if action == "dismiss" and not self.demo:
+                tour.dismiss()
+                return redirect(origin)
+            if action in {"start", "resume"} and not tour.active:
+                if not self.demo and not self.preview:
+                    return restart(request, "demo", tour=action, return_to=origin)
+                practice = self.preview_tour or tour
+                practice.begin(action, origin)
+                return redirect(practice.destination)
+            if not self.demo or not tour.active:
+                return PlainTextResponse("Start the practice tour first.", 403)
+            if action == "reset":
+                reviewer.last_confirmation = None
+                tour.begin("start", tour.return_to)
+            elif action == "end" or (tour.step, action) in {(1, "back"), (8, "skip")}:
+                tour.end(skip=action == "skip")
+                if self.preview:
+                    return redirect(tour.return_to)
+                return restart(request, "demo", return_to=tour.return_to)
+            elif action == "back":
+                tour.move(tour.step - 1)
+            elif action == "skip" or (
+                action == "next"
+                and (tour.step == 2 or tour.step == 3 and tour.phase == "changed")
+            ):
+                tour.move(tour.step + 1)
+            else:
+                return invalid()
+            return redirect(tour.destination)
 
         @app.post("/sharing/token")
         def credential():
@@ -315,6 +383,12 @@ class Desktop:
             if not self.messages.disabled and messages.REFERENCE.fullmatch(receipt):
                 result = self.messages.receipt(receipt)
             return feedback_form(request, page, case, result=result)
+
+        @app.post("/help/feedback")
+        def question_draft(request: Request, question: str = Form("")):
+            return feedback_form(
+                request, "Help", "", text=question[: messages.MAX_TEXT]
+            )
 
         @app.post("/feedback")
         def submit_feedback(

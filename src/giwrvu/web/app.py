@@ -43,6 +43,7 @@ from giwrvu.review import Review, ReviewError
 from giwrvu.settings import PROJECT_ROOT, load_settings
 from giwrvu.web.credentials import register_credentials
 from giwrvu.web.guide import Guide
+from giwrvu.web.help import Help
 from giwrvu.web.hospital import register_hospital
 from giwrvu.web.month import register_month
 from giwrvu.web.review import (
@@ -89,6 +90,7 @@ def create_app(
         desktop.usage.disabled = True
         desktop.sharing.preview = True
     usage_log = desktop.usage if desktop and not desktop.usage.disabled else None
+    tour = desktop.tour if desktop and desktop.demo and demo else None
     settings = (
         demo_settings(root, database)[1]
         if demo
@@ -114,6 +116,7 @@ def create_app(
     picker = Picker(catalog)
     prompts = Prompts(root / "catalog/prompts.csv")
     guidebook = Guide(root / "catalog/learn.csv")
+    help_index = Help(guidebook)
     worker = readers.BackgroundReader(
         database, root, catalog, second_reader, reader_timeout
     )
@@ -169,6 +172,7 @@ def create_app(
                     "/month",
                     "/credentials",
                     "/guide",
+                    "/help",
                     "/accuracy",
                     "/feedback",
                 }
@@ -203,6 +207,14 @@ def create_app(
         return response
 
     def render(request, template, title, status=200, **values):
+        active = tour if tour and tour.active else None
+        if (
+            active
+            and request.method == "GET"
+            and status == 200
+            and "x-gi-probe" not in request.headers
+        ):
+            active.opened(request.url.path, values)
         with connect(database) as db:
             release = (
                 read_contract(db, settings).fee_schedule_release
@@ -234,6 +246,7 @@ def create_app(
                 levels=LEVELS,
                 demo=demo,
                 desktop=desktop,
+                tour=active,
                 release=release,
                 **values,
             ),
@@ -268,10 +281,17 @@ def create_app(
         return response
 
     @app.get("/")
-    def home():
+    def home(request: Request):
+        if tour and tour.active:
+            return RedirectResponse(tour.destination, 303)
         if desktop and not demo:
             if desktop.available:
                 return RedirectResponse("/update", 303)
+            if desktop.return_to != "/":
+                destination = desktop.return_to
+                if "x-gi-probe" not in request.headers:
+                    desktop.return_to = "/"
+                return RedirectResponse(destination, 303)
             if desktop.step <= 7:
                 return RedirectResponse("/setup", 303)
         with connect(database) as db:
@@ -318,6 +338,8 @@ def create_app(
 
     @app.get("/add")
     def add(request: Request):
+        if tour and tour.active and tour.step == 1:
+            return entry(request, **tour.entry())
         with connect(database, read_only=True) as db:
             last = dict(
                 db.execute(
@@ -387,6 +409,9 @@ def create_app(
             for key in result.case_ids:
                 usage_log.case(key, "case_added")
         worker.enqueue(result.case_ids)
+        if tour and tour.active and tour.step == 1:
+            tour.added(result.case_ids[0])
+            return RedirectResponse(tour.destination, 303)
         target = f"/review?case_id={result.case_ids[0]}"
         if request.headers.get("HX-Request") == "true":
             return Response(headers={"HX-Redirect": target})
@@ -430,6 +455,11 @@ def create_app(
         next_id = pending[0]["id"] if pending else None
         if move == "next":
             focus = next_id
+        practice_card = None
+        if tour and tour.active and tour.step in (3, 4, 5):
+            practice_card = next((c for c in cards if c["id"] == tour.target), None)
+            if practice_card:
+                focus = tour.target
         opened = focus or next_id
         if usage_log and "x-gi-probe" not in request.headers:
             usage_log.review(cards, opened)
@@ -441,6 +471,7 @@ def create_app(
             error=error,
             focus=focus,
             opened=opened,
+            practice_card=practice_card,
             move=move,
             undo=undo,
             sharing_overdue=desktop
@@ -636,16 +667,24 @@ def create_app(
         return RedirectResponse("/settings", 303)
 
     @app.get("/help")
-    def help_page():
-        return RedirectResponse("/guide", 303)
-
     @app.get("/guide")
     def guide_page(request: Request):
+        return help_page(request)
+
+    @app.post("/help")
+    def ask(request: Request, question: str = Form("")):
+        return help_page(request, question.strip()[:2000])
+
+    def help_page(request, question=None):
         example = example_card(root)
+        results = help_index.search(question) if question else []
         return render(
             request,
             "guide_page.html",
-            "Guide",
+            "Help" if request.url.path == "/help" else "Guide",
+            groups=help_index.groups,
+            asked_text=question,
+            matches=[help_index.pages[key] for key in results],
             cards=[example],
             card=example,
             example=True,
@@ -792,6 +831,9 @@ def create_app(
             move = "open"
         if error:
             move = "error"
+        if tour and tour.active and not error:
+            tour.reviewed(case_id, operation, fields.get("units"))
+            return RedirectResponse(tour.destination, 303)
         if not error and request.headers.get("HX-Request") != "true":
             return RedirectResponse(f"/review?case_id={case_id}&move={move}", 303)
         return await run_in_threadpool(
