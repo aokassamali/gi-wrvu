@@ -18,6 +18,7 @@ from giwrvu.desktop.usage import UsageLog
 from giwrvu.intake import connect
 
 ROLLBACK = "The update could not finish. Your previous version and data are back."
+CHECK_TIMEOUT = 3.5
 
 
 def browse(url):
@@ -25,19 +26,36 @@ def browse(url):
         subprocess.Popen(["/usr/bin/open", url])
 
 
+def release_fixtures():
+    path = os.environ.get("GI_LOG_FIXTURES")
+    return Path(path) if path else None
+
+
+class ReleaseCheck:
+    """Share one deadline across callers, even if the network outlives it."""
+
+    def __init__(self, installed, fixtures):
+        self.result = None
+        self.deadline = time.monotonic() + CHECK_TIMEOUT
+
+        def read():
+            try:
+                offer = updates.available(installed, fixtures)
+            except Exception:  # noqa: BLE001 - an offline launch must still work
+                return
+            if time.monotonic() <= self.deadline:
+                self.result = offer
+
+        self.thread = Thread(target=read, daemon=True)
+        self.thread.start()
+
+    def wait(self):
+        self.thread.join(max(0, self.deadline - time.monotonic()))
+        return self.result
+
+
 def check(installed, fixtures):
-    results = []
-
-    def read():
-        try:
-            results.append(updates.available(installed, fixtures))
-        except Exception:  # noqa: BLE001 - an offline launch must still work
-            results.append(None)
-
-    job = Thread(target=read, daemon=True)
-    job.start()
-    job.join(3.5)
-    return results[0] if results else None
+    return ReleaseCheck(installed, fixtures).wait()
 
 
 class Launcher:
@@ -48,11 +66,10 @@ class Launcher:
         self.process = None
         self.ready = home / "ready"
         self.request = home / "request.json"
-        self.fixtures = (
-            Path(os.environ["GI_LOG_FIXTURES"])
-            if os.environ.get("GI_LOG_FIXTURES")
-            else None
-        )
+        self.fixtures = release_fixtures()
+
+    def installed(self):
+        return json.loads((self.home / "current/release.json").read_text())["version"]
 
     def stop(self, *_):
         self.stopped = True
@@ -141,8 +158,8 @@ class Launcher:
         info = ROLLBACK if updates.recover(self.store) else ""
         self.store.prepare()
         log(self.store, "start")
-        release = json.loads((home / "current/release.json").read_text())
-        self.store.usage = UsageLog(self.store, release["version"])
+        installed = self.installed()
+        self.store.usage = UsageLog(self.store, installed)
         if info == ROLLBACK:
             self.store.usage.emit("update", worked=False, error="other")
         try:
@@ -150,7 +167,7 @@ class Launcher:
         except Exception as exc:  # noqa: BLE001
             log(self.store, "error", exc)
             info = "The daily backup failed. Check free space and use Back up now."
-        available = None if info else check(release["version"], self.fixtures)
+        available = None if info else check(installed, self.fixtures)
         with connect(self.store.db, read_only=True) as db:
             auto = db.execute(
                 "SELECT 1 FROM app_settings WHERE name='desktop.auto' AND value='yes'"
@@ -160,9 +177,15 @@ class Launcher:
         while not self.stopped:
             op = action.get("operation")
             try:
-                if op == "update" and available:
-                    self.update(available[0])
-                    info = "GI Log was updated. A backup was saved."
+                if op == "update":
+                    # The server may have dismissed an earlier startup offer.
+                    if not available or action.get("recheck"):
+                        available = check(self.installed(), self.fixtures)
+                    if available:
+                        self.update(available[0])
+                        info = "GI Log was updated. A backup was saved."
+                    else:
+                        info = "Could not get the update. Nothing was changed. Open GI Log again to retry."
                     available = None
                 if op == "demo":
                     demo = not demo
@@ -198,7 +221,12 @@ class Launcher:
             if self.stopped:
                 break
             try:
-                options = {"demo": demo, "available": available, "message": info}
+                options = {
+                    "demo": demo,
+                    "available": available,
+                    "message": info,
+                    "supports_running_updates": True,
+                }
                 if op == "demo":
                     for key in ("tour", "return_to"):
                         if key in action:
@@ -231,7 +259,7 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             if (home / "url").exists():
-                browse((home / "url").read_text())
+                browse((home / "url").read_text().rstrip("/") + "/open")
             return
         Launcher(home).run()
 

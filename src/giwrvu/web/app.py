@@ -241,7 +241,7 @@ def create_app(
             status_code=status,
         )
         if (
-            usage_log
+            desktop
             and request.method == "GET"
             and status == 200
             and "hx-request" not in request.headers
@@ -265,7 +265,9 @@ def create_app(
                 "hospital_lines.html",
             }
         ):
-            usage_log.emit("page_opened", page=title)
+            desktop.check_updates(background=True)
+            if usage_log:
+                usage_log.emit("page_opened", page=title)
         return response
 
     @app.get("/")
