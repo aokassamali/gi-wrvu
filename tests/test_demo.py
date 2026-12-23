@@ -130,7 +130,13 @@ def test_every_demo_card_state_and_flag_use_visible_language(project):
             assert re.search(r'<small class="subject">About "[^"]+"', question)
         assert all(
             term in html
-            for term in ("Reopen", "Resume", "card check", "card needs", "card clear")
+            for term in (
+                "Reopen",
+                "Start this case over",
+                "card check",
+                "card needs",
+                "card clear",
+            )
         )
         for page in (html, client.get("/help").text, client.get("/settings").text):
             parser = VisibleText()

@@ -20,7 +20,7 @@ from giwrvu.desktop.web import Desktop
 from giwrvu.engine.check import Line, check
 from giwrvu.intake import connect, intake
 from giwrvu.refdata import cms
-from giwrvu.review import Review
+from giwrvu.review import Review, ReviewError
 from giwrvu.settings import PROJECT_ROOT, load_settings
 from giwrvu.web.app import create_app
 
@@ -370,11 +370,16 @@ def test_revision_rechecks_pending_and_offers_choice_for_confirmed(site, store):
         reviewer.change(key, "screening", screening="none")
         reviewer.change(key, "confirm")
     reviewer.change(ids[2], "later", reason="Check later")
+    token = reviewer.last_step.token
     before = dump(store)
     site.stamp = "Wednesday"
     site.files.update(bundle(1, "3.00"))
     job.check(date(2027, 3, 3))
-    assert dump(store)["cases"][:2] == before["cases"][:2]
+    refreshed = dump(store)
+    with pytest.raises(ReviewError, match="changed"):
+        reviewer.undo(token)
+    assert dump(store) == refreshed
+    assert refreshed["cases"][:2] == before["cases"][:2]
     with connect(store.db) as db:
         assert [
             r[0]

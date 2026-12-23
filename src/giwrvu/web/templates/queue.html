@@ -12,7 +12,7 @@
       {% if undo %}
         <form class="undo" method="post" action="/review/{{ undo.id }}/undo" hx-post="/review/{{ undo.id }}/undo" hx-target="#queue" hx-swap="outerHTML">
           <input type="hidden" name="undo" value="{{ undo.token }}">
-          <span role="status">{{ undo.message }}</span> <button class="link" data-undo>Undo</button>
+          <span>{{ undo.message }}</span> <button class="link" data-undo aria-keyshortcuts="Z" accesskey="z">Undo</button>
         </form>
       {% elif remaining %}<span>Nothing counts until you confirm it.</span>
       {% else %}<a href="/month?month={{ month }}">Go to Month</a>{% endif %}

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 {% include "queue.html" %}
+<span id="undo-status" role="status"></span>
 <dialog id="catalog-search" aria-labelledby="picker-title">
   <div class="head"><h2 id="picker-title">Pick a procedure</h2><button type="button" data-close>Close</button></div>
   <label>Search labels and phrases

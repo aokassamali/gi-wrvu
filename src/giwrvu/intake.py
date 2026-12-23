@@ -6,6 +6,7 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
+from threading import Lock
 
 from giwrvu import hospital_credit, labels
 from giwrvu.agreements import read_agreements
@@ -294,8 +295,26 @@ def _insert(table, row):
     return f"INSERT INTO {table} ({', '.join(row)}) VALUES ({placeholders})"
 
 
+# A removed line can still belong to an in-memory Undo step. SQLite otherwise
+# reuses the highest deleted number, even for an unrelated new draft.
+_line_numbers: dict[Path, int] = {}
+_line_lock = Lock()
+
+
+def _reserve_lines(db, database, count):
+    highest = db.execute("SELECT coalesce(max(line_id),0) FROM case_lines").fetchone()[
+        0
+    ]
+    path = database.resolve()
+    # A Medicare refresh can prepare another copy of this log concurrently.
+    with _line_lock:
+        start = max(highest, _line_numbers.get(path, 0))
+        _line_numbers[path] = start + count
+    return start + 1
+
+
 def save_case(
-    db, raw, site_id, day, match, case, settings, *, case_id=None, state=None
+    db, raw, site_id, day, match, case, settings, *, database, case_id=None, state=None
 ):
     """Replace just the computed snapshot on review, leaving notes and status alone."""
     row = _case_row(raw, site_id, day, match, case, settings, state)
@@ -320,12 +339,15 @@ def save_case(
             extent_reached=excluded.extent_reached""",
         row,
     )
+    start = _reserve_lines(db, database, len(case.lines) + len(case.dropped))
     if case_id is None:
         case_id = cursor.lastrowid
     else:
         db.execute("DELETE FROM case_lines WHERE case_id=?", (case_id,))
-    for line in _line_rows(case, settings.fee_schedule_release):
-        line["case_id"] = case_id
+    for number, line in enumerate(
+        _line_rows(case, settings.fee_schedule_release), start
+    ):
+        line.update(case_id=case_id, line_id=number)
         db.execute(_insert("case_lines", line), line)
     return case_id
 
@@ -478,6 +500,7 @@ def intake(
                     match,
                     case,
                     settings,
+                    database=database,
                     state=state,
                 )
             )

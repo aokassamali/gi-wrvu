@@ -24,6 +24,7 @@ class Tour:
         self.active = False
         self.return_to = "/help"
         self.state = Progress()
+        self.history = None
 
     @property
     def saved(self):
@@ -67,6 +68,8 @@ class Tour:
             except (OSError, ValueError, TypeError):
                 pass
         practice(self.store, reset=True)
+        if self.history:
+            self.history.clear()
         self.active = True
         self.state = Progress()
         self.move(1)

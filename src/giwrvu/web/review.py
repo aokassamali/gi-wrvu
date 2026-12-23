@@ -9,6 +9,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from itertools import pairwise
 
 from giwrvu import labels
+from giwrvu.contract import read_contract
 from giwrvu.engine.choices import controls, review_lines
 from giwrvu.engine.resolve import flag_message
 from giwrvu.engine.review_policy import assess
@@ -509,3 +510,147 @@ def review_page(db, case_id=None, catalog=None, *, contract=None):
         "draft": _subtotal(cards, False),
         "confirmed": _subtotal(cards, True),
     }
+
+
+def step_message(db, step, fields, *, catalog, prompts, settings):
+    """Describe validated choices only. Never display case text or typed explanations."""
+    op = step.operation
+    before = step.before[step.key]
+    after = step.after[step.key]
+    row = after.row
+    state = json.loads(row["review_state"])
+    decision = fields.get("decision")
+    lines = {str(item["line_id"]): item for item in before.lines}
+    line = lines.get(str(fields.get("line_id")))
+
+    def option(attr, value, fallback=None):
+        fallback = fallback or value.replace("_", " ").capitalize()
+        return prompts(attr, {value: fallback}, row["family"]).options[value]
+
+    if row["status"] == "confirmed":
+        mode = read_contract(db, settings).credit_mode
+        active = [item for item in after.lines if not item["dropped"]]
+        amounts = [
+            p.credit(mode)
+            for p in line_credits(db, active, case_reasons=row["reasons"])
+        ]
+        total = (
+            f", +{_amount(sum(amounts))} wRVU"
+            if amounts and None not in amounts
+            else ""
+        )
+        prefix = "Spot check · Not now. " if op == "reader_audit" else ""
+        return f"{prefix}{PROCEDURES.get(row['family'], 'Case')} confirmed{total}"
+    if op in {"remove", "units", "modifier_add", "modifier_remove"}:
+        code = line["code"]
+        if op == "remove":
+            return f"{code} removed"
+        if op == "units":
+            return f"{code} count changed to {int(fields['units'])}"
+        modifier = fields["modifier"].strip().upper()
+        verb = "added to" if op == "modifier_add" else "removed from"
+        return f"Modifier {modifier} {verb} {code}"
+    if op == "manual":
+        return f"{state['manual'][-1]} added"
+    if op in {"add", "pick"}:
+        return f"{catalog.actions[fields['action']][0].label} added"
+    if op == "inclusion":
+        scope = next(
+            pairs[fields["target"]]["scope"]
+            for pairs in state["inclusions"].values()
+            if fields["target"] in pairs
+        )
+        return option(scope, decision)
+    if op == "context":
+        return option(
+            "procedure_type", state["context"], PROCEDURES.get(state["context"])
+        )
+    if op == "variant":
+        source = line["action_id"] if line else fields["source"].partition("@")[0]
+        choice = next(
+            r for r in catalog.actions[source] if r.variant_value == fields["variant"]
+        )
+        return option(choice.variant_attr, choice.variant_value, choice.label)
+    if op == "screening":
+        if fields.get("risk"):
+            return option("risk", state["risk"])
+        if (
+            before.row["screening"] not in (None, "none", "medicare", "other")
+            and state["screening"] != "none"
+        ):
+            return option("payer", state["screening"])
+        fallback = {
+            "none": "Not screening",
+            "medicare": "Screening, Medicare",
+            "other": "Screening, other payer",
+        }
+        return option("screening", state["screening"], fallback[state["screening"]])
+    if op == "details":
+        if "count" in fields:
+            return f"Count changed to {int(fields['count'])}"
+        if "duct" in fields:
+            return option("duct", fields["duct"])
+        return "Site saved" if "site" in fields else "Lesion saved"
+    if op == "comparison":
+        code = "" if decision == "leave" else fields["code"].strip().upper()
+        return f"Comparison code {code}" if code else "Left without a value"
+    if op == "exam_choice":
+        answer = state["pending_exam"].get("decision")
+        if not answer:
+            exam = state["pending_exam"]["exam"]
+            return next(
+                (
+                    f"{item['code']} selected"
+                    for item in before.lines
+                    if item["review_key"] == exam
+                ),
+                "Exam selected",
+            )
+        return option("colon_extent" if "flexure" in answer else "incomplete", answer)
+    if op == "sedation":
+        if decision == "self" and "minutes" in fields:
+            return f"Sedation · {int(fields['minutes'])} min"
+        return option(
+            "provider",
+            decision,
+            "I provided it" if decision == "self" else "Team provided it",
+        )
+    if op == "sweep":
+        return option(
+            "sweep_result", decision, "Keep line" if decision == "keep" else "Drop line"
+        )
+    if op == "reader_choice":
+        return {
+            "first": "Reading A",
+            "second": "Reading B",
+            "neither": "Neither · edit",
+        }[decision]
+    if op == "reader_audit":
+        return (
+            "Spot check · "
+            + {"skip": "Not now", "yes": "Yes", "edit": "Edit"}[decision]
+        )
+    if op in {"attempt", "held_defaults", "written"}:
+        title = {
+            "attempt": "Discontinued",
+            "held_defaults": "Defaults",
+            "written": "Written in the note",
+        }[op]
+        return f"{title} · {decision.capitalize()}"
+    return {
+        "change_answer": "Answer cleared",
+        "later": "Set aside",
+        "resume": "Back in review",
+        "reset": "Case started over",
+        "reopen": "Taken out of your total until you confirm it again",
+        "always": "Yes, every time",
+        "sp_always": "Yes, every time",
+        "sp_today": "Looks right",
+        "looks_right": "Looks right",
+        "remember_phrase": "Phrase remembered",
+        "hospital_value": "Hospital value saved",
+        "not_procedure": "Not a procedure",
+        "today": "Done today",
+        "omit": "Action omitted",
+        "incomplete": "Extent saved",
+    }[op]

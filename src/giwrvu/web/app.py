@@ -5,7 +5,7 @@ from calendar import month_name
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime
-from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated
@@ -52,6 +52,7 @@ from giwrvu.web.review import (
     example_card,
     preview_cards,
     review_page,
+    step_message,
 )
 from giwrvu.web.visits import register_visits
 from giwrvu.web.wording import FLAGS, UNKNOWN, Picker, Prompts
@@ -110,11 +111,16 @@ def create_app(
         reader_timeout = int(prefs.get("desktop.timeout", reader_timeout))
     catalog = load_catalog(root / "catalog")
     reviewer = Review(database, catalog, settings, usage_log=usage_log)
+    if tour:
+        tour.history = reviewer.history
     with connect(database) as db:
         db.execute("BEGIN IMMEDIATE")
         reviewer.refresh_credit(db)
     picker = Picker(catalog)
     prompts = Prompts(root / "catalog/prompts.csv")
+    reviewer.describe = partial(
+        step_message, catalog=catalog, prompts=prompts, settings=settings
+    )
     guidebook = Guide(root / "catalog/learn.csv")
     help_index = Help(guidebook)
     worker = readers.BackgroundReader(
@@ -130,6 +136,7 @@ def create_app(
                 desktop.messages.start()
             yield
         finally:
+            reviewer.history.clear()
             if desktop and desktop.reader:
                 await run_in_threadpool(desktop.reader.close)
             await run_in_threadpool(worker.close)
@@ -157,28 +164,6 @@ def create_app(
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):
-        if (
-            request.method == "GET"
-            and not request.headers.get("HX-Request")
-            and (
-                request.url.path == "/review"
-                and "move" not in request.query_params
-                or request.url.path
-                in {
-                    "/",
-                    "/add",
-                    "/settings",
-                    "/visits",
-                    "/month",
-                    "/credentials",
-                    "/guide",
-                    "/help",
-                    "/accuracy",
-                    "/feedback",
-                }
-            )
-        ):
-            reviewer.last_confirmation = None
         if request.method == "POST":
             origin = request.headers.get("origin")
             if (
@@ -419,7 +404,7 @@ def create_app(
 
     def queue(request, case_id, *, error="", focus=None, move=""):
         partial = request.headers.get("HX-Request") == "true"
-        with connect(database) as db:
+        with reviewer.history.lock, connect(database) as db:
             db.execute("BEGIN")
             snapshot = review_page(
                 db, case_id, catalog, contract=read_contract(db, settings)
@@ -429,28 +414,18 @@ def create_app(
             guide = not db.execute(
                 "SELECT 1 FROM app_settings WHERE name='guide_dismissed' AND value='yes'"
             ).fetchone()
-        cards = snapshot["cards"]
-        batch = reviewer.last_confirmation
-        undo = None
-        if batch and batch.previous:
-            saved = [
-                c
-                for c in cards
-                if c["id"] in batch.previous and c["status"] == "confirmed"
-            ]
-            if len(saved) == len(batch.previous):
-                title = saved[0]["family"] if len(saved) == 1 else f"{len(saved)} cases"
-                credit = sum((c["value"] or Decimal(0) for c in saved), Decimal(0))
-                suffix = (
-                    f", +{credit:.2f} wRVU"
-                    if not any(c["missing"] for c in saved)
-                    else ""
-                )
+            undo = None
+            if step := reviewer.history.available(db):
+                message = step.message
+                if step.operation == "confirm_clear":
+                    count = len(step.before)
+                    message = f"{count} case{'s' if count != 1 else ''} confirmed"
                 undo = {
-                    "id": saved[0]["id"],
-                    "token": batch.token,
-                    "message": f"{title} confirmed{suffix}.",
+                    "id": step.key,
+                    "token": step.token,
+                    "message": message.rstrip(".") + ".",
                 }
+        cards = snapshot["cards"]
         pending = [c for c in cards if c["status"] != "confirmed"]
         next_id = pending[0]["id"] if pending else None
         if move == "next":
@@ -793,9 +768,12 @@ def create_app(
         form = await request.form()
         fields = {k: v for k, v in form.items() if isinstance(v, str)}
         error = ""
+        confirmed = False
         try:
             if operation == "undo":
-                case_id = await run_in_threadpool(reviewer.undo, fields.get("undo", ""))
+                case_id = await run_in_threadpool(
+                    reviewer.undo, fields.get("undo", ""), case_id
+                )
                 if case_id is None:
                     return RedirectResponse("/review", 303)
             elif operation == "confirm_clear":
@@ -806,7 +784,7 @@ def create_app(
                 revision = int(fields.pop("revision")) if "revision" in fields else None
                 for reserved in ("operation", "case_id", "self"):
                     fields.pop(reserved, None)
-                await run_in_threadpool(
+                confirmed = await run_in_threadpool(
                     reviewer.change, case_id, operation, revision=revision, **fields
                 )
         except ReviewError as exc:
@@ -816,12 +794,7 @@ def create_app(
         if not error and operation == "context":
             await run_in_threadpool(worker.enqueue, [case_id])
         move = "answer"
-        if operation in {"confirm_clear", "confirm", "later"} or (
-            operation == "reader_audit"
-            and fields.get("decision") == "skip"
-            and reviewer.last_confirmation
-            and case_id in reviewer.last_confirmation.previous
-        ):
+        if confirmed or operation in {"confirm_clear", "later"}:
             move = "next"
         elif operation in {"reader_choice", "reader_audit"} and fields.get(
             "decision"
@@ -835,7 +808,10 @@ def create_app(
             tour.reviewed(case_id, operation, fields.get("units"))
             return RedirectResponse(tour.destination, 303)
         if not error and request.headers.get("HX-Request") != "true":
-            return RedirectResponse(f"/review?case_id={case_id}&move={move}", 303)
+            target = f"/review?case_id={case_id}&move={move}"
+            if operation == "undo":
+                target += f"#case-{case_id}"
+            return RedirectResponse(target, 303)
         return await run_in_threadpool(
             queue, request, case_id, error=error, focus=case_id, move=move
         )
