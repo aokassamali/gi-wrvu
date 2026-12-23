@@ -1,4 +1,4 @@
-<div class="editor" id="edit-{{ card.id }}" hidden>
+<div class="editor" id="edit-{{ card.id }}" hidden{% if tour and tour.phase=="reset" and card.id==tour.target %} data-tour-reset{% endif %}>
   {% call post(card, "add", css="add-procedure") %}
     <label>Add a procedure
       <input type="search" data-procedure data-context="{{ card.context or '' }}" autocomplete="off" placeholder="Type a name or short form">

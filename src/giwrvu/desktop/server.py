@@ -11,12 +11,11 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 import uvicorn
 
-from giwrvu.demo import seed
+from giwrvu.demo import practice
 from giwrvu.desktop.assets import runtime
 from giwrvu.desktop.storage import Store, atomic
 from giwrvu.desktop.support import log
 from giwrvu.desktop.web import Desktop
-from giwrvu.intake import connect
 from giwrvu.settings import PROJECT_ROOT
 from giwrvu.web.app import create_app
 
@@ -24,21 +23,9 @@ from giwrvu.web.app import create_app
 def session(state):
     database = state.store.db
     if state.demo:
-        database = state.store.home / "demo/demo.sqlite3"
-        if database.exists() and database.samefile(state.store.db):
-            raise ValueError("Use a separate demo database.")
-        installed = False
-        if database.exists():
-            with connect(database, read_only=True) as db:
-                installed = db.execute(
-                    "SELECT 1 FROM app_settings WHERE name='demo.practice'"
-                ).fetchone()
-        if not installed:
-            seed(database, synthetic_only=True)
-            with connect(database) as db:
-                db.execute(
-                    "INSERT OR REPLACE INTO app_settings VALUES ('demo.practice','yes')"
-                )
+        if state.start_tour:
+            state.tour.begin(state.start_tour, state.return_to)
+        database = practice(state.store)
     return create_app(database, desktop=state)
 
 

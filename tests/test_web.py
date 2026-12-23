@@ -427,8 +427,8 @@ def test_guide_dismissal_survives_restart_help_stays_available(client, project):
     page = client.get("/review").text
     assert title in page and "Got it" in page
     assert 'href="/guide"' in page and 'href="/settings"' in page
-    assert 'href="/help"' not in page
-    assert client.get("/help", follow_redirects=False).headers["location"] == "/guide"
+    assert 'href="/help"' in page
+    assert client.get("/help", follow_redirects=False).status_code == 200
     assert title not in client.post("/settings/guide").text
     with TestClient(create_app(project[1], root=project[0])) as restarted:
         assert title not in restarted.get("/review").text
