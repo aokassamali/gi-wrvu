@@ -815,3 +815,5 @@ details summary { color: var(--accent); cursor:pointer; }
   #queue :is(.editor, .park, .case-more)[hidden] { display: block !important; }
   #queue [data-toggle], #queue .add-procedure { display: none; }
 }
+
+.cms-terms { max-height: 22rem; overflow: auto; white-space: pre-line; padding: 1rem; border: 1px solid var(--line); margin-bottom: 1rem; }

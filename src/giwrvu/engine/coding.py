@@ -1,5 +1,6 @@
 """Apply catalog inclusion, practitioner edits and valuation to a single case."""
 
+import sqlite3
 from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import replace
@@ -333,7 +334,7 @@ def code_case(
     settings: CodingSettings | None = None,
     *,
     unmapped: Sequence[Unmapped] = (),
-    database: Path | None = None,
+    database: Path | sqlite3.Connection | None = None,
     release: str = DEFAULT_RELEASE,
     service_date: date | None = None,
     mode: str = "full",
@@ -379,7 +380,11 @@ def code_case(
     elif service_date is None and release != "SAMPLE" and not decisions:
         quarter = quarter_for_release(release)
         service_date = date(int(quarter[:4]), 3 * int(quarter[-1]) - 2, 1)
-    if database is not None and database.is_file() and service_date is not None:
+    if (
+        database is not None
+        and (isinstance(database, sqlite3.Connection) or database.is_file())
+        and service_date is not None
+    ):
         _edits(
             case,
             items,

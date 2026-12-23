@@ -33,7 +33,7 @@
       <a class="print-link" href="/month/print?month={{ month }}">Print summary</a>
     {% endif %}
   </div>
-  <p class="subtle asof">{{ credit_basis }} · {{ r.release }} · Contract year from {{ p.start.strftime('%b %d, %Y') }} through {{ p.through.strftime('%b %d, %Y') }} · {{ p.elapsed }} of {{ p.days }} days</p>
+  <p class="subtle asof">{{ credit_basis }} · {{ r.release }}{% if r.ytd_release and r.ytd_release != r.release %} · Year to date {{ r.ytd_release }}{% endif %} · Contract year from {{ p.start.strftime('%b %d, %Y') }} through {{ p.through.strftime('%b %d, %Y') }} · {{ p.elapsed }} of {{ p.days }} days</p>
   {% if not loaded %}<p class="resolve">Fee schedule unavailable. Credit may be incomplete.</p>{% endif %}
   {% if r.year_only %}<p class="resolve check">{{ r.year_only }} cases have only a year recorded. They cannot be assigned to a month.</p>{% endif %}
 

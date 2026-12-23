@@ -9,7 +9,6 @@ from giwrvu.engine.visits import (
     VisitPrice,
     VisitResult,
     allows_ongoing,
-    visit_price,
 )
 from giwrvu.preferences import remember_entry
 from giwrvu.privacy import identifiers
@@ -132,11 +131,8 @@ def save_visit(
 
 
 def current_price(db, row, contract):
-    """Keep the saved modifier. Apply the selected release and current uplift policy."""
-    release = contract.fee_schedule_release
-    if row["release"] != release or row["wrvu_full"] is None:
-        modifier = next(iter(json.loads(row["modifiers"])), "")
-        return visit_price(db, release, row["code"], modifier, contract.credit_uplift)
+    """Select the saved full or plain amount under the current uplift policy."""
+    release = row["release"]
 
     def amount(key):
         return Decimal(row[key]) if row[key] is not None else None

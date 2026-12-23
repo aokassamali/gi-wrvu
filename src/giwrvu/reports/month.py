@@ -27,8 +27,10 @@ class Work:
     visits: Decimal = ZERO
     visit_count: int = 0
     uplift: Decimal = ZERO
+    releases: set[str] = field(default_factory=set)
 
     def add_visit(self, price):
+        self.releases.add(price.release)
         self.visit_count += 1
         self.visits += price.credited or ZERO
         self.uplift += price.uplift or ZERO
@@ -119,6 +121,7 @@ class Month:
     call_source: str
     per_week: Decimal | None
     prior_complete: bool
+    ytd_release: str = ""
     hospital: Hospital | None = None
     drafts: list[Case] = field(default_factory=list)
     later: list[Case] = field(default_factory=list)
@@ -223,7 +226,9 @@ def _record_code(codes, code, units, amount):
         frequent.credit = (frequent.credit or ZERO) + amount
 
 
-def _record_lines(report, codes, db, lines, catalog, selected, available, estimates):
+def _record_lines(
+    report, codes, db, lines, catalog, selected, release, available, estimates
+):
     for row, amount in zip(lines, selected, strict=True):
         code = row["code"]
         confirmed = row["status"] == "confirmed"
@@ -242,8 +247,11 @@ def _record_lines(report, codes, db, lines, catalog, selected, available, estima
         )
         if not listed and amount is not None:
             continue
+        source = row["release"] if confirmed else release
         fee = (
-            lookup(db, report.release, comparator) if comparator and available else None
+            lookup(db, source, comparator)
+            if comparator and source in available
+            else None
         )
         work = fee.work_rvu if fee and fee.has_value else None
         line = MissingLine(row["case_id"], row["status"], code, comparator, work)
@@ -270,7 +278,7 @@ def _dated_cases(db, bounds, basis):
     first, end = bounds
     rows = db.execute(
         """SELECT c.case_id,c.service_date,c.family,c.status,c.duration_minutes,c.details,
-                  c.complex,c.complex_reason,l.line_id,l.code,l.units,l.action_id,
+                  c.complex,c.complex_reason,c.reasons AS case_reasons,l.line_id,l.code,l.units,l.action_id,
                   l.release,l.modifiers,l.reasons,l.comparator_code,l.wrvu_full,l.wrvu_adjusted,
                   l.review_key,l.agreed_wrvu
            FROM cases c LEFT JOIN case_lines l ON l.case_id=c.case_id AND NOT l.dropped
@@ -302,7 +310,7 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
     period = Period.for_month(month, contract.start_month, today=today)
     mode = contract.credit_mode
     release = contract.fee_schedule_release
-    available = release in releases(db)
+    available = releases(db)
     first = period.month
     start = period.start
     prior = shift(first, -3)
@@ -328,7 +336,12 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
         confirmed = row["status"] == "confirmed"
         if not confirmed and service_month != first:
             continue
-        prices = line_credits(db, active, release, available)
+        prices = line_credits(
+            db,
+            active,
+            draft_release=None if confirmed else release,
+            case_reasons=row["case_reasons"],
+        )
         family = row["family"] or "other"
         parts = defaultdict(list)
         for i, day in enumerate(days):
@@ -355,6 +368,7 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
             if service_month >= start and service <= through:
                 _add_part(service_year, prices, range(len(prices)))
             for stamp, indices in parts.items():
+                months[stamp].releases.update(active[i]["release"] for i in indices)
                 _add_part(months[stamp], prices, indices)
                 if prior <= stamp <= first:
                     _add_part(groups[family][stamp], prices, indices)
@@ -365,6 +379,7 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
             ]
             empty_case = not active and service_month >= start and service <= through
             if elapsed or empty_case:
+                ytd.releases.update(active[i]["release"] for i in elapsed)
                 _add_part(ytd, prices, elapsed)
                 covered = [i for i in elapsed if days[i][:7] in statements_by_month]
                 if covered or (empty_case and service[:7] in statements_by_month):
@@ -440,7 +455,7 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
     service_rate = _call(contract, service_months, start)[1]
     report = Month(
         period,
-        release,
+        ", ".join(sorted(months[first].releases)) or release,
         monthly,
         year,
         figures,
@@ -448,6 +463,7 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
         source,
         per_week,
         complete,
+        ytd_release=", ".join(sorted(ytd.releases)),
         service_total=_totals(
             service_months[first], len(selected_weeks), service_rate, mode
         ).total,
@@ -478,7 +494,7 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
         ):
             report.ran_long.append(case)
         _record_lines(
-            report, codes, db, active, catalog, selected, available, estimates
+            report, codes, db, active, catalog, selected, release, available, estimates
         )
     report.top = sorted(codes.values(), key=lambda x: (-x.count, x.code))[:10]
     for i in range(-3, 1):

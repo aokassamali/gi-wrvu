@@ -53,7 +53,7 @@ def register_month(app, database, settings, catalog, render):
             except (ValueError, OverflowError):
                 return PlainTextResponse("Choose a month in YYYY-MM format.", 400)
             report = month_report(db, month, contract, catalog, today=today)
-            loaded = report.release in releases(db)
+            loaded = set(report.release.split(", ")) <= set(releases(db))
         return render(
             request,
             "month.html",

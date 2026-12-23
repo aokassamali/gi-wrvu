@@ -345,17 +345,6 @@ class Desktop:
                     # The preview already has an isolated log of practice cases.
                     return redirect("/review")
                 return restart(request, "demo")
-            if operation == "reference":
-                from giwrvu.desktop.reference import load_local
-
-                try:
-                    await run_in_threadpool(load_local, self.store)
-                    await run_in_threadpool(reviewer.refresh_missing_checks)
-                    self.message = "Medicare tables loaded."
-                except Exception as exc:  # noqa: BLE001
-                    self.error(exc)
-                    self.message = "Check the fee schedule and all five practitioner files for each quarter, then try again."
-                return redirect()
             if operation in {"folder", "models"} and sys.platform == "darwin":
                 folder = "refdata" if operation == "folder" else "models"
                 await run_in_threadpool(

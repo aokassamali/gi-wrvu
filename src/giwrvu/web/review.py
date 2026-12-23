@@ -9,7 +9,6 @@ from decimal import ROUND_HALF_UP, Decimal
 from itertools import pairwise
 
 from giwrvu import labels
-from giwrvu.contract import releases
 from giwrvu.engine.choices import controls, review_lines
 from giwrvu.engine.resolve import flag_message
 from giwrvu.engine.review_policy import assess
@@ -372,14 +371,15 @@ def _subtotal(cards, confirmed):
     return _total(sum(values, Decimal(0)), sum(card["missing"] for card in subset))
 
 
-def _contract_prices(db, row, lines, contract, available):
+def _contract_prices(db, row, lines, contract):
     active = [line for line in lines if not line["dropped"]]
-    prices = line_credits(db, active, contract.fee_schedule_release, available)
+    draft = contract.fee_schedule_release if row["status"] != "confirmed" else None
+    prices = line_credits(db, active, draft_release=draft, case_reasons=row["reasons"])
     for line, price in zip(active, prices, strict=True):
         line["wrvu_credited"] = price.credit(contract.credit_mode)
     return dict(
         row,
-        release=contract.fee_schedule_release,
+        release=draft or row["release"],
         credit_mode=contract.credit_mode,
         credited_unrounded=None,
     )
@@ -442,7 +442,6 @@ def review_page(db, case_id=None, catalog=None, *, contract=None):
     cards = []
     warnings = set()
     default_count = assume_one(db)
-    available = contract and contract.fee_schedule_release in releases(db)
     for row in db.execute(
         """SELECT * FROM cases WHERE site_id=? AND service_date=?
            ORDER BY CASE status WHEN 'draft' THEN 0 WHEN 'confirmed' THEN 1 ELSE 2 END,
@@ -457,7 +456,7 @@ def review_page(db, case_id=None, catalog=None, *, contract=None):
         if row["status"] != "confirmed":
             warnings.update(json.loads(row["reasons"]))
         if contract:
-            row = _contract_prices(db, row, lines, contract, available)
+            row = _contract_prices(db, row, lines, contract)
         if catalog:
             result = assess(row, lines, catalog, db, assume_one=default_count)
             for line in lines:

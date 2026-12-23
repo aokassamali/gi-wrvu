@@ -3,7 +3,7 @@
 import sqlite3
 from collections import Counter
 from collections.abc import Sequence
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import dataclass
 from datetime import date
 from itertools import combinations
@@ -93,7 +93,7 @@ def check(
     lines: Sequence[Line],
     service_date: date,
     *,
-    database: Path = PROJECT_ROOT / DATABASE_PATH,
+    database: Path | sqlite3.Connection = PROJECT_ROOT / DATABASE_PATH,
     aggregate_units: bool = False,
     coverage_edits: LoadedEdits | None = None,
 ) -> list[Finding]:
@@ -104,10 +104,15 @@ def check(
     day = service_date.isoformat()
     pairs = coverage_edits is None or coverage_edits.pairs
     limits = coverage_edits is None or coverage_edits.limits
-    uri = database.resolve().as_uri() + "?mode=ro"
     try:
-        with closing(sqlite3.connect(uri, uri=True)) as db:
-            db.execute("BEGIN")
+        if isinstance(database, Path):
+            uri = database.resolve().as_uri() + "?mode=ro"
+            connection = closing(sqlite3.connect(uri, uri=True))
+        else:
+            connection = nullcontext(database)
+        with connection as db:
+            if isinstance(database, Path):
+                db.execute("BEGIN")
             if (
                 pairs
                 and len(lines) > 1

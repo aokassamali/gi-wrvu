@@ -72,6 +72,10 @@
       <button class="primary">Save contract</button>
     </div>
   </form>
+  {% if not demo and not (desktop and desktop.preview) %}
+    <p class="subtle">Changing the release affects new work and unconfirmed cases. <a href="/settings/recalculate">Recalculate past months</a></p>
+    {% if saved == "recalculated" %}<p role="status">Past months recalculated. A backup was saved first.</p>{% endif %}
+  {% endif %}
   <h2 class="group" id="coding">Coding defaults</h2>
   <p>Set the choices GI Log applies when you add or revise a case.</p>
   <form class="panel preferences" method="post" action="/settings/coding">

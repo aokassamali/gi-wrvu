@@ -387,7 +387,7 @@ Keep all patient identifiers out of GI Log. Case sharing is off until she choose
 1. **No identifier fields.** No table has a name, record number or birth date column.
 2. **Imports drop identifiers.** Any imported column that looks like an ID or account number is discarded before the data is stored.
 3. **Free text is checked.** Possible names, record numbers, long digit runs and full dates trigger a warning before saving. Detection is a precaution and can miss identifiers.
-4. **Local by default.** The model and database stay local. Keep the data folder out of cloud sync. There is no telemetry. Only the two encrypted deliveries described above can send feedback to Asad.
+4. **Local by default.** The database and model stay on the computer. Keep the data folder out of cloud sync. Network use is limited to GitHub release checks and updates, the pinned model download, encrypted case sharing, encrypted feedback and problem reports to the private repository, and Medicare licence, listing and file requests over HTTPS to cms.gov. Only opt-in sharing may include the encrypted usage log. CMS requests carry no cookies, personal identifiers, settings or case information.
 5. **Date precision is a setting.** Day, month or year, changeable later without losing data already stored at a coarser level.
 6. **Synthetic test data.** The repository has only synthetic examples. A developer checkout uses a git-ignored `private/` folder. The installed app keeps its data under `~/Library/Application Support/GI Log/` and uses a separate database for practice.
  
@@ -418,7 +418,7 @@ gi-wrvu/
  
 Four things stay out of the repository:
  
-- **Medicare files.** Each user downloads them with the script and accepts the licence shown at download.
+- **Medicare files.** The installed app shows the current CMS licence as plain text. Only the user's acceptance of that text enables automatic practitioner pair downloads. A changed licence requires a fresh decision. Manual import remains available. The service date determines the quarter for pair and unit checks. The selected fee release applies to new and unconfirmed work. Confirmed cases and saved visits keep their values by release until an explicit recalculation or a new review. See [Medicare files](docs/SUPPORT.md#medicare-files).
 - **Coding sheets and descriptor text.** The code descriptions belong to the AMA; the README links to the sources.
 - **Her data.** The log, contract values, credentials and receipts.
 - **Personal details.** No names, employer or site names in code, tests or this document.

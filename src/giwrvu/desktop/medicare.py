@@ -1,0 +1,251 @@
+"""One background CMS check per local day. Consent belongs to this installation."""
+
+import json
+import os
+from datetime import UTC, datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Event, Lock, Thread
+
+from giwrvu.contract import read_contract, releases
+from giwrvu.desktop.reference import load_local, quarter
+from giwrvu.desktop.storage import WORK_PREFIX, atomic
+from giwrvu.engine.pay import shift
+from giwrvu.intake import connect
+from giwrvu.refdata import cms
+from giwrvu.refdata.ncci import (
+    LoadedEdits,
+    practitioner_checks_loaded,
+    quarter_for_release,
+)
+
+
+def today():
+    return datetime.now(UTC).astimezone().date()
+
+
+def period_name(period):
+    start = LoadedEdits(period).first_day
+    return f"{start:%B} to {shift(start, 2):%B %Y}"
+
+
+class Medicare:
+    def __init__(self, desktop, reviewer):
+        self.desktop = desktop
+        self.store = desktop.store
+        self.reviewer = reviewer
+        self.path = self.store.home / "medicare.json"
+        self.state = json.loads(self.path.read_text()) if self.path.exists() else {}
+        self.lock = Lock()
+        self.stopping = Event()
+        self.thread = None
+
+    def _save(self, **changes):
+        updated = self.state | changes
+        atomic(self.path, json.dumps(updated))
+        self.state = updated
+
+    def _cancelled(self):
+        return self.stopping.is_set() or self.desktop.quitting
+
+    def _eligible(self):
+        d = self.desktop
+        return not (
+            d.demo
+            or d.preview
+            or d.available
+            or self._cancelled()
+            or (self.store.home / "pending.json").exists()
+        )
+
+    def _run(self, task):
+        if not self._eligible() or self.lock.locked():
+            return
+        self.thread = Thread(target=task, daemon=True)
+        self.thread.start()
+
+    def start(self):
+        if not os.environ.get("GI_LOG_FIXTURES"):
+            self._run(self.check)
+
+    def wait(self):
+        if self.thread:
+            self.thread.join()
+
+    def decide(self, choice, digest):
+        with self.lock:
+            if (
+                choice not in ("accept", "decline")
+                or not digest
+                or digest != self.state.get("digest")
+                or self.state.get("decision") == choice
+            ):
+                raise ValueError("Review the current licence.")
+            self._save(
+                decision=choice, decided=today().isoformat(), decision_hash=digest
+            )
+        if choice == "accept":
+            self._run(lambda: self.check(resume=True))
+
+    def _accepted(self):
+        text, digest = cms.licence()
+        if self.state.get("decision_hash") != digest:
+            self._save(
+                decision="", decided="", decision_hash="", text=text, digest=digest
+            )
+        else:
+            self._save(text=text, digest=digest)
+        return (
+            self.state.get("decision") == "accept"
+            and self.state.get("decision_hash") == digest
+        )
+
+    def check(self, day=None, *, resume=False):
+        day = day or today()
+        with self.lock:
+            if not self._eligible() or (
+                not resume and self.state.get("day", "") >= day.isoformat()
+            ):
+                return
+            try:
+                if not resume:
+                    self._save(day=day.isoformat(), updated="", failed=True)
+                accepted = self._accepted()
+                self._look(day, accepted)
+            except Exception:  # noqa: BLE001 - leave a manual recovery route on any failure
+                # Keep private errors and downloaded text out of desktop logs.
+                self._save(failed=True)
+
+    def _look(self, day, accepted):
+        current = quarter(day)
+        following = shift(LoadedEdits(current).first_day, 3)
+        days = (following - day).days
+        with connect(self.store.db, read_only=True) as db:
+            loaded = {
+                quarter_for_release(r) for r in releases(db) if r.startswith("RVU")
+            }
+            # An older quarter can have practitioner checks without its own fee release.
+            practitioner = {
+                r[0] for r in db.execute("SELECT DISTINCT quarter FROM unit_limits")
+            }
+            complete = {
+                q
+                for q in loaded
+                if practitioner_checks_loaded(db, LoadedEdits(q).first_day.isoformat())
+            }
+        wanted = loaded | practitioner | {current}
+        if days <= 30:
+            wanted.add(quarter(following))
+        listings = {
+            page: cms.page_links(page)
+            for page in (cms.LISTING, cms.PTP_PAGE, cms.MUE_PAGE)
+        }
+        failed = False
+        links = {}
+        for period in sorted(wanted):
+            if self._cancelled():
+                return
+            try:
+                files = cms.discover(period, listings)
+            except ValueError:
+                # Archived quarters may have rolled off the current listings.
+                if period >= current and (period == current or days <= 7):
+                    failed = True
+                continue
+            links[period] = [file.manual for file in files]
+            if not accepted:
+                continue
+            try:
+                if self._download(period, files):
+                    self._save(updated=period)
+                complete.add(period)
+            except Exception:  # noqa: BLE001 - leave a manual recovery route on any failure
+                failed = True
+        due = {current}
+        if days <= 7:
+            due.add(quarter(following))
+        self._save(failed=failed, missing=sorted(due - complete), links=links)
+
+    def _download(self, period, files):
+        name = "medicare.files." + period
+        with connect(self.store.db, read_only=True) as db:
+            row = db.execute(
+                "SELECT value FROM app_settings WHERE name=?", (name,)
+            ).fetchone()
+            old = json.loads(row[0]) if row else []
+        info = [cms.metadata(f.url) for f in files]
+        changed = [
+            i
+            for i, item in enumerate(info)
+            if len(old) != len(info)
+            or any(old[i].get(k) != v for k, v in item.items())
+            or not item["modified"]
+        ]
+        if not changed:
+            return False
+        with TemporaryDirectory(dir=self.store.home, prefix=WORK_PREFIX) as tmp:
+            root = Path(tmp)
+
+            def fetch(i):
+                if self._cancelled():
+                    raise InterruptedError
+                file = files[i]
+                info[i]["hash"] = cms.save_zip(
+                    root / file.name, file.url, info[i]["size"]
+                )
+
+            for i in changed:
+                fetch(i)
+            if len(old) == len(info) and all(
+                info[i]["hash"] == old[i]["hash"] for i in changed
+            ):
+                for i in range(len(info)):
+                    info[i].setdefault("hash", old[i]["hash"])
+                with connect(self.store.db) as db:
+                    db.execute(
+                        "UPDATE app_settings SET value=? WHERE name=?",
+                        (json.dumps(info), name),
+                    )
+                return False
+            for i in range(len(info)):
+                if i not in changed:
+                    fetch(i)
+            load_local(
+                self.store,
+                self.reviewer,
+                root=root,
+                expected=period,
+                published_fee=root / files[0].name,
+                metadata=info,
+                cancelled=self._cancelled,
+            )
+            return True
+
+    def manual(self, root=None):
+        with self.lock:
+            periods = load_local(
+                self.store, self.reviewer, root=root, cancelled=self._cancelled
+            )
+            self._save(
+                updated=periods[-1],
+                failed=False,
+                missing=sorted(set(self.state.get("missing", [])) - set(periods)),
+            )
+
+    def status(self):
+        state = self.state.copy()
+        updated = state.get("updated")
+        with connect(self.store.db, read_only=True) as db:
+            db.execute("BEGIN")
+            state["changed"] = db.execute(
+                "SELECT 1 FROM medicare_changes JOIN cases USING(case_id,revision) WHERE status='confirmed' LIMIT 1"
+            ).fetchone()
+            if updated:
+                state["selected"] = read_contract(
+                    db, self.reviewer.settings
+                ).fee_schedule_release
+                state["period"] = period_name(updated)
+                fee = cms.release_for(updated)
+                if fee in releases(db):
+                    state["release"] = fee
+        return state

@@ -12,11 +12,14 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from giwrvu.extract.local_reader import fingerprint
 from giwrvu.intake import MIGRATION, connect, initialize
+from giwrvu.refdata.ncci import history_index
 
 DEFAULT_HOME = Path.home() / "Library/Application Support/GI Log"
 DATABASE = "giwrvu.sqlite3"
 ATTACHMENT = re.compile(r"files/[0-9a-f]{32}\.(?:jpg|jpeg|pdf|png)")
 BACKUP = re.compile(r"(?:daily|manual|before|update)-[0-9T-]+\.zip")
+REFERENCE_TABLES = ("fee_schedule", "ptp_edits", "unit_limits")
+WORK_PREFIX = "medicare-work-"
 
 
 def atomic(path, data):
@@ -44,16 +47,54 @@ def validate(path):
 def migrate(path):
     initialize(path)
     with connect(path) as db:
-        for script in ("001_fee_schedule.sql", "002_ncci.sql"):
+        for script in ("001_fee_schedule.sql", "002_ncci.sql", "medicare.sql"):
             db.executescript(MIGRATION.with_name(script).read_text())
+        if not history_index(db):
+            db.executescript(MIGRATION.with_name("003_ptp_history.sql").read_text())
+        # A pinned reader (including a backup) can coexist with case saves.
+        db.execute("PRAGMA journal_mode=WAL")
 
 
-def snapshot(database, output):
+def discard_reference_tables(path, *, temporary=False):
+    """Only these six private working names can ever hold discarded CMS rows."""
+    with connect(path) as db:
+        names = {
+            r[0]
+            for r in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")
+        }
+        if temporary:
+            # A retry copied both sets of tables. Do not force that entire
+            # disposable file to disk while removing the unpublished set.
+            db.execute("PRAGMA main.synchronous=OFF")
+        db.execute("PRAGMA main.secure_delete=OFF")
+        discarded = False
+        for prefix in ("medicare_new_", "medicare_old_"):
+            for table in REFERENCE_TABLES:
+                name = prefix + table
+                if name in names:
+                    db.execute(f"DROP TABLE {name}")
+                    discarded = True
+        return discarded
+
+
+def snapshot(database, output, *, temporary=False):
     with (
         connect(database, read_only=True) as source,
         closing(sqlite3.connect(output)) as copy,
     ):
+        source.execute("BEGIN")
+        source.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone()
+        if temporary:
+            # A large sync on the disposable working copy stalls unrelated saves.
+            copy.execute("PRAGMA synchronous=OFF")
         source.backup(copy)
+        copy.execute("PRAGMA journal_mode=DELETE")
+    if discard_reference_tables(output, temporary=temporary):
+        # A backup taken mid-import must not carry a second set of CMS files.
+        with connect(output) as db:
+            if temporary:
+                db.execute("PRAGMA synchronous=OFF")
+            db.execute("VACUUM")
     validate(output)
 
 
@@ -72,6 +113,10 @@ class Store:
         for directory in ("backups", "logs", "models", "exports", "refdata"):
             (self.home / directory).mkdir(mode=0o700, exist_ok=True)
         migrate(self.db)
+        discard_reference_tables(self.db)
+        for path in self.home.glob(WORK_PREFIX + "*"):
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
 
     def backups(self):
         return sorted(
@@ -93,7 +138,7 @@ class Store:
             old.unlink()
         return path
 
-    def backup(self, kind="manual", day=None):
+    def backup(self, kind="manual", day=None, *, prepared=None):
         if kind not in ("daily", "manual", "move", "before", "update"):
             raise ValueError("Unknown snapshot type.")
         stamp = (
@@ -106,10 +151,14 @@ class Store:
             / ("exports" if kind == "move" else "backups")
             / f"{kind}-{stamp}.zip"
         )
-        with TemporaryDirectory(dir=self.home) as temp:
+        with TemporaryDirectory(
+            dir=self.home, prefix=WORK_PREFIX if prepared else None
+        ) as temp:
             stage = Path(temp)
-            snapshot(self.db, stage / DATABASE)
-            files = {DATABASE: stage / DATABASE}
+            if prepared is None:
+                prepared = stage / DATABASE
+                snapshot(self.db, prepared, temporary=True)
+            files = {DATABASE: prepared}
             config = self.data / "settings.toml"
             if config.is_file() and not config.is_symlink():
                 files[config.name] = config

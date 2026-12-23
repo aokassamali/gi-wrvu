@@ -1,4 +1,4 @@
-"""Read both credits, valuing legacy or different-release rows without recoding."""
+"""Use confirmed snapshots. Only price a whole case when a calculation is needed."""
 
 import json
 from dataclasses import dataclass
@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from giwrvu.engine.check import Line
 from giwrvu.engine.value import value
+from giwrvu.refdata.fee_schedule import release_loaded
 
 
 @dataclass(frozen=True)
@@ -17,32 +18,61 @@ class Price:
         return self.full if mode == "full" else self.adjusted
 
 
-def line_credits(db, active, release, available):
-    if available and any(
-        row["release"] != release or row["wrvu_adjusted"] is None for row in active
-    ):
-        # Reprice the entire case together, including every active family member.
-        codes = [
-            Line(row["code"], tuple(json.loads(row["modifiers"])), row["units"])
-            for row in active
-        ]
-        # The per-unit amount is part of the line snapshot, even if the
-        # hospital agreement or the active fee release has since changed.
-        agreed = {
-            i: Decimal(row["agreed_wrvu"])
-            for i, row in enumerate(active)
-            if row["agreed_wrvu"] is not None
-        }
-        result = value(
-            codes, release, "modifier_adjusted", database=db, agreed_values=agreed
-        )
-        return [Price(item.full, item.adjusted) for item in result.lines]
+def codes(active):
     return [
-        Price(
-            Decimal(row["wrvu_full"]) if row["wrvu_full"] is not None else None,
-            Decimal(row["wrvu_adjusted"]) if row["wrvu_adjusted"] is not None else None,
-        )
-        if row["release"] == release or row["agreed_wrvu"] is not None
-        else Price(None, None)
+        Line(row["code"], tuple(json.loads(row["modifiers"])), row["units"])
         for row in active
     ]
+
+
+def reprice(db, active, release, mode="full"):
+    agreed = {
+        i: Decimal(row["agreed_wrvu"])
+        for i, row in enumerate(active)
+        if row["agreed_wrvu"] is not None
+    }
+    return value(
+        codes(active), release, mode, database=db, agreed_values=agreed, both=True
+    )
+
+
+def line_credits(db, active, *, draft_release=None, case_reasons=()):
+    """Missing legacy modes need all siblings, even when credited in different months."""
+    calculated = {}
+    prices = []
+    for i, row in enumerate(active):
+        release = draft_release or row["release"]
+        full, adjusted = row["wrvu_full"], row["wrvu_adjusted"]
+        if release != row["release"] and row["agreed_wrvu"] is None:
+            full = adjusted = None
+        # An explicit missing fee or an unvalued comparison is a saved decision.
+        missing = (
+            full is None
+            and adjusted is None
+            and (
+                "check:fees_unavailable" in case_reasons
+                or any(
+                    key in row["reasons"]
+                    for key in ("comparison_answered", "needs:manual_value")
+                )
+            )
+        )
+        if (full is None or adjusted is None) and (draft_release or not missing):
+            if release not in calculated:
+                calculated[release] = (
+                    reprice(db, active, release).lines
+                    if release_loaded(db, release)
+                    else None
+                )
+            if lines := calculated[release]:
+                if full is None:
+                    full = lines[i].full
+                if adjusted is None:
+                    adjusted = lines[i].adjusted
+        prices.append(
+            Price(
+                Decimal(full) if full is not None else None,
+                Decimal(adjusted) if adjusted is not None else None,
+            )
+        )
+    return prices

@@ -231,22 +231,22 @@ def loaded_releases(database: Path | None) -> list[str]:
         ]
 
 
-def release_loaded(database: Path, release: str) -> bool:
+def release_loaded(database: Path | sqlite3.Connection, release: str) -> bool:
     """Probe an optional release without creating a database on a clean clone."""
-    if not database.is_file():
-        return False
-    uri = database.resolve().as_uri() + "?mode=ro"
-    with closing(sqlite3.connect(uri, uri=True)) as db:
-        if not db.execute(
-            "SELECT 1 FROM sqlite_schema WHERE name='fee_schedule'"
-        ).fetchone():
+    if isinstance(database, Path):
+        if not database.is_file():
             return False
-        return (
-            db.execute(
-                "SELECT 1 FROM fee_schedule WHERE release = ? LIMIT 1", (release,)
-            ).fetchone()
-            is not None
-        )
+        uri = database.resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            return release_loaded(db, release)
+    return bool(
+        database.execute(
+            "SELECT 1 FROM sqlite_schema WHERE name='fee_schedule'"
+        ).fetchone()
+        and database.execute(
+            "SELECT 1 FROM fee_schedule WHERE release = ? LIMIT 1", (release,)
+        ).fetchone()
+    )
 
 
 def lookup(

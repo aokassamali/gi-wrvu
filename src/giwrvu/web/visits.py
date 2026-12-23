@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from fastapi import Request
@@ -149,7 +150,20 @@ def register_visits(app, database, settings, catalog_path, render, warning_parts
                 site_id = sites[0]["site_id"]
                 note = ""
             contract = read_contract(db, settings)
+            if saved:
+                contract = replace(contract, fee_schedule_release=saved["release"])
             result = evaluate(db, catalog, contract, entry)
+            if (
+                saved
+                and result.row
+                and saved["code"] == result.row.code
+                and tuple(json.loads(saved["modifiers"])) == result.modifiers
+            ):
+                result.price = current_price(db, saved, contract)
+                if result.price.credited is not None:
+                    result.reasons = [
+                        reason for reason in result.reasons if reason.key != "no_value"
+                    ]
             preview_key = _preview_key(result) if result.can_save else ""
             findings = identifiers(note) if saving else []
             error = ""
