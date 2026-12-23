@@ -8,6 +8,7 @@ from itertools import groupby
 
 from giwrvu.contract import DATE_BASES, releases
 from giwrvu.engine.value import ZERO
+from giwrvu.hospital_credit import pricing_inputs
 from giwrvu.pricing import line_credits
 
 
@@ -67,7 +68,7 @@ class Discrepancies:
 def _confirmed(db, period, contract):
     rows = db.execute(
         """SELECT c.case_id,c.service_date,s.name AS site,l.code,l.modifiers,l.units,
-                  l.wrvu_full,l.wrvu_adjusted,l.release,l.agreed_wrvu
+                  l.wrvu_full,l.wrvu_adjusted,l.release,l.agreed_wrvu,l.agreed_on
            FROM cases c JOIN sites s USING(site_id) JOIN case_lines l USING(case_id)
            WHERE c.status='confirmed' AND NOT l.dropped AND substr(c.service_date,1,7)=?
            ORDER BY c.service_date,c.case_id,l.line_id""",
@@ -77,7 +78,7 @@ def _confirmed(db, period, contract):
     available = release in releases(db)
     for case_id, case in groupby(rows, key=lambda row: row["case_id"]):
         lines = list(case)
-        prices = line_credits(db, lines, release, available)
+        prices = line_credits(db, pricing_inputs(lines, release), release, available)
         for row, price in zip(lines, prices, strict=True):
             yield Entry(
                 row["service_date"],
@@ -87,7 +88,7 @@ def _confirmed(db, period, contract):
                 price.credit(contract.credit_mode),
                 row["site"],
                 case_id,
-                row["agreed_wrvu"] is not None,
+                row["agreed_on"] is not None,
             )
 
 

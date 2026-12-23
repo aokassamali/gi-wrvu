@@ -2,6 +2,7 @@
 {% if partial %}<span id="pending" class="count" hx-swap-oob="true" aria-label="{{ pending }} flagged cases">{{ pending or '' }}</span>{% endif %}
 <div id="queue" data-move="{{ move }}"{% if focus %} data-focus="case-{{ focus }}"{% endif %}{% if waiting %} data-reading="/review?case_id={{ selected.latest }}"{% endif %}>
   <div class="review-top">
+    {% if sharing_overdue %}<p role="status">No cases shared in 14 days. <a href="/settings#sharing">Check Sharing</a></p>{% endif %}
     <div class="review-title">
       <h1>{% if not cards %}Review{% elif remaining %}{{ remaining }} case{{ 's' if remaining != 1 }} to review{% else %}All caught up{% endif %}</h1>
       {% if cards %}<a class="month-credit" href="/month?month={{ month }}">{{ month_total }} confirmed this month</a>{% endif %}

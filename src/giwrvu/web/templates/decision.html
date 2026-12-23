@@ -63,6 +63,21 @@
       {% else %}{{ options([card.exam_subject],"incomplete",{"reduced":"Reduced","discontinued":"Discontinued"},field="decision") }}{% endif %}
     {% endcall %}
   {% else %}<button type="button" data-edit>Edit</button>{% endif %}
+{% elif kind == "hospital_value" %}
+  <div class="question" {{ targets([subject]) }}>
+    {{ about([subject]) }}
+    <strong>How many wRVUs does your hospital give for {{ line.display }}?</strong>
+  </div>
+  {% call post(card,"hospital_value",line=line) %}
+    <label>wRVUs per unit
+      <input type="number" name="work_rvu" inputmode="decimal" min="0" step="any" required
+             value="{{ line.agreed_wrvu or '' }}" autocomplete="off">
+    </label>
+    {% if line.hospital_modifiers|length == 1 %}
+      <label><input type="checkbox" name="remember"> Save for future {{ line.code }}-{{ line.hospital_modifiers[0] }} lines</label>
+    {% endif %}
+    <button>Save value</button>
+  {% endcall %}
 {% elif kind == "screening" %}
   {% call post(card,"screening",css="screening") %}
     {% if card.screening_known %}{{ options(card.screening_subjects,"payer",{"medicare":"Medicare","other":"Another payer"},field="screening") }}

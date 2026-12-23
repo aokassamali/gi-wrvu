@@ -167,7 +167,8 @@ class BackgroundReader:
                 if (
                     not self.stopped
                     and settings(db).get("reader.folder") == folder
-                    and labels.get(db, key)["reader_state"] == "pending"
+                    and (record := labels.get(db, key))
+                    and record["reader_state"] == "pending"
                 ):
                     labels.receive(db, key, answer, reader.version, self.catalog)
         except Exception:  # noqa: BLE001 - never log sensitive inference or database errors

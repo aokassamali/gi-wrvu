@@ -90,6 +90,9 @@
     <dl class="reading">{% for title,names in card.reading.items() if names %}<div><dt>{{ title }}</dt><dd>{{ names|join(" · ") }}</dd></div>{% endfor %}</dl>
     {% endif %}
     <small>{{ card.release }}</small>
+    {% if editable %}
+      <p><a class="danger" href="/review/{{ card.id }}/delete">Delete case</a></p>
+    {% endif %}
   </div>
 </div>
 <div class="case-actions">

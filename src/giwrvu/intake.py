@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
-from giwrvu import labels
+from giwrvu import hospital_credit, labels
 from giwrvu.agreements import read_agreements
 from giwrvu.catalog import CONTEXTS, SPECIAL, Catalog, load_catalog
 from giwrvu.engine.coding import code_match
@@ -34,6 +34,9 @@ def connect(database: Path, *, read_only=False):
     with closing(sqlite3.connect(path, uri=read_only)) as db, db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys = ON")
+        if not read_only:
+            # Edits can free old copies of a note long before the case is deleted.
+            db.execute("PRAGMA secure_delete = ON")
         yield db
 
 
@@ -74,8 +77,18 @@ def initialize(
             "015_readings.sql",
             "016_feedback.sql",
             "017_feedback_messages.sql",
+            "018_hospital_values.sql",
         ):
             db.executescript(MIGRATION.with_name(name).read_text(encoding="utf-8"))
+        if not any(
+            c["name"] == "sent_at"
+            for c in db.execute("PRAGMA table_info(feedback_receipts)")
+        ):
+            db.executescript(
+                MIGRATION.with_name("019_sharing_receipts.sql").read_text(
+                    encoding="utf-8"
+                )
+            )
         if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='visits'").fetchone():
             db.executescript(
                 MIGRATION.with_name("010_visits.sql").read_text(encoding="utf-8")
@@ -288,6 +301,14 @@ def save_case(
     """Replace just the computed snapshot on review, leaving notes and status alone."""
     row = _case_row(raw, site_id, day, match, case, settings, state)
     row["case_id"] = case_id
+    if case_id is None:
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
+        row["case_id"] = db.execute(
+            """SELECT max(coalesce((SELECT CAST(value AS INTEGER) FROM app_settings
+                                    WHERE name='next_case_id'),1),
+                          coalesce((SELECT max(case_id)+1 FROM cases),1))"""
+        ).fetchone()[0]
     cursor = db.execute(
         _insert("cases", row)
         + """
@@ -295,7 +316,8 @@ def save_case(
             family=excluded.family, indication=excluded.indication, screening=excluded.screening,
             details=excluded.details, sedation_minutes=excluded.sedation_minutes,
             flag_level=excluded.flag_level, reasons=excluded.reasons, spans=excluded.spans,
-            credited_unrounded=excluded.credited_unrounded, review_state=excluded.review_state,
+            credit_mode=excluded.credit_mode, credited_unrounded=excluded.credited_unrounded,
+            review_state=excluded.review_state,
             extent_reached=excluded.extent_reached""",
         row,
     )
@@ -407,6 +429,7 @@ def intake(
         reviewed = reviewed_rows(db)
         comparisons = comparison_answers(db)
         agreed = read_agreements(db)
+        hospital_rules = hospital_credit.rules(db)
         saved = db.execute("""SELECT context,phrase,action_id,from_holdout
                            FROM personal_aliases ORDER BY alias_id DESC""").fetchall()
         matches = labels.personal(saved, catalog, text)
@@ -416,6 +439,8 @@ def intake(
         for raw, match in _read_cases(
             matcher, text, context, findings, case_year=service_date.year
         ):
+            # A second entry may have switched away from the selected type.
+            state = {"context": match.context if context else None}
             case = code_match(
                 match,
                 catalog,
@@ -427,9 +452,9 @@ def intake(
                 reviewed=reviewed,
                 comparisons=comparisons,
                 agreements=agreed,
+                hospital_rules=hospital_rules,
+                review_state=state,
             )
-            # A second entry may have switched away from the selected type.
-            state = {"context": match.context if context else None}
             if preview:
                 row = _case_row(raw, site_id, day, match, case, settings, state)
                 lines = list(_line_rows(case, settings.fee_schedule_release))

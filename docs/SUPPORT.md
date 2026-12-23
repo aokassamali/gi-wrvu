@@ -25,6 +25,18 @@ For October through December 2026, keep the six files above and also download al
 
 Choose **Load local Medicare files**, wait for the page to return and check **Reference data → Loaded**. Check that **Fee schedule release** is **RVU27A** and save. If imports fail, check the quarter and filenames, restore the pre-load backup if needed and repeat. The app never sends log data to CMS. On the new Mac the database already contains the imported tables.
 
+## Reviewing hospital credit
+
+Check **More → Settings → My setup → Contract → Credit mode**. In **Modifier-adjusted** mode, Review asks for the hospital’s final wRVUs per unit for a line with 52, 62, 80, 82 or AS. If the amount is unknown, set the case aside. Full mode keeps its usual credit.
+
+Use **Save for future** to remember a code and modifier together. To change the rule, change the amount in Review and save it for future cases again. Remove a rule under **My setup → Saved hospital values**. Cases that already have an answer keep it. Combinations of these modifiers with each other or with 26, TC or 53 always need their own answer. If an older confirmed line has no hospital answer, reopen it to enter one.
+
+## Deleting a case
+
+Open the draft or set-aside case in **Review → More → Delete case**. For a confirmed case, choose **Reopen** first. Check the original words and choose **Cancel** or **Delete case permanently**. If the case changed in another tab, open it again and check the latest version. To correct the date, site or text, add the case again after deleting it.
+
+There is no Undo. The app removes the case, its lines, answers, note, readings, edit history and sharing receipt together. It clears the case from local feedback attachments and keeps the messages. The first deletion after an upgrade can take longer while SQLite clears old free space. Let it finish. Earlier backups still contain the case, and a copy already sent to Asad cannot be recalled. Phrases saved separately remain under **Settings → My setup → My saved phrases**.
+
 ## Where to look
 
 In Finder press **Command–Shift–G** and paste `~/Library/Application Support/GI Log/`. All paths below are relative to this private folder.
@@ -66,7 +78,7 @@ Case sharing starts off. She can send a message or a one-time technical report w
 
 ### Give feedback
 
-Choose **Give feedback** on any installed screen. Describe a problem or suggestion in up to 2,000 characters. GI Log includes the screen name, version, time of the message and a random message ID. It leaves out the address and any filters. The technical report remains separate and still accepts only its limited support vocabulary.
+Choose **Give feedback** on any installed screen. Describe a problem or suggestion in up to 2,000 characters. Each line break counts once. GI Log includes the screen name, version, time of the message and a random message ID. It leaves out the address and any filters. The technical report remains separate and still accepts only its limited support vocabulary.
 
 Remove any record numbers, long numbers or full dates the app highlights. If ordinary words were mistaken for a name, check the box for each occurrence. Editing the message clears those confirmations. GI Log keeps the text in the form while you correct it and saves nothing until the checks pass.
 
@@ -103,6 +115,8 @@ uv run --locked giwrvu feedback messages --case
 Each entry shows its date, screen, app version, message and whether it has an attachment. The receiver checks the message format and identifiers again, allowing possible names only in the message she cleared. Attachments stay with their messages and never enter the confirmed case table.
 
 Each delivery uses a fresh [libsodium sealed box](https://doc.libsodium.org/public-key_cryptography/sealed_boxes) via PyNaCl. The private key never goes on the sending Mac. The repository sees encrypted contents, a random filename, upload time, account and file size. Access to the repository matters because anyone with the public key can construct a sealed message. Keep its writers restricted. The receiver never executes incoming files or extracts ZIP contents.
+
+If Review says **No cases shared in 14 days**, choose **Check Sharing**. This appears only with sharing on and eligible confirmed cases waiting. The 14 days start at the most recent opt-in or successful case receipt, whichever came later. A retry or a separate feedback message does not restart the count. The demo and preview never show the reminder.
 
 If **Sharing is paused** appears, confirm the network, repository name, visibility, token scope and expiry. GI Log checks for a private repo before every upload and refuses redirects. **Try again** retries now. Opening the app again also retries unacknowledged confirmed versions. A sender that lost the response may upload a duplicate, which the receiver discards. A report is only sent on demand. Use **Save problem ZIP** if a report cannot be delivered.
 
