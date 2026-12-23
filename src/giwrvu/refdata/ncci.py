@@ -11,12 +11,11 @@ from functools import lru_cache
 from pathlib import Path
 from zipfile import ZipFile
 
+from giwrvu.refdata.cms import practitioner
+
 MIGRATION = Path(__file__).resolve().parents[1] / "migrations/002_ncci.sql"
 PTP_HISTORY = MIGRATION.with_name("003_ptp_history.sql")
 CODE = re.compile("[A-Z0-9]{5}")
-# Extracted CMS filenames identify a version, not a calendar quarter.
-# Only use a loose file when the quarterly CMS listing confirms the version.
-PTP_VERSIONS = {"2026Q4": "v323r0", "2027Q1": "v330r0"}
 
 
 def practitioner_checks_loaded(db, service_date: str) -> bool:
@@ -86,56 +85,74 @@ def latest_edits(database: Path | None) -> LoadedEdits:
         return LoadedEdits(quarter, pairs, limits)
 
 
-def ncci_archives(directory: Path, quarter: str) -> tuple[list[Path], Path]:
-    """Accept CMS download names or the short names in the manual instructions."""
-    folder = directory / "ncci" / quarter
-    pairs = [folder / f"ptp-{n}.zip" for n in range(1, 5)]
-    limits = folder / "mue.zip"
-    prefix = f"medicare-ncci-q{quarter[-1]}-{quarter[:4]}-practitioner-"
-    for path in directory.glob("*"):
-        name = path.name.lower()
-        if not name.startswith(prefix) or not path.is_file():
-            continue
-        if match := re.fullmatch(
-            r"ptp-edits-ccipra-v\d+r\d+-f([1-4])\.zip", name[len(prefix) :]
-        ):
-            pairs[int(match[1]) - 1] = path
-        elif name == prefix + "services-mue-table.zip":
-            limits = path
-    return pairs, limits
+PART = re.compile(r"ccipra-(v\d+r\d+)-f([1-4])", re.IGNORECASE)
+
+
+def mue_quarter(stem):
+    words = stem.lower().split("_")
+    match = re.search(r"_(01|04|07|10)-01-(20\d\d)(?:_r\d+)?$", stem, re.IGNORECASE)
+    if match and {"practitionerservices", "mue"} <= set(words):
+        return f"{match[2]}Q{(int(match[1]) + 2) // 3}"
 
 
 def ncci_sources(directory: Path, quarter: str) -> tuple[list[Path], Path]:
-    """Prefer saved ZIPs and fill missing parts from extracted practitioner tables."""
-    pairs, limits = ncci_archives(directory, quarter)
+    """Match full downloads or short names in a quarter-specific directory."""
     folder = directory / "ncci" / quarter
-    version = PTP_VERSIONS.get(quarter)
-    start = f"{3 * int(quarter[-1]) - 2:02d}-01-{quarter[:4]}"
+    files = {}
+    versions = set()
+    loose = []
+
+    def add(index, path, version=None):
+        if index in files:
+            raise ValueError("Multiple files for one practitioner part.")
+        files[index] = path
+        if version:
+            versions.add(version)
+
     for parent in (folder, directory):
         for path in parent.glob("*"):
-            if (
-                path.suffix.lower() not in (".txt", ".csv", ".tsv")
-                or not path.is_file()
-            ):
+            if not path.is_file():
                 continue
             stem = path.stem.lower()
-            part = re.fullmatch(r"ccipra-(v\d+r\d+)-f([1-4])", stem)
-            if part and part[1] == version:
-                index = int(part[2]) - 1
-            elif parent == folder and re.fullmatch(r"ptp-[1-4]", stem):
-                index = int(stem[-1]) - 1
-            else:
-                practitioner_table = {"practitionerservices", "mue"}.issubset(
-                    stem.split("_")
-                ) and re.search(rf"_{start}(?:_r\d+)?$", stem)
-                if not limits.is_file() and (
-                    practitioner_table or (parent == folder and stem == "mue")
-                ):
-                    limits = path
-                continue
-            if not pairs[index].is_file():
-                pairs[index] = path
-    return pairs, limits
+            suffix = path.suffix.lower()
+            if parsed := practitioner(path.name):
+                if parsed[0] == quarter:
+                    add(parsed[2], path, parsed[1])
+            elif suffix in (".zip", ".txt", ".csv", ".tsv"):
+                if parent == folder and re.fullmatch(r"ptp-[1-4]|mue", stem):
+                    add(0 if stem == "mue" else int(stem[-1]), path)
+                elif mue_quarter(stem) == quarter:
+                    add(0, path)
+                elif part := PART.fullmatch(stem):
+                    if parent == folder:
+                        add(int(part[2]), path, part[1])
+                    else:
+                        loose.append((int(part[2]), path, part[1]))
+    # Legacy loose exports have only a version. Never combine versions or
+    # assign them to multiple dated sets. Prefer explicitly grouped files.
+    if loose and files.keys() == {0}:
+        dated = {q for p in directory.iterdir() if (q := mue_quarter(p.stem))}
+        dated.update(
+            p.name for p in (directory / "ncci").glob("20??Q[1-4]") if p.is_dir()
+        )
+        if dated == {quarter} and len({v for _, _, v in loose}) == 1:
+            for args in loose:
+                add(*args)
+    if len(versions) > 1:
+        raise ValueError("Mixed practitioner pair versions.")
+    return [files.get(i, folder / f"ptp-{i}.zip") for i in range(1, 5)], files.get(
+        0, folder / "mue.zip"
+    )
+
+
+def table_member(archive):
+    for suffix in (".csv", ".txt", ".tsv"):
+        names = [name for name in archive.namelist() if name.lower().endswith(suffix)]
+        if names:
+            if len(names) == 1:
+                return names[0]
+            break
+    raise ValueError("Expected one delimited practitioner table in the ZIP.")
 
 
 @contextmanager
@@ -144,17 +161,7 @@ def _table(source):
     with ExitStack() as stack:
         if source.suffix.lower() == ".zip":
             archive = stack.enter_context(ZipFile(source))
-            for suffix in (".csv", ".txt", ".tsv"):
-                names = [
-                    name for name in archive.namelist() if name.lower().endswith(suffix)
-                ]
-                if names:
-                    break
-            if len(names) != 1:
-                raise ValueError(
-                    "Expected one delimited practitioner table in the ZIP."
-                )
-            raw = stack.enter_context(archive.open(names[0]))
+            raw = stack.enter_context(archive.open(table_member(archive)))
         else:
             raw = stack.enter_context(source.open("rb"))
         prefix = raw.peek(4096)
@@ -256,6 +263,19 @@ def _rows(reader, quarter, pairs):
             ) from None
 
 
+def pair_rows(source, quarter):
+    """Validate and stream a practitioner part without holding a database lock."""
+    with _table(source) as reader:
+        yield from _rows(reader, quarter, True)
+
+
+def history_index(db):
+    # SQLite keeps an explicit index's name when its table is renamed.
+    return db.execute("""SELECT name FROM sqlite_schema
+        WHERE type='index' AND tbl_name='ptp_edits'
+        AND name IN ('ptp_edit_history','ptp_edit_history_next')""").fetchone()
+
+
 def _load(sources, database, quarter, *, pairs):
     if not re.fullmatch(r"[0-9]{4}Q[1-4]", quarter) or not sources:
         raise ValueError("A quarter and at least one source file are required.")
@@ -270,12 +290,7 @@ def _load(sources, database, quarter, *, pairs):
     database.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(database)) as db, db:
         db.executescript(MIGRATION.read_text(encoding="utf-8"))
-        if (
-            pairs
-            and not db.execute(
-                "SELECT 1 FROM sqlite_schema WHERE type='index' AND name='ptp_edit_history'"
-            ).fetchone()
-        ):
+        if pairs and not history_index(db):
             db.executescript(PTP_HISTORY.read_text(encoding="utf-8"))
         db.execute(delete, (quarter,))
         count = 0

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Recalculate past months</h1>
+<form method="post" class="panel preferences">
+  {% if rows %}
+    <p>Confirmed cases and saved visits in these months will use {{ target }}. The selected contract release stays the same.</p>
+    <input type="hidden" name="target" value="{{ target }}">
+    {% for row in rows %}<input type="hidden" name="months" value="{{ row.period }}">{% endfor %}
+    <table class="reference">
+      <caption>Monthly work credit in wRVUs</caption>
+      <thead><tr><th>Month</th><th>Old total</th><th>New total</th><th>Difference</th></tr></thead>
+      <tbody>{% for row in rows %}
+        <tr><td>{{ row.period }}</td><td>{{ number(row.old) }}</td><td>{{ number(row.new) }}</td><td>{{ number(row.delta, true) }}</td></tr>
+      {% endfor %}</tbody>
+    </table>
+    <p>A dash means the total is incomplete. Codes without work values add no credit. Changing prior-year totals can also change estimated call credit.</p>
+    <p>GI Log saves a backup before making changes. {% if desktop %}Use Restore from a backup in This Mac to undo them.{% else %}The copy is saved beside the database.{% endif %}</p>
+    <button class="primary" name="confirm" value="{{ signature }}">Confirm recalculation</button>
+  {% elif periods and available %}
+    <p>Choose a fee schedule and the credit months to preview. Codes, modifiers and units stay as saved.</p>
+    <label>Fee schedule release
+      <select name="target" required><option value="">Choose a release</option>
+        {% for item in available %}<option>{{ item }}</option>{% endfor %}
+      </select>
+    </label>
+    <fieldset><legend>Months</legend>
+      {% for month in periods %}<div><input id="m-{{ month }}" type="checkbox" name="months" value="{{ month }}"> <label for="m-{{ month }}">{{ month }}</label></div>{% endfor %}
+    </fieldset>
+    <button class="primary">Preview totals</button>
+  {% else %}
+    <p>Load a fee schedule and save work with month or day dates first.</p>
+  {% endif %}
+  <a href="/settings#contract">Cancel</a>
+</form>
+{% endblock %}

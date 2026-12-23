@@ -187,17 +187,13 @@ def create_app(
         )
         return response
 
-    def current_settings():
-        with connect(database) as db:
-            contract = read_contract(db, settings)
-            return replace(
-                coding_defaults(db, settings),
-                credit_mode=contract.credit_mode,
-                fee_schedule_release=contract.fee_schedule_release,
-            )
-
     def render(request, template, title, status=200, **values):
         with connect(database) as db:
+            release = (
+                read_contract(db, settings).fee_schedule_release
+                if demo
+                else settings.fee_schedule_release
+            )
             due = due_count(db, datetime.now(UTC).astimezone().date())
             pending = db.execute(
                 "SELECT count(*) FROM cases WHERE status!='confirmed' AND flag_level!='clear'"
@@ -223,9 +219,7 @@ def create_app(
                 levels=LEVELS,
                 demo=demo,
                 desktop=desktop,
-                release=current_settings().fee_schedule_release
-                if demo
-                else settings.fee_schedule_release,
+                release=release,
                 **values,
             ),
             status_code=status,
@@ -322,7 +316,8 @@ def create_app(
                 context or None,
                 accepted=accepted or (),
                 database=database,
-                settings=current_settings(),
+                settings=settings,
+                use_contract=True,
                 catalog=catalog,
                 preview=action == "preview",
             )
@@ -457,6 +452,7 @@ def create_app(
 
     def settings_page(request, *, saved="", error=""):
         with connect(database) as db:
+            db.execute("BEGIN")
             reader = readers.settings(db)
             aliases = [
                 dict(r, label=catalog.actions[r["action_id"]][0].label)
@@ -478,6 +474,9 @@ def create_app(
             comparisons = db.execute(
                 "SELECT * FROM comparison_answers ORDER BY reviewed_on DESC, label, site"
             ).fetchall()
+            revision_info = None
+            if desktop and hasattr(desktop, "medicare"):
+                revision_info = medicare_web.changes(db, contract.credit_mode)
         return render(
             request,
             "settings.html",
@@ -485,6 +484,7 @@ def create_app(
             status=400 if error else 200,
             error=error,
             saved=saved,
+            revision_info=revision_info,
             model_name=MODEL,
             reader=reader,
             support=desktop.settings() if desktop and not demo else None,
@@ -507,6 +507,15 @@ def create_app(
             ],
         )
 
+    if not demo and not (desktop and (desktop.demo or desktop.preview)):
+        from giwrvu.web import recalculate
+
+        recalculate.register(app, render, reviewer, desktop)
+        if desktop:
+            from giwrvu.desktop import medicare_web
+
+            medicare_web.register(app, render, reviewer, desktop)
+
     def save_preferences(request, group, fields):
         try:
             with connect(database) as db:
@@ -517,7 +526,11 @@ def create_app(
                 elif group == "agreed":
                     reviewer.update_agreements(db, fields)
                 else:
-                    save_contract(db, settings, fields)
+                    db.execute("BEGIN IMMEDIATE")
+                    previous = read_contract(db, settings)
+                    updated = save_contract(db, settings, fields)
+                    if updated.fee_schedule_release != previous.fee_schedule_release:
+                        reviewer.refresh_references(db)
         except ValueError as exc:
             return settings_page(request, error=str(exc))
         if group == "reader":

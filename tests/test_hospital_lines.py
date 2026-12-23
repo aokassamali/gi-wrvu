@@ -539,3 +539,16 @@ def test_month_marks_fallback_lines_conflicts_and_service_date_total(browser):
     )
     for page in (jan, feb):
         assert "Total by date of service" in page.text
+
+
+def test_hospital_lines_use_mixed_saved_releases(log):
+    from giwrvu.contract import Contract
+    from giwrvu.reports.hospital_lines import discrepancies
+
+    import_lines(log, CSV, COLUMNS, "day")
+    add_case(log, "2099-01-02", "Z0002", "8")
+    add_case(log, "2099-01-05", "Z0001", "9")
+    log.execute("UPDATE case_lines SET release='RVU99B' WHERE code='Z0002'")
+    result = discrepancies(log, "2099-01", Contract(fee_schedule_release="SAMPLE"))
+    assert result.release == "RVU99B, SAMPLE"
+    assert result.matched_effect == 14

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from itertools import groupby
 
-from giwrvu.contract import DATE_BASES, releases
+from giwrvu.contract import DATE_BASES
 from giwrvu.engine.value import ZERO
 from giwrvu.pricing import line_credits
 
@@ -21,6 +21,7 @@ class Entry:
     site: str
     case_id: int | None = None
     agreed: bool = False
+    release: str = ""
 
     @property
     def detail(self):
@@ -67,17 +68,15 @@ class Discrepancies:
 def _confirmed(db, period, contract):
     rows = db.execute(
         """SELECT c.case_id,c.service_date,s.name AS site,l.code,l.modifiers,l.units,
-                  l.wrvu_full,l.wrvu_adjusted,l.release,l.agreed_wrvu
+                  l.wrvu_full,l.wrvu_adjusted,l.release,l.agreed_wrvu,l.reasons,c.reasons AS case_reasons
            FROM cases c JOIN sites s USING(site_id) JOIN case_lines l USING(case_id)
            WHERE c.status='confirmed' AND NOT l.dropped AND substr(c.service_date,1,7)=?
            ORDER BY c.service_date,c.case_id,l.line_id""",
         (period,),
     )
-    release = contract.fee_schedule_release
-    available = release in releases(db)
     for case_id, case in groupby(rows, key=lambda row: row["case_id"]):
         lines = list(case)
-        prices = line_credits(db, lines, release, available)
+        prices = line_credits(db, lines, case_reasons=lines[0]["case_reasons"])
         for row, price in zip(lines, prices, strict=True):
             yield Entry(
                 row["service_date"],
@@ -88,6 +87,7 @@ def _confirmed(db, period, contract):
                 row["site"],
                 case_id,
                 row["agreed_wrvu"] is not None,
+                row["release"],
             )
 
 
@@ -125,9 +125,8 @@ def discrepancies(db, period, contract):
         )
         for row in rows
     ]
-    same, local, billed = _pair(
-        _confirmed(db, period, contract), billed, lambda r: r.detail
-    )
+    confirmed = list(_confirmed(db, period, contract))
+    same, local, billed = _pair(confirmed, billed, lambda r: r.detail)
     changed, local, billed = _pair(local, billed, lambda r: (r.day, r.code))
     different, local, billed = _pair(local, billed, lambda r: r.day)
     return Discrepancies(
@@ -140,7 +139,8 @@ def discrepancies(db, period, contract):
             Group("Same date, different code", different),
             Group("Same code, different units or modifiers", changed),
         ],
-        contract.fee_schedule_release,
+        ", ".join(sorted({item.release for item in confirmed}))
+        or contract.fee_schedule_release,
         _total_effect(same),
     )
 

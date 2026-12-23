@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Import Medicare files</h1>
+<p>Review the licence on CMS. Save the fee schedule, four practitioner pair archives and practitioner unit table in Downloads. Keep the original ZIP names.</p>
+{% for period,urls in links.items() %}
+  <h2>{{ period }}</h2>
+  <ul>{% for url in urls %}
+    <li><a href="{{ url }}" target="_blank" rel="noreferrer">{{ (["Fee schedule","Practitioner pairs 1","Practitioner pairs 2","Practitioner pairs 3","Practitioner pairs 4","Practitioner unit limits"] if urls|length==6 else ["Fee schedules","Practitioner pairs","Practitioner unit limits"])[loop.index0] }}</a></li>
+  {% endfor %}</ul>
+{% endfor %}
+<form class="panel bar" action="/desktop/reference" method="post" enctype="multipart/form-data">
+  <label>Choose ZIPs in Downloads <input type="file" accept=".zip" name="files" multiple required></label>
+  <button>Import selected files</button>
+</form>
+<a href="/settings#medicare-files">Back to Settings</a>
+{% endblock %}

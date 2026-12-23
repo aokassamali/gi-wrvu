@@ -3,13 +3,14 @@
 import json
 import sqlite3
 from contextlib import closing, contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 
 from giwrvu import labels
 from giwrvu.agreements import read_agreements
 from giwrvu.catalog import CONTEXTS, SPECIAL, Catalog, load_catalog
+from giwrvu.contract import read_contract
 from giwrvu.engine.coding import code_match
 from giwrvu.engine.models import (
     CodedCase,
@@ -34,6 +35,7 @@ def connect(database: Path, *, read_only=False):
     with closing(sqlite3.connect(path, uri=read_only)) as db, db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys = ON")
+        db.execute("PRAGMA secure_delete = ON")
         yield db
 
 
@@ -294,6 +296,7 @@ def save_case(
             family=excluded.family, indication=excluded.indication, screening=excluded.screening,
             details=excluded.details, sedation_minutes=excluded.sedation_minutes,
             flag_level=excluded.flag_level, reasons=excluded.reasons, spans=excluded.spans,
+            release=excluded.release, credit_mode=excluded.credit_mode,
             credited_unrounded=excluded.credited_unrounded, review_state=excluded.review_state,
             extent_reached=excluded.extent_reached""",
         row,
@@ -380,6 +383,7 @@ def intake(
     catalog: Catalog | None = None,
     settings: Settings | None = None,
     preview: bool = False,
+    use_contract: bool = False,
 ) -> IntakeResult:
     """Return pending findings or commit one draft per non-empty line atomically."""
     findings = identifiers(text)
@@ -400,8 +404,17 @@ def intake(
     if not preview:
         initialize(database)
     with connect(database, read_only=preview) as db:
+        # Keep the checks, valuation and save on one side of a Medicare switch.
+        db.execute("BEGIN" if preview else "BEGIN IMMEDIATE")
         if not db.execute("SELECT 1 FROM sites WHERE site_id=?", (site_id,)).fetchone():
             raise ValueError("Choose a site.")
+        if use_contract:
+            contract = read_contract(db, settings)
+            settings = replace(
+                settings,
+                credit_mode=contract.credit_mode,
+                fee_schedule_release=contract.fee_schedule_release,
+            )
         settings = coding_defaults(db, settings)
         reviewed = reviewed_rows(db)
         comparisons = comparison_answers(db)
@@ -419,7 +432,7 @@ def intake(
                 match,
                 catalog,
                 settings,
-                database=database,
+                database=db,
                 service_date=service_date,
                 release=settings.fee_schedule_release,
                 mode=settings.credit_mode,

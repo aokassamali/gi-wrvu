@@ -1,0 +1,18 @@
+{% set ms = desktop.medicare.status() %}
+{% if desktop.medicare.lock.locked() %}
+  <p role="status" class="subtle" hx-get="/desktop/medicare/status" hx-trigger="load delay:2s" hx-swap="outerHTML">Checking Medicare files…</p>
+{% else %}
+  {% if ms.updated %}
+    <p role="status">Medicare files updated for {{ ms.period }}{% if ms.release and ms.selected != ms.release %} · {{ ms.release }} loaded. Totals still use {{ ms.selected }}. <a href="/settings#contract">Choose release</a>{% endif %}</p>
+  {% endif %}
+  {% if ms.failed or ms.missing %}
+    <form class="panel bar" method="post" action="/desktop/medicare/downloads">
+      <span>{% if ms.failed %}Medicare files could not be updated. GI Log will try again on the next day you open it.{% else %}Medicare files are missing for {{ ms.missing|join(", ") }}.{% endif %}</span>
+      <button>Open CMS links and import from Downloads</button>
+    </form>
+  {% endif %}
+  {% if ms.digest and not ms.decision and title != "Settings" %}
+    <p><a href="/settings#medicare-files">Review the Medicare licence</a> to enable automatic downloads.</p>
+  {% endif %}
+  {% if ms.changed %}<p><a href="/settings#medicare-files">Review changes to confirmed cases</a></p>{% endif %}
+{% endif %}

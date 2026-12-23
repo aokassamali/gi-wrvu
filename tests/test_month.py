@@ -272,10 +272,10 @@ def test_type_trend_durations_and_code_rank_exclude_pending(log):
     assert [(r.code, r.count, r.credit) for r in report.top] == [("Z0004", 2, D(8))]
 
 
-def test_legacy_and_changed_release_reprice_the_same_active_lines(log):
+def test_legacy_missing_mode_uses_the_saved_release_and_keeps_known_values(log):
     db, add, catalog, settings = log
     add("2099-03-01", "Colonoscopy | token | snare")
-    db.execute("UPDATE case_lines SET wrvu_adjusted=NULL")
+    db.execute("UPDATE case_lines SET wrvu_adjusted=NULL,wrvu_full='8'")
     contract = read_contract(db, settings)
     assert month_report(db, "2099-03", contract, catalog).month.modifier_adjusted == D(
         5
@@ -286,7 +286,7 @@ def test_legacy_and_changed_release_reprice_the_same_active_lines(log):
     result = month_report(
         db, "2099-03", replace(contract, fee_schedule_release="SECOND"), catalog
     )
-    assert result.month.full == 14 and result.month.modifier_adjusted == 7
+    assert result.month.full == 16 and result.month.modifier_adjusted == 5
     assert db.execute("SELECT DISTINCT release FROM cases").fetchone()[0] == "SAMPLE"
 
 

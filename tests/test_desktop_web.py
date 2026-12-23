@@ -15,6 +15,7 @@ from giwrvu.web.app import create_app
 def appdir(tmp_path, monkeypatch):
     # A TestClient must never prompt the developer to choose a real folder.
     monkeypatch.setenv("GI_LOG_FIXTURES", str(tmp_path))
+    monkeypatch.setattr("giwrvu.desktop.medicare.Medicare.start", lambda self: None)
     store = Store(tmp_path)
     store.prepare()
     (tmp_path / "release.json").write_text(

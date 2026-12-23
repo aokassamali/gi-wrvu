@@ -160,6 +160,32 @@ class Review:
             self.last_confirmation = None
             return next(iter(batch.previous))
 
+    def refresh_references(self, db, quarters=None, releases=()):
+        """Use the same transaction as the new tables or contract selection."""
+        contract = read_contract(db, self.settings)
+        rows = db.execute("SELECT * FROM cases WHERE status!='confirmed'").fetchall()
+        for row in rows:
+            day = _day(row["service_date"])
+            period = f"{day.year}Q{(day.month - 1) // 3 + 1}" if day else None
+            if (
+                quarters is not None
+                and period not in quarters
+                and contract.fee_schedule_release not in releases
+                and row["release"] == contract.fee_schedule_release
+            ):
+                continue
+            self._recalculate(db, row, json.loads(row["review_state"]))
+            db.execute(
+                "UPDATE cases SET revision=revision+1 WHERE case_id=?",
+                (row["case_id"],),
+            )
+
+    def _current(self, db, row):
+        if row["release"] != read_contract(db, self.settings).fee_schedule_release:
+            self._recalculate(db, row, json.loads(row["review_state"]))
+            return _case(db, row["case_id"])
+        return row
+
     def refresh_missing_checks(self, *, practice=False):
         """Recheck affected drafts after a reference import. Never rewrite confirmations."""
         keys = ["check:ncci_unavailable", "check:fees_unavailable"]
@@ -258,11 +284,12 @@ class Review:
                        WHERE r.case_id=cases.case_id AND r.reader_state='pending')""",
                 (current["site_id"], current["service_date"]),
             )
-            clear = [
-                row
-                for row in rows
-                if available and self._guard(db, row, _lines(db, row)) == "clear"
-            ]
+            clear = []
+            if available:
+                for row in rows.fetchall():
+                    row = self._current(db, row)
+                    if self._guard(db, row, _lines(db, row)) == "clear":
+                        clear.append(row)
             if expected is not None and len(clear) != expected:
                 raise ReviewError(
                     "The ready count changed. Review the new count before confirming."
@@ -281,8 +308,15 @@ class Review:
             row = _case(db, case_id)
             if revision is not None and revision != row["revision"]:
                 raise ReviewError("This case changed. Reload it before editing.")
+            if operation == "reopen":
+                if row["status"] != "confirmed":
+                    raise ReviewError("Only confirmed cases can be reopened.")
+                self.reopen(db, row)
+                return
+            if operation == "confirm" and row["status"] != "confirmed":
+                row = self._current(db, row)
             lines = _lines(db, row)
-            if row["status"] == "confirmed" and operation != "reopen":
+            if row["status"] == "confirmed":
                 raise ReviewError("Reopen the case before editing it.")
             if operation == "confirm":
                 reading = labels.get(db, case_id)
@@ -318,32 +352,15 @@ class Review:
                 )
             else:
                 before = _snapshot(row, lines)
-                if operation == "reopen":
-                    if row["status"] != "confirmed":
-                        raise ReviewError("Only confirmed cases can be reopened.")
-                    db.execute(
-                        "UPDATE cases SET status='draft' WHERE case_id=?", (case_id,)
-                    )
-                    current = read_agreements(db)
-                    if "check:ncci_unavailable" in row["reasons"] or any(
-                        not line["dropped"]
-                        and (
-                            line["agreed_on"]
-                            or line_key(self.catalog, line, row["details"]) in current
+                self._rerun(db, row, lines, operation, fields)
+                if operation == "reader_audit" and fields.get("decision") == "skip":
+                    current = _case(db, case_id)
+                    # Skipping the audit cannot resolve another required choice.
+                    if self._guard(db, current, _lines(db, current)) != "needs":
+                        db.execute(
+                            "UPDATE cases SET status='confirmed',later_reason='' WHERE case_id=?",
+                            (case_id,),
                         )
-                        for line in lines
-                    ):
-                        self._recalculate(db, row, json.loads(row["review_state"]))
-                else:
-                    self._rerun(db, row, lines, operation, fields)
-                    if operation == "reader_audit" and fields.get("decision") == "skip":
-                        current = _case(db, case_id)
-                        # Skipping the audit cannot resolve another required choice.
-                        if self._guard(db, current, _lines(db, current)) != "needs":
-                            db.execute(
-                                "UPDATE cases SET status='confirmed',later_reason='' WHERE case_id=?",
-                                (case_id,),
-                            )
                 updated = _case(db, case_id)
                 after = _snapshot(updated, _lines(db, updated))
                 if before != after:
@@ -361,12 +378,23 @@ class Review:
                 self.last_confirmation = Confirmation.capture(
                     [row], skipped=operation == "reader_audit"
                 )
-            elif (
-                operation == "reopen"
-                and self.last_confirmation
-                and case_id in self.last_confirmation.previous
-            ):
-                self.last_confirmation = None
+
+    def reopen(self, db, row):
+        """Apply current settings and service-date checks to a new draft."""
+        key = row["case_id"]
+        if self.last_confirmation and key in self.last_confirmation.previous:
+            self.last_confirmation = None
+        before = _snapshot(row, _lines(db, row))
+        db.execute(
+            "UPDATE cases SET status='draft',revision=revision+1 WHERE case_id=?",
+            (key,),
+        )
+        self._recalculate(db, row, json.loads(row["review_state"]))
+        current = _case(db, key)
+        db.execute(
+            "INSERT INTO corrections(case_id,before,after) VALUES (?,?,?)",
+            (key, before, _snapshot(current, _lines(db, current))),
+        )
 
     def _rerun(self, db, row, lines, operation, fields):
         state = json.loads(row["review_state"])
@@ -480,19 +508,20 @@ class Review:
                 (json.dumps(dict(groups(match, self.catalog))), row["case_id"]),
             )
         decisions.apply(match, raw)
+        contract = read_contract(db, self.settings)
         settings = replace(
             coding_defaults(db, self.settings),
-            fee_schedule_release=row["release"],
-            credit_mode=row["credit_mode"],
+            fee_schedule_release=contract.fee_schedule_release,
+            credit_mode=contract.credit_mode,
         )
         case = code_match(
             match,
             self.catalog,
             settings,
-            database=self.database,
+            database=db,
             service_date=_day(row["service_date"]),
-            release=row["release"],
-            mode=row["credit_mode"],
+            release=settings.fee_schedule_release,
+            mode=settings.credit_mode,
             decisions=decisions,
             reviewed=reviewed_rows(db),
             comparisons=comparison_answers(db),

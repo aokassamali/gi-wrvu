@@ -100,7 +100,7 @@ MUE_PAGE = b"""
     <a href="/q2-2099-changes.zip">Practitioner Services MUE Quarterly Additions</a>
     <a href="/q2-2099-hospital.zip">Hospital Services MUE Table</a>
     <a href="/q1-2099-other.zip">Practitioner Services MUE Table</a>
-    <a href="/q2-2099-table.zip">Practitioner Services MUE Table_R1 (ZIP)</a>
+    <a href="/files/zip/medicare-ncci-q2-2099-practitioner-services-mue-table.zip">Practitioner Services MUE Table_R1 (ZIP)</a>
 """
 
 
@@ -123,7 +123,7 @@ def test_ncci_fetch_stops_at_license_and_resumes_offline(monkeypatch, tmp_path, 
     assert requests == [
         fetch.PTP_PAGE,
         fetch.MUE_PAGE,
-        "https://www.cms.gov/q2-2099-table.zip",
+        "https://www.cms.gov/files/zip/medicare-ncci-q2-2099-practitioner-services-mue-table.zip",
     ]
     for n in range(1, 5):
         path = (
@@ -146,20 +146,19 @@ def test_ncci_fetch_stops_at_license_and_resumes_offline(monkeypatch, tmp_path, 
     assert len(requests) == 3
 
 
-def test_ncci_fetch_only_full_practitioner_tables(monkeypatch, tmp_path):
+def test_cli_never_downloads_pairs_even_with_direct_links(monkeypatch, tmp_path):
     other = b'<a href="/q2-2099-hospital.zip">Hospital PTP Edits</a>'
     requests = fake_cms(
         monkeypatch,
         other + ptp_page(),
-        *[archive("ptp.txt")] * 4,
         MUE_PAGE,
         archive("mue.txt"),
     )
     pairs, limits = fetch.fetch_ncci(tmp_path, "2099Q2")
-    assert len(pairs) == 4 and all(p.is_file() for p in pairs)
+    assert len(pairs) == 4 and not any(p.is_file() for p in pairs)
     assert limits.is_file()
-    assert not any("hospital" in url for url in requests)
-    assert len(requests) == 7
+    assert not any("hospital" in url or "ccipra" in url for url in requests)
+    assert len(requests) == 3
 
 
 @pytest.mark.parametrize(
@@ -170,8 +169,10 @@ def test_reuses_extracted_practitioner_files_without_network(
 ):
     requests = fake_cms(monkeypatch)
     parts = []
+    folder = tmp_path / "ncci/2027Q1"
+    folder.mkdir(parents=True)
     for n in range(1, 5):
-        part = tmp_path / f"CCIPRA-v330r0-F{n}.TXT"
+        part = folder / f"CCIPRA-v330r0-F{n}.TXT"
         part.touch()
         part.with_suffix(".xlsx").touch()
         parts.append(part)
@@ -189,7 +190,7 @@ def test_missing_pair_part_does_not_request_saved_mue(monkeypatch, tmp_path, cap
     folder.mkdir(parents=True)
     (folder / "mue.zip").touch()
     for n in range(1, 4):
-        (tmp_path / f"CCIPRA-v330r0-F{n}.txt").touch()
+        (folder / f"CCIPRA-v330r0-F{n}.txt").touch()
     (tmp_path / "CCIPRA-v323r0-F4.txt").touch()
     parts, limits = fetch.fetch_ncci(tmp_path, "2027Q1")
     assert limits.is_file()

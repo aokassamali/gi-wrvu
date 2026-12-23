@@ -14,16 +14,21 @@ Start with the [installation walkthrough](INSTALL.md). On a support call, ask fo
 
 ## Medicare files
 
-The application ships without the Medicare tables. Use the [CMS relative value files](https://www.cms.gov/medicare/payment/fee-schedules/physician/pfs-relative-value-files) and the [Medicare NCCI pages](https://www.cms.gov/medicare/coding-billing/national-correct-coding-initiative-ncci-edits) on her Mac. Review and accept the applicable license there. Use the **practitioner** downloads.
+GI Log ships without Medicare tables. In setup or **More → Settings → This Mac → Medicare files**, read the licence from CMS. Choose **Accept** to enable automatic downloads or **Don't accept** to use manual import. The choice, date and text hash stay on this installation. A new licence needs a new decision. Moving a log to another Mac leaves this choice behind.
 
-Open **More → Settings → This Mac → Medicare files → Open reference folder**. Place these six files in that folder. In Safari make sure the ZIP files stay intact.
+**Automatic checks.** On open, the installed app checks in the background at most once per local day. It checks the current quarter, starts looking for the next one 30 days before it begins and looks for revisions to loaded quarters still listed by CMS. A failure or a missing quarter within seven days of its start brings up a manual import button. The next automatic attempt is on a later day. Demo and preview skip these checks.
 
-- Save the fee schedule as `RVU27A.zip`.
-- Keep the CMS filenames for all four Q1 2027 practitioner PTP archives and the practitioner services MUE ZIP. An alternative is to put the five files under `ncci/2027Q1/` within that folder as `ptp-1.zip` through `ptp-4.zip` and `mue.zip`.
+**Manual import.** Choose **Open CMS links and import from Downloads**. Review the licence on CMS, keep the original ZIP names and choose the downloaded files. If links are unavailable, start at the [CMS fee schedules](https://www.cms.gov/medicare/payment/fee-schedules/physician/pfs-relative-value-files) and [NCCI listings](https://www.cms.gov/medicare/coding-billing/national-correct-coding-initiative-ncci-edits). For one quarter choose the fee schedule, all four practitioner PTP parts of the same version and the practitioner services MUE table. Skip hospital and change-only files. Keep ZIPs intact in Safari.
 
-For October through December 2026, keep the six files above and also download all four **2026 Q4 practitioner PTP** archives and the **2026 Q4 practitioner services MUE** archive. Keep the CMS ZIP names in the same reference folder or place the five ZIPs in `ncci/2026Q4/` with the same short names. Choose **Load local Medicare files** again. GI Log rechecks affected drafts and parked cases. Return to the date in Review and check that the warning has cleared. Confirmed cases keep their original results. Reopen one to review it again.
+The folder route also works offline. Choose **Open reference folder**. Place the original ZIPs there, or use a release name such as `RVU27B.zip` and put `ptp-1.zip` through `ptp-4.zip` and `mue.zip` under `ncci/2027Q2/` for that quarter. Use the corresponding names for other quarters. You can add older practitioner sets alongside a fee schedule. Choose **Load local Medicare files**. Remove duplicate copies of the same part before retrying.
 
-Choose **Load local Medicare files**, wait for the page to return and check **Reference data → Loaded**. Check that **Fee schedule release** is **RVU27A** and save. If imports fail, check the quarter and filenames, restore the pre-load backup if needed and repeat. The app never sends log data to CMS. On the new Mac the database already contains the imported tables.
+**Validation.** GI Log checks archive paths, expansion, table names, columns, periods and row counts before replacing tables. Counts must fall between 75% and 125% of the preceding quarter, or the existing quarter for a revision with no prior quarter available. The first set has to pass all structural checks and contain data. A safety backup precedes the transaction. A failed load keeps the previous tables. Automatic downloads are temporary. Files you selected remain yours.
+
+**After loading.** Check **My setup → Contract → Fee schedule release** against the hospital's choice. Each case uses its service quarter for checks. A new release leaves the existing fee selection in place. Drafts and set-aside cases are rechecked. The Medicare section shows the impact of revisions on confirmed work. Keep all, apply selected changes or apply all. Changed pair or unit checks reopen selected cases for review.
+
+**Past months.** A change to the selected release leaves saved visits and confirmed case amounts alone. Reopening a case uses the current selection. To change saved prices without recoding, use **My setup → Recalculate past months**. Choose a release and credit months, including both months of a split case. Check the old and new totals and the difference before confirming. To undo, use **This Mac → Restore from a backup** and choose the corresponding `before-` copy. Restoring replaces the whole log, including any later edits.
+
+**Network use.** GI Log uses the network only for GitHub release checks and updates, the pinned model download, encrypted case sharing, encrypted feedback and problem reports to the private repository, and the Medicare licence, listings and downloads from cms.gov. The encrypted usage log requires opt-in sharing. The app sends CMS no cookies, identifiers, settings or case data.
 
 ## Where to look
 

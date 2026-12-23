@@ -1,0 +1,19 @@
+{% set licence = desktop.medicare.state %}
+{% if licence.digest %}
+  <section class="panel">
+    <h3>Medicare files and the CPT licence</h3>
+    {% if licence.decision %}
+      <p>{{ "Accepted" if licence.decision=="accept" else "Declined" }} on {{ licence.decided }}. {% if licence.decision=="decline" %}Use the manual import below or review the licence again.{% endif %}</p>
+      <details><summary>Review licence and change choice</summary>
+    {% endif %}
+    <p>Review the terms from CMS for automatic Medicare downloads. Your log stays on this Mac.</p>
+    <div tabindex="0" class="cms-terms">{{ licence.text }}</div>
+    <form class="bar" action="/desktop/medicare/licence" method="post">
+      <input name="digest" value="{{ licence.digest }}" type="hidden">
+      {% if title=="Setup" %}<input name="setup" type="hidden" value="yes">{% endif %}
+      {% if licence.decision!="accept" %}<button name="choice" value="accept">Accept</button>{% endif %}
+      {% if licence.decision!="decline" %}<button name="choice" value="decline">Don't accept</button>{% endif %}
+    </form>
+    {% if licence.decision %}</details>{% endif %}
+  </section>
+{% endif %}

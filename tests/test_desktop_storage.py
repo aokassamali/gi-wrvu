@@ -143,9 +143,7 @@ def test_missing_reference_archive_leaves_data_untouched(tmp_path):
     validate(store.db)
 
 
-def test_previous_quarter_loads_alongside_current_without_replacing_it(
-    tmp_path, monkeypatch
-):
+def test_previous_quarter_loads_alongside_current_without_replacing_it(tmp_path):
     from giwrvu.desktop.reference import load_local
     from giwrvu.intake import connect
 
@@ -153,10 +151,9 @@ def test_previous_quarter_loads_alongside_current_without_replacing_it(
     store.prepare()
     folder = store.home / "refdata"
     folder.mkdir(exist_ok=True)
-    (folder / "PPRRVU27.csv").touch()
-    monkeypatch.setattr(
-        "giwrvu.desktop.reference.load_fee_schedule", lambda *args: None
-    )
+    from test_fee_schedule import fixed_row
+
+    (folder / "PPRRVU27.txt").write_bytes(fixed_row())
     for quarter in ("2026Q4", "2027Q1"):
         q = folder / "ncci" / quarter
         q.mkdir(parents=True)

@@ -159,7 +159,7 @@ hx-post="/visits/preview" hx-include="closest form" hx-target="{{ target }}" hx-
                 </form>
               {% endif %}
             </td>
-            <td>{% if v.credit is none %}No value in fee schedule.{% else %}{{ number(v.credit) }} wRVUs{% endif %}</td>
+            <td>{% if v.credit is none %}No value in fee schedule.{% else %}{{ number(v.credit) }} wRVUs{% endif %} <small>{{ v.release }}</small></td>
             <td>{{ v.note }}</td>
             <td>
               <a href="/visits?edit={{ v.visit_id }}">Edit</a>

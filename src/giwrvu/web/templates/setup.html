@@ -18,6 +18,7 @@
     {% include "reader_setup.html" %}
   {% elif step == 5 %}
     <h1>Your settings</h1>
+    {% if desktop.medicare %}{% include "medicare_licence.html" %}{% endif %}
     <form id="your-settings" action="/desktop/preferences" method="post" class="preferences">
       <label>Site nickname <input name="site" maxlength="60" required value="{{ site }}"></label>
       <label>Save dates to the <select name="precision">{% for value in ['day','month','year'] %}<option {% if value==support.prefs.get('desktop.precision','month') %}selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>

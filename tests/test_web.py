@@ -1336,6 +1336,7 @@ def test_agreed_snapshot_survives_a_new_release_and_a_disabled_setting(client, p
     client.post("/add", data=form("round tile"))
     assert client.post("/review/1/screening", data={"screening": "none"}).is_success
     assert client.post("/review/1/confirm").is_success
+    before = client.get("/month?month=2099-01").context["report"].month
     set_agreed_credit(client, False)
     with connect(project[1]) as db:
         db.execute(
@@ -1348,7 +1349,7 @@ def test_agreed_snapshot_survives_a_new_release_and_a_disabled_setting(client, p
     ).is_success
     report = client.get("/month?month=2099-01").context["report"]
     assert report.agreed_credited == Decimal("6.25")
-    assert report.month.total == Decimal("13.25")
+    assert report.month == before
     assert client.post("/review/1/reopen").is_success
     assert "needs:unlisted" in tile(project)["reasons"]
 
@@ -1423,3 +1424,61 @@ def test_review_warns_once_for_the_missing_quarter_and_excludes_bulk(client):
         client.post("/review/1/confirm_clear", data={"expected": "2"}).status_code
         == 409
     )
+
+
+def test_change_release_freezes_confirmations_and_visits_until_explicit_preview(
+    client, project
+):
+    from giwrvu.contract import read_contract
+    from giwrvu.engine.visits import VisitInput, evaluate, load_visits
+    from giwrvu.settings import load_settings
+    from giwrvu.visits import save_visit
+
+    root, database = project
+    client.post("/settings/contract", data={"fee_schedule_release": "SAMPLE"})
+    for day in ("2099-01-12", "2099-02-01", "2099-02-02"):
+        client.post("/add", data=dict(form("Colonoscopy"), service_date=day))
+    for key in (1, 2, 3):
+        client.post(f"/review/{key}/screening", data={"screening": "none"})
+        if key != 3:
+            assert client.post(f"/review/{key}/confirm").is_success
+    with connect(database) as db:
+        entry = VisitInput("2099-01-12", "office", "new", "time", "other", minutes=5)
+        book = load_visits(SAMPLE / "catalog/visits.csv")
+        contract = read_contract(db, load_settings(root))
+        save_visit(db, entry, evaluate(db, book, contract, entry), 1, "day")
+        db.execute("""INSERT INTO fee_schedule
+            SELECT 'RVU99B',code,modifier,status,'7',pe_fac,pe_nonfac,mp,global,mult_proc,endo_base
+            FROM fee_schedule WHERE release='SAMPLE'""")
+
+    def report(month):
+        return client.get("/month/print?month=2099-" + month).context["report"]
+
+    before = [report(m).month for m in ("01", "02")]
+    assert client.post(
+        "/settings/contract", data={"fee_schedule_release": "RVU99B"}
+    ).is_success
+    assert [report(m).month for m in ("01", "02")] == before
+    assert report("02").ytd.total == 3
+    assert report("02").drafts[0].credit == 7
+    assert "1.00 wRVUs" in client.get("/visits?date=2099-01-12").text
+    assert client.get("/visits?edit=1").context["result"].price.release == "SAMPLE"
+    assert client.post("/review/3/confirm").is_success
+    assert report("02").release == "RVU99B, SAMPLE"
+    assert report("02").month.total == 8
+    assert client.post("/review/2/reopen").is_success
+    assert client.post("/review/2/confirm").is_success
+    assert report("02").month.total == 14
+    assert "Recalculate past months" in client.get("/settings").text
+    action = "/settings/recalculate"
+    fields = {"months": "2099-01", "target": "RVU99B"}
+    assert client.post(action, data=dict(fields, confirm="bad")).status_code == 400
+    preview = client.post(action, data=fields)
+    assert preview.is_success
+    assert all(x in preview.text for x in ("2.00", "14.00", "+12.00"))
+    assert report("01").month.total == 2
+    token = re.search('name="confirm" value="([^"]+)"', preview.text)[1]
+    assert client.post(action, data=dict(fields, confirm=token)).is_success
+    assert report("01").month.total == 14 and report("02").ytd.total == 28
+    assert list(root.glob("before-*.sqlite3"))
+    assert client.post(action, data=dict(fields, confirm=token)).status_code == 400
