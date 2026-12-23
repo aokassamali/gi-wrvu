@@ -1,4 +1,4 @@
-"""Opt-in case deliveries and one-shot support uploads. Only ciphertext goes to GitHub."""
+"""Encrypted delivery to GitHub and opt-in confirmed case sharing."""
 
 import base64
 import hashlib
@@ -70,10 +70,14 @@ def configure():
     vault.set_password(SERVICE, REPOSITORY, token)
 
 
+class MissingToken(ValueError):
+    """The Keychain lookup succeeded but no delivery token has been set."""
+
+
 def credential():
     token = keychain().get_password(SERVICE, REPOSITORY)
     if not token:
-        raise ValueError
+        raise MissingToken
     return token
 
 

@@ -444,7 +444,9 @@ def review_page(db, case_id=None, catalog=None, *, contract=None):
     default_count = assume_one(db)
     available = contract and contract.fee_schedule_release in releases(db)
     for row in db.execute(
-        """SELECT * FROM cases WHERE site_id=? AND service_date=?
+        """SELECT cases.*, feedback_receipts.reference
+           FROM cases LEFT JOIN feedback_receipts USING(case_id)
+           WHERE site_id=? AND service_date=?
            ORDER BY CASE status WHEN 'draft' THEN 0 WHEN 'confirmed' THEN 1 ELSE 2 END,
            CASE flag_level WHEN 'needs' THEN 0 WHEN 'check' THEN 1 ELSE 2 END, case_id""",
         (selected["site_id"], selected["service_date"]),
@@ -464,6 +466,7 @@ def review_page(db, case_id=None, catalog=None, *, contract=None):
                 if line["label"] == "Her own reading of the ERCP fluoroscopy images":
                     line["label"] = "Your own reading of the ERCP images"
         card = _card(row, lines, len(cards) + 1, catalog)
+        card["reference"] = row["reference"]
         card.update(_readings(labels.get(db, row["case_id"]), row, catalog))
         if catalog:
             prepare(card, result)

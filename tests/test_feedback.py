@@ -226,7 +226,9 @@ def test_unconfirmed_and_confirmed_csv_from_settings(work, monkeypatch):  # noqa
     key = add(work)
     work.change(key, "confirm")
     add(work, "indigo")
-    with TestClient(create_app(work.database)) as web:
+    with TestClient(create_app(work.database, root=work.database.parent)) as web:
+        assert "Give feedback" not in web.get("/add").text
+        assert web.post("/feedback", data={"text": "demo"}).status_code == 404
         response = web.post("/settings/export-labels")
         assert response.status_code == 200
         assert "attachment" in response.headers["content-disposition"]

@@ -82,6 +82,9 @@ def create_app(
         demo = bool(
             db.execute("SELECT 1 FROM sites WHERE name=?", (DEMO_SITE,)).fetchone()
         )
+    if desktop and demo:
+        desktop.demo = True
+        desktop.messages.disabled = True
     settings = (
         demo_settings(root, database)[1]
         if demo
@@ -113,6 +116,7 @@ def create_app(
         try:
             if desktop and not demo and not desktop.demo:
                 desktop.sharing.start()
+                desktop.messages.start()
             yield
         finally:
             if desktop and desktop.reader:
@@ -156,6 +160,7 @@ def create_app(
                     "/credentials",
                     "/guide",
                     "/accuracy",
+                    "/feedback",
                 }
             )
         ):
@@ -488,6 +493,7 @@ def create_app(
             model_name=MODEL,
             reader=reader,
             support=desktop.settings() if desktop and not demo else None,
+            messages=desktop.messages.history() if desktop and not demo else [],
             aliases=aliases,
             contract=contract,
             month_names=month_name,

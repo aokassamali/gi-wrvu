@@ -19,6 +19,7 @@
         <a href="{{ url }}"{% if label == title %} class="on" aria-current="page"{% endif %}>{{ label }}{% if label == "Review" %} <span id="pending" class="count" aria-label="{{ pending }} flagged cases">{{ pending or '' }}</span>{% endif %}</a>
       {% endfor %}
       <span class="spacer"></span>
+      {% if desktop %}<a class="text-link give-feedback" href="/feedback?page={{ desktop.feedback_page(title)|urlencode }}">Give feedback</a>{% endif %}
       <details class="more"><summary>More</summary>
         <div>
           {% for url, label in [('/visits','Visits'), ('/credentials','Credentials'), ('/guide','Guide'), ('/settings','Settings'), ('/accuracy','Accuracy')] %}
