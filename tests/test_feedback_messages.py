@@ -156,7 +156,17 @@ def test_review_attachment_is_optional_and_scoped_to_one_reading(mac):
     ref = reference(store, key)
     with client(store) as web:
         url = f"/feedback?page=Review&case={ref}"
-        assert url.replace("&", "&amp;") in web.get("/review").text
+        markup = (
+            web.get("/review").text.split(f'id="case-{key}"')[1].split("</section>")[0]
+        )
+        card, more = markup.split('class="case-more"')
+        assert "Give feedback on this case" not in card
+        assert url.replace("&", "&amp;") in more
+        assert (
+            more.index("Report checklist")
+            < more.index("Give feedback on this case")
+            < more.index("Start this case over")
+        )
         for origin in ("/feedback?page=Review", f"/feedback?page=Month&case={ref}"):
             assert "Attach this case" not in web.get(origin).text
         html = web.get(url).text

@@ -34,7 +34,6 @@
       <a href="/settings#medicare-files">Check Medicare files</a>
     </div>
   {% endif %}
-  {% if show_guide and not tour %}{% include "guide.html" %}{% endif %}
   {% if not cards %}
     <div class="panel">No cases yet. <a href="/add">Add cases</a> to review your first drafts.</div>
   {% elif not remaining %}
@@ -78,12 +77,6 @@
   {% endfor %}
   {% if cards %}
   <div class="day-info">
-    <details class="review-help"><summary>Help</summary>
-      <div class="hint">
-        {% include "shortcuts.html" %}
-        <span>Yellow highlights the question. Blue shows which words go with a code.</span>
-      </div>
-    </details>
     <span>{{ selected.label }}</span>
   </div>
   {% endif %}

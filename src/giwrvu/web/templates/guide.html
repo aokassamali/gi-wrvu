@@ -4,11 +4,6 @@
     <li>Answer the questions in yellow. Point to a code to see the words it came from.</li>
     <li>On a “Take a look” case, check what was counted. Select Change if needed.</li>
     <li>Ready cases can be confirmed together.</li>
-    <li>Nothing counts toward your totals until you confirm it. You can reopen and change a case at any time.</li>
+    <li>Nothing counts toward your totals until you confirm it. To change a confirmed case, choose Edit. It leaves your total until you confirm it again.</li>
   </ol>
-  {% if show_guide %}
-    <form method="post" action="/settings/guide" hx-post="/settings/guide" hx-target="#guide" hx-swap="outerHTML">
-      <button>Got it</button>
-    </form>
-  {% endif %}
 </section>

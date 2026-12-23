@@ -17,9 +17,3 @@
   {% endcall %}
   {% set _ = card.update(editor=none) %}
 </div>
-<div class="park" id="later-{{ card.id }}" hidden>
-  {% call post(card, "later") %}
-    <label>Reason <input type="text" name="reason" value="{{ card.later_reason or '' }}" required maxlength="240" autocomplete="off" placeholder="Leave out identifiers"></label>
-    <button>Set aside</button>
-  {% endcall %}
-</div>

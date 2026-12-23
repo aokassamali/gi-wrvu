@@ -12,5 +12,7 @@
       {% endfor %}
       <button class="small">Save</button>
     </fieldset>
+  {% else %}
+    <noscript><button class="small">Save</button></noscript>
   {% endif %}
 </form>
