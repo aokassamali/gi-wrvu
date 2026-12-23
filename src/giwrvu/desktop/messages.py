@@ -163,6 +163,14 @@ class Outbox:
             raise ValueError
         key = uuid4().hex
         with connect(self.database) as db:
+            if case:
+                # The case could have been deleted after the form was checked.
+                db.execute("BEGIN IMMEDIATE")
+                if not db.execute(
+                    "SELECT 1 FROM feedback_receipts WHERE reference=?",
+                    (case["reference"],),
+                ).fetchone():
+                    raise ValueError
             db.execute(
                 """INSERT INTO feedback_messages(id,created_at,page,version,text,attachment)
                         VALUES (?,?,?,?,?,?)""",
@@ -230,6 +238,15 @@ class Outbox:
                 # The log may be closing. Unsent entries remain queued.
                 continue
 
+    def _still_attached(self, key):
+        with connect(self.database, read_only=True) as db:
+            return bool(
+                db.execute(
+                    "SELECT 1 FROM feedback_messages WHERE id=? AND attachment IS NOT NULL",
+                    (key,),
+                ).fetchone()
+            )
+
     def _deliver(self, key):
         # Serialize foreground sends and retries. Never hold a SQLite transaction during upload.
         with self.delivery:
@@ -247,7 +264,11 @@ class Outbox:
                 if row["attachment"]:
                     message["attachment"] = json.loads(row["attachment"])
                 validate(message)
-                sharing.upload(sharing.seal(json.dumps(message).encode()))
+                sealed = sharing.seal(json.dumps(message).encode())
+                if row["attachment"]:
+                    sharing.upload(sealed, current=lambda: self._still_attached(key))
+                else:
+                    sharing.upload(sealed)
                 self.needs_token = False
                 with connect(self.database) as db:
                     db.execute(

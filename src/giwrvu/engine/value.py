@@ -14,6 +14,19 @@ ZERO = Decimal(0)
 HALF = Decimal("0.5")
 HUNDREDTH = Decimal("0.01")
 MODES = ("full", "modifier_adjusted")
+HOSPITAL_MODIFIERS = frozenset({"52", "62", "80", "82", "AS"})
+HOSPITAL_PROMPT = (
+    "Enter the hospital's work RVUs for this code and modifier combination."
+)
+
+
+def hospital_modifiers(modifiers):
+    """A combination needs its own answer, even if one modifier has a fee row."""
+    if HOSPITAL_MODIFIERS.isdisjoint(modifiers):
+        return ()
+    return tuple(
+        sorted(set(modifiers).intersection(HOSPITAL_MODIFIERS.union(MODIFIERS[1:])))
+    )
 
 
 @dataclass(frozen=True)
@@ -68,6 +81,36 @@ class _Unit:
 
 def _work(fee: Fee | None) -> Decimal | None:
     return fee.work_rvu if fee is not None and fee.has_value else None
+
+
+def _full_fee(result, database):
+    line = result.line
+    pricing = set(line.modifiers).intersection(MODIFIERS[1:])
+    if len(pricing) > 1:
+        result.manual("Multiple pricing modifiers were supplied.")
+        return None
+    modifier = next(iter(pricing), "")
+    fee = (
+        lookup(database, result.release, line.code, modifier)
+        if database is not None
+        else None
+    )
+    work = _work(fee)
+    if work is None:
+        result.manual(
+            "No matching fee schedule row."
+            if fee is None
+            else "The row has no work RVU."
+        )
+        return None
+    if fee.mult_proc == "3":
+        result.family_base = fee.endo_base or None
+    result.full = result.credited = work * line.units
+    if modifier:
+        result.reasons.append(
+            Reason("pricing_modifier", f"Used the fee row for modifier {modifier}.")
+        )
+    return fee
 
 
 def _family(
@@ -133,39 +176,30 @@ def value(
     for index, line in enumerate(lines):
         result = LineValue(line, release, None, None)
         results.append(result)
-        if agreed_values and index in agreed_values:
-            result.full = result.credited = agreed_values[index] * line.units
+        hospital = hospital_modifiers(line.modifiers)
+        agreed = agreed_values.get(index) if agreed_values else None
+        if agreed is not None and not hospital:
+            result.full = result.credited = agreed * line.units
             result.reasons.append(Reason("agreed_value", "agreed value"))
             continue
-        pricing = set(line.modifiers).intersection(MODIFIERS[1:])
-        if len(pricing) > 1:
-            result.manual("Multiple pricing modifiers were supplied.")
-            continue
-        modifier = next(iter(pricing), "")
-        fee = (
-            lookup(database, release, line.code, modifier)
-            if database is not None
-            else None
-        )
-        work = _work(fee)
-        if work is None:
-            detail = (
-                "No matching fee schedule row."
-                if fee is None
-                else "The row has no work RVU."
-            )
-            result.manual(detail)
-            continue
-
-        if fee.mult_proc == "3":
-            result.family_base = fee.endo_base or None
-        result.full = work * line.units
-        result.credited = result.full
-        if modifier:
-            result.reasons.append(
-                Reason("pricing_modifier", f"Used the fee row for modifier {modifier}.")
-            )
+        fee = _full_fee(result, database)
         if mode == "full" and not both:
+            continue
+        if hospital:
+            # The hospital supplies the final adjusted unit credit. It never
+            # replaces the full fee or participates in another reduction.
+            result.adjusted = agreed * line.units if agreed is not None else None
+            if mode == "modifier_adjusted":
+                result.reasons.clear()
+                if agreed is None:
+                    result.manual(HOSPITAL_PROMPT)
+                else:
+                    result.credited = result.adjusted
+                    result.reasons.append(
+                        Reason("hospital_value", "Used the hospital's work value.")
+                    )
+            continue
+        if fee is None:
             continue
         if fee.mult_proc not in ("2", "3"):
             result.reasons.append(
@@ -178,7 +212,7 @@ def value(
 
         result.credited = ZERO
         for number in range(1, line.units + 1):
-            unit = _Unit(result, number, work)
+            unit = _Unit(result, number, fee.work_rvu)
             if fee.mult_proc == "2":
                 groups.append([unit])
             else:
@@ -194,7 +228,9 @@ def value(
     # A saved case keeps the unrounded amount for both modes. Keep only
     # the selected mode's reasons and warnings in the coding result.
     for result in results:
-        if mode == "modifier_adjusted" or both:
+        if mode == "modifier_adjusted" or (
+            both and not hospital_modifiers(result.line.modifiers)
+        ):
             result.adjusted = result.credited
         if mode == "full" and both and result.full is not None:
             result.credited = result.full

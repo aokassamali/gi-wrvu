@@ -1,5 +1,6 @@
 """Server-rendered case entry and review on the local loopback interface."""
 
+import sqlite3
 from calendar import month_name
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -104,6 +105,9 @@ def create_app(
         reader_timeout = int(prefs.get("desktop.timeout", reader_timeout))
     catalog = load_catalog(root / "catalog")
     reviewer = Review(database, catalog, settings)
+    with connect(database) as db:
+        db.execute("BEGIN IMMEDIATE")
+        reviewer.refresh_credit(db)
     picker = Picker(catalog)
     prompts = Prompts(root / "catalog/prompts.csv")
     guidebook = Guide(root / "catalog/learn.csv")
@@ -372,7 +376,7 @@ def create_app(
         cards = snapshot["cards"]
         batch = reviewer.last_confirmation
         undo = None
-        if batch:
+        if batch and batch.previous:
             saved = [
                 c
                 for c in cards
@@ -406,6 +410,10 @@ def create_app(
             opened=opened,
             move=move,
             undo=undo,
+            sharing_overdue=desktop
+            and not demo
+            and not desktop.demo
+            and desktop.sharing.overdue(),
             partial=partial,
             show_guide=guide,
             **snapshot,
@@ -477,6 +485,9 @@ def create_app(
             count_choice = assume_one(db)
             agreed = agreements.read_agreements(db, include_estimates=True)
             count_agreed = agreements.enabled(db)
+            hospital_values = db.execute(
+                "SELECT * FROM hospital_values ORDER BY code,modifier"
+            ).fetchall()
             entries = db.execute(
                 "SELECT * FROM reviewed_rows ORDER BY reviewed_on DESC, label"
             ).fetchall()
@@ -508,6 +519,7 @@ def create_app(
             entries=entries,
             comparisons=comparisons,
             count_agreed=count_agreed,
+            hospital_values=hospital_values,
             agreed_rows=[
                 (r, agreed.get(agreements.key(r))) for r in agreements.options(catalog)
             ],
@@ -524,6 +536,7 @@ def create_app(
                     reviewer.update_agreements(db, fields)
                 else:
                     save_contract(db, settings, fields)
+                    reviewer.refresh_credit(db)
         except ValueError as exc:
             return settings_page(request, error=str(exc))
         if group == "reader":
@@ -551,6 +564,12 @@ def create_app(
         with connect(database) as db:
             db.execute("DELETE FROM personal_aliases WHERE alias_id=?", (alias_id,))
         return RedirectResponse("/settings#aliases", 303)
+
+    @app.post("/settings/hospital-values/{rule_id}/delete")
+    def delete_hospital_value(rule_id: int):
+        with connect(database) as db:
+            db.execute("DELETE FROM hospital_values WHERE rule_id=?", (rule_id,))
+        return RedirectResponse("/settings#hospital-values", 303)
 
     @app.post("/settings/comparisons/{answer_id}/undo")
     def undo_comparison(answer_id: int):
@@ -650,6 +669,28 @@ def create_app(
             open_panel=True,
         )
 
+    @app.get("/review/{case_id}/delete")
+    def confirm_delete(request: Request, case_id: int):
+        try:
+            case = reviewer.deletion(case_id)
+        except ReviewError as exc:
+            return PlainTextResponse(str(exc), 409)
+        return render(request, "delete_case.html", "Delete case", **case)
+
+    @app.post("/review/{case_id}/delete")
+    def delete_case(
+        case_id: int, revision: str = Form(""), confirmation: str = Form("")
+    ):
+        try:
+            reviewer.delete(case_id, int(revision), confirmation)
+        except ReviewError as exc:
+            return PlainTextResponse(str(exc), 409)
+        except (ValueError, OverflowError, sqlite3.Error):
+            return PlainTextResponse(
+                "Could not delete this case. Return to Review and try again.", 409
+            )
+        return RedirectResponse("/review?move=open", 303)
+
     @app.post("/review/{case_id}/{operation}")
     async def change(request: Request, case_id: int, operation: str):
         form = await request.form()
@@ -658,6 +699,8 @@ def create_app(
         try:
             if operation == "undo":
                 case_id = await run_in_threadpool(reviewer.undo, fields.get("undo", ""))
+                if case_id is None:
+                    return RedirectResponse("/review", 303)
             elif operation == "confirm_clear":
                 await run_in_threadpool(
                     reviewer.confirm_clear, case_id, int(fields.get("expected", ""))

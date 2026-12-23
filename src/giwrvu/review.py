@@ -1,12 +1,13 @@
 """Transactional review commands. The engine owns every change to a suggestion."""
 
+import hmac
 import json
 import secrets
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 
-from giwrvu import labels
+from giwrvu import hospital_credit, labels
 from giwrvu.agreements import line_key, read_agreements, save_agreement
 from giwrvu.catalog import Catalog
 from giwrvu.contract import read_contract
@@ -21,6 +22,7 @@ from giwrvu.engine.choices import (
 from giwrvu.engine.coding import code_match
 from giwrvu.engine.review import Decisions
 from giwrvu.engine.review_policy import assess
+from giwrvu.engine.value import hospital_modifiers
 from giwrvu.extract.display import groups
 from giwrvu.extract.matcher import Matcher
 from giwrvu.intake import _read_cases, connect, save_case
@@ -106,6 +108,89 @@ class Review:
     catalog: Catalog
     settings: Settings
     last_confirmation: Confirmation | None = None
+    _delete_key: bytes = field(
+        default_factory=lambda: secrets.token_bytes(32), repr=False
+    )
+
+    def _deletion(self, db, case_id):
+        row = _case(db, case_id)
+        if row["status"] not in {"draft", "review_later"}:
+            raise ReviewError("Reopen this case before deleting it.")
+        # Notes and effort edits intentionally leave the coding revision alone.
+        # Bind the confirmation to those fields too, without sending them back.
+        token = hmac.digest(
+            self._delete_key, json.dumps(tuple(row)).encode(), "sha256"
+        ).hex()
+        return row, token
+
+    def deletion(self, case_id):
+        with connect(self.database, read_only=True) as db:
+            row, token = self._deletion(db, case_id)
+            return {
+                "case_id": case_id,
+                "raw": row["raw_text"],
+                "revision": row["revision"],
+                "confirmation": token,
+            }
+
+    def delete(self, case_id, revision, confirmation):
+        def check(db):
+            row, token = self._deletion(db, case_id)
+            if (
+                revision != row["revision"]
+                or not confirmation.isascii()
+                or not secrets.compare_digest(confirmation, token)
+            ):
+                raise ReviewError("This case changed. Review it again before deleting.")
+
+        with connect(self.database) as db:
+            db.execute("PRAGMA journal_size_limit=0")
+            wal = db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+            # Do not start a deletion while an older snapshot pins the log.
+            if wal and db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+                raise ReviewError("The log is busy. Try deleting the case again.")
+            if db.execute(
+                "SELECT 1 FROM app_settings WHERE name='case_cleanup_pending'"
+            ).fetchone():
+                # Only on the first deletion after upgrading. SQLite cannot
+                # VACUUM inside a transaction, so validate again under the lock.
+                check(db)
+                db.execute("VACUUM")
+            db.execute("BEGIN IMMEDIATE")
+            check(db)
+            db.execute("DELETE FROM app_settings WHERE name='case_cleanup_pending'")
+            # Never reuse a deleted number for a new case while old tabs or
+            # a background reader may still be working with that number.
+            db.execute(
+                """INSERT INTO app_settings(name,value) VALUES ('next_case_id',?)
+                   ON CONFLICT(name) DO UPDATE SET value=max(CAST(value AS INTEGER),?)""",
+                (case_id + 1, case_id + 1),
+            )
+            db.execute(
+                """UPDATE feedback_messages SET attachment=NULL
+                   WHERE json_extract(attachment,'$.reference')=
+                     (SELECT reference FROM feedback_receipts WHERE case_id=?)""",
+                (case_id,),
+            )
+            db.execute("DELETE FROM corrections WHERE case_id=?", (case_id,))
+            db.execute("DELETE FROM case_lines WHERE case_id=?", (case_id,))
+            # Readings and their sharing receipts cascade in this transaction.
+            removed = db.execute("DELETE FROM cases WHERE case_id=?", (case_id,))
+            if removed.rowcount != 1:
+                raise ReviewError("The case could not be deleted. Nothing changed.")
+            db.commit()
+            batch = self.last_confirmation
+            if batch:
+                batch.previous.pop(case_id, None)
+            if wal:
+                # Give reads that started during the write time to release
+                # their snapshots. Each checkpoint waits up to five seconds.
+                for _ in range(3):
+                    if not db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+                        return
+                raise ReviewError(
+                    "The case was deleted. Close and reopen GI Log to finish clearing the busy log file."
+                )
 
     def _guard(self, db, row, lines):
         reading = labels.get(db, row["case_id"])
@@ -136,8 +221,14 @@ class Review:
                 or not secrets.compare_digest(batch.token, token)
             ):
                 raise ReviewError("That confirmation is no longer available.")
+            restored = []
             for key, (revision, status, reason) in batch.previous.items():
-                row = _case(db, key)
+                row = db.execute(
+                    "SELECT * FROM cases WHERE case_id=?", (key,)
+                ).fetchone()
+                if not row:
+                    continue
+                restored.append(key)
                 if row["status"] != "confirmed" or row["revision"] != revision + 1:
                     raise ReviewError(
                         "A confirmed case changed. Reopen it individually."
@@ -158,7 +249,7 @@ class Review:
                     (key, before, _snapshot(current, _lines(db, current))),
                 )
             self.last_confirmation = None
-            return next(iter(batch.previous))
+            return next(iter(restored), None)
 
     def refresh_missing_checks(self, *, practice=False):
         """Recheck affected drafts after a reference import. Never rewrite confirmations."""
@@ -239,6 +330,34 @@ class Review:
             if line_key(self.catalog, r, r["details"]) in changed
         }
         for case_id in cases:
+            row = _case(db, case_id)
+            self._recalculate(db, row, json.loads(row["review_state"]))
+            db.execute(
+                "UPDATE cases SET revision=revision+1 WHERE case_id=?", (case_id,)
+            )
+
+    def refresh_credit(self, db):
+        """Refresh affected drafts on a mode change or upgrade, never confirmations."""
+        mode = read_contract(db, self.settings).credit_mode
+        rows = db.execute(
+            """SELECT c.case_id,c.credit_mode,l.modifiers,l.agreed_wrvu,l.reasons
+               FROM cases c JOIN case_lines l USING(case_id)
+               WHERE c.status!='confirmed' AND NOT l.dropped AND l.modifiers!='[]'"""
+        )
+        affected = {
+            row["case_id"]
+            for row in rows
+            if hospital_modifiers(json.loads(row["modifiers"]))
+            and (
+                row["credit_mode"] != mode
+                or (
+                    mode == "modifier_adjusted"
+                    and row["agreed_wrvu"] is None
+                    and "needs:manual_value" not in row["reasons"]
+                )
+            )
+        }
+        for case_id in affected:
             row = _case(db, case_id)
             self._recalculate(db, row, json.loads(row["review_state"]))
             db.execute(
@@ -329,6 +448,7 @@ class Review:
                         not line["dropped"]
                         and (
                             line["agreed_on"]
+                            or hospital_modifiers(json.loads(line["modifiers"]))
                             or line_key(self.catalog, line, row["details"]) in current
                         )
                         for line in lines
@@ -361,12 +481,6 @@ class Review:
                 self.last_confirmation = Confirmation.capture(
                     [row], skipped=operation == "reader_audit"
                 )
-            elif (
-                operation == "reopen"
-                and self.last_confirmation
-                and case_id in self.last_confirmation.previous
-            ):
-                self.last_confirmation = None
 
     def _rerun(self, db, row, lines, operation, fields):
         state = json.loads(row["review_state"])
@@ -392,6 +506,10 @@ class Review:
         saved_action = None
         if operation in labels.CHOICES:
             labels.record_choice(db, row, state, operation, fields)
+        elif operation == "hospital_value":
+            hospital_credit.record(
+                db, state, lines, fields, read_contract(db, self.settings).credit_mode
+            )
         elif operation == "sp_always":
             action = next(
                 (
@@ -483,7 +601,7 @@ class Review:
         settings = replace(
             coding_defaults(db, self.settings),
             fee_schedule_release=row["release"],
-            credit_mode=row["credit_mode"],
+            credit_mode=read_contract(db, self.settings).credit_mode,
         )
         case = code_match(
             match,
@@ -492,11 +610,13 @@ class Review:
             database=self.database,
             service_date=_day(row["service_date"]),
             release=row["release"],
-            mode=row["credit_mode"],
+            mode=settings.credit_mode,
             decisions=decisions,
             reviewed=reviewed_rows(db),
             comparisons=comparison_answers(db),
             agreements=read_agreements(db),
+            hospital_rules=hospital_credit.rules(db),
+            review_state=state,
         )
         labels.update(db, row["case_id"], case, match, self.catalog, state)
         save_case(

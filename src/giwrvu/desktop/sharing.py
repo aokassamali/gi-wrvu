@@ -9,7 +9,7 @@ import subprocess
 import sys
 from collections import Counter
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from http.client import HTTPSConnection
 from itertools import batched
 from pathlib import Path
@@ -74,6 +74,10 @@ class MissingToken(ValueError):
     """The Keychain lookup succeeded but no delivery token has been set."""
 
 
+class ChangedBatch(ValueError):
+    """The user paused sharing or changed a case while preparing the send."""
+
+
 def credential():
     token = keychain().get_password(SERVICE, REPOSITORY)
     if not token:
@@ -109,8 +113,7 @@ def upload(sealed, *, current=None):
     if repository["private"] is not True or repository["full_name"] != REPOSITORY:
         raise ValueError
     if current is not None and not current():
-        # The user can pause or reopen a case during a Keychain or network wait.
-        raise ValueError
+        raise ChangedBatch
     api(
         "PUT",
         "/contents/incoming/" + uuid4().hex + ".sealed",
@@ -186,11 +189,45 @@ class Sharing:
 
     def choose(self, on):
         if on:
-            atomic(self.consent, "yes")
+            # A retry must not reset the start of the current consent period.
+            if not self.enabled:
+                atomic(self.consent, "yes")
             self.start()
         else:
             self.consent.unlink(missing_ok=True)
             self.failed = False
+
+    def overdue(self):
+        if self.preview or not self.enabled:
+            return False
+        cutoff = datetime.now(UTC) - timedelta(days=14)
+        try:
+            if self.consent.stat().st_mtime > cutoff.timestamp():
+                return False
+        except OSError:
+            return False
+        with connect(self.store.db, read_only=True) as db:
+            last, count = db.execute(
+                "SELECT max(sent_at),count(*) FROM feedback_receipts WHERE sent_version IS NOT NULL"
+            ).fetchone()
+            if last and datetime.fromisoformat(last) > cutoff:
+                return False
+            if count and not last:
+                # Earlier receipts only stored the version. The batch's local
+                # display time was committed in the same transaction.
+                legacy = db.execute(
+                    "SELECT value FROM app_settings WHERE name='desktop.last_sent'"
+                ).fetchone()
+                if legacy:
+                    try:
+                        local = datetime.strptime(
+                            legacy[0][:16], "%Y-%m-%d %H:%M"
+                        ).astimezone(UTC)
+                        if local > cutoff:
+                            return False
+                    except ValueError:
+                        pass
+        return bool(self.pending().rows)
 
     def pending(self, references=None):
         counts = Counter()
@@ -248,21 +285,28 @@ class Sharing:
                 sealed = seal(json.dumps(batch).encode())
                 if not self.enabled:
                     return
-                upload(sealed, current=lambda batch=batch: self.current(batch))
-                sent += len(batch)
+                try:
+                    upload(sealed, current=lambda batch=batch: self.current(batch))
+                except ChangedBatch:
+                    continue
+                now = datetime.now(UTC)
                 with connect(self.store.db) as db:
-                    db.executemany(
-                        "UPDATE feedback_receipts SET sent_version=? WHERE reference=?",
-                        [(row["version"], row["case"]) for row in batch],
-                    )
+                    recorded = db.executemany(
+                        "UPDATE feedback_receipts SET sent_version=?,sent_at=? WHERE reference=?",
+                        [
+                            (row["version"], now.isoformat(), row["case"])
+                            for row in batch
+                        ],
+                    ).rowcount
+                    if not recorded:
+                        continue
+                    sent += recorded
                     db.executemany(
                         "INSERT OR REPLACE INTO app_settings VALUES (?,?)",
                         [
                             (
                                 "desktop.last_sent",
-                                datetime.now(UTC)
-                                .astimezone()
-                                .strftime("%Y-%m-%d %H:%M %Z"),
+                                now.astimezone().strftime("%Y-%m-%d %H:%M %Z"),
                             ),
                             ("desktop.sent_count", str(sent)),
                         ],

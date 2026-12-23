@@ -75,6 +75,18 @@ def prepare(card, result):
     for line in card["lines"]:
         subject = line["subject"]
         keys = {f["key"] for f in line["flags"]}
+        if line["hospital_modifiers"]:
+            amount = line["agreed_wrvu"]
+            if amount is None:
+                add("needs:manual_value", "hospital_value", subject, line=line)
+            else:
+                add(
+                    "hospital_value",
+                    "hospital_value",
+                    subject,
+                    line=line,
+                    title=f"Hospital value · {amount} wRVUs per unit",
+                )
         for pair in line["inclusions"]:
             add(
                 "check:assumed_" + pair["scope"],
@@ -136,7 +148,9 @@ def prepare(card, result):
                 "needs:readers_disagree",
             }:
                 continue
-            if key == "needs:manual_value" and line["needs_comparison"]:
+            if key == "needs:manual_value" and (
+                line["needs_comparison"] or line["hospital_modifiers"]
+            ):
                 continue
             if key.startswith("check:assumed_same_") and line["inclusions"]:
                 continue

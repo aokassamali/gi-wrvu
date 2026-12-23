@@ -110,6 +110,24 @@ def test_empty_oversize_and_identifier_blocks_cannot_be_overridden(mac, caplog):
         assert not (store.home / "logs/events.jsonl").exists()
 
 
+def test_browser_line_breaks_count_once_for_limit_identifiers_and_storage(mac):
+    store, owner, uploads = mac
+    text = "first line\nAdd Cases\n".ljust(2000, "x")
+    posted = text.replace("\n", "\r\n")
+    token = identifiers(text)[0].token
+    with client(store) as web:
+        assert (
+            "2,000 characters."
+            in web.post("/feedback", data={"text": posted + "x"}).text
+        )
+        warning = web.post("/feedback", data={"text": posted}).text
+        assert token in warning and not saved(store)
+        result = web.post("/feedback", data={"text": posted, "accepted": token})
+        assert "Sent to Asad" in result.text
+    assert saved(store)[0]["text"] == text
+    assert json.loads(decrypt(owner, uploads[0]))["text"] == text
+
+
 def test_every_name_needs_its_own_tick_for_the_exact_text(mac):
     store, owner, uploads = mac
     text = "Add Cases froze. Add Cases again."
@@ -257,7 +275,7 @@ def test_keychain_error_keeps_original_snapshot_without_diagnostics(mac, monkeyp
 
     with monkeypatch.context() as patch:
         patch.setattr(sharing, "keychain", locked)
-        patch.setattr(sharing, "upload", lambda data: sharing.credential())
+        patch.setattr(sharing, "upload", lambda data, **kwargs: sharing.credential())
         with client(store) as web:
             result = web.post(
                 "/feedback",
@@ -408,7 +426,7 @@ def test_mixed_inbox_counts_only_and_safe_private_display(mac, monkeypatch, caps
                 "text": text,
                 "case": ref,
                 "attach": "yes",
-                "accepted": identifiers(text)[0].token,
+                "accepted": identifiers(text.replace("\r", "\n"))[0].token,
             },
         )
         web.app.state.desktop.messages.wait()

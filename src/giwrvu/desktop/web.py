@@ -303,6 +303,7 @@ class Desktop:
             attach: str = Form(""),
             accepted: Annotated[list[str] | None, Form()] = None,
         ):
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
             accepted = accepted or []
             fields = {"text": text, "attach": attach == "yes", "accepted": accepted}
             if not messages.valid_text(text, messages.MAX_TEXT):
@@ -319,9 +320,9 @@ class Desktop:
                 for hit in findings
             ):
                 return feedback_form(request, page, case, **fields, findings=findings)
-            snapshot = None
-            if attach == "yes":
-                try:
+            try:
+                snapshot = None
+                if attach == "yes":
                     if (
                         self.available
                         or page != "Review"
@@ -329,21 +330,21 @@ class Desktop:
                     ):
                         raise ValueError
                     snapshot = messages.attachment(self.store.db, case)
-                except ValueError:
-                    return feedback_form(
-                        request,
-                        page,
-                        "",
-                        text=text,
-                        accepted=accepted,
-                        findings=findings,
-                        error="The case could not be attached. Check for identifiers or send without the case.",
-                    )
-            if self.preview:
-                return feedback_form(request, page, case, result="preview")
-            key = self.messages.submit(
-                messages.page_name(page), self.info["version"], text, snapshot
-            )
+                if self.preview:
+                    return feedback_form(request, page, case, result="preview")
+                key = self.messages.submit(
+                    messages.page_name(page), self.info["version"], text, snapshot
+                )
+            except ValueError:
+                return feedback_form(
+                    request,
+                    page,
+                    "",
+                    text=text,
+                    accepted=accepted,
+                    findings=findings,
+                    error="The case could not be attached. Check for identifiers or send without the case.",
+                )
             return redirect(f"/feedback?receipt={key}")
 
         @app.post("/feedback/send")

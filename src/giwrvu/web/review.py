@@ -13,6 +13,8 @@ from giwrvu.contract import releases
 from giwrvu.engine.choices import controls, review_lines
 from giwrvu.engine.resolve import flag_message
 from giwrvu.engine.review_policy import assess
+from giwrvu.engine.value import hospital_modifiers
+from giwrvu.hospital_credit import pricing_inputs
 from giwrvu.preferences import assume_one
 from giwrvu.pricing import line_credits
 from giwrvu.refdata.ncci import practitioner_checks_loaded
@@ -252,6 +254,11 @@ def _card(row, lines, number, catalog):
         line["spans"] = json.loads(line["spans"])
         line["phrases"] = [text[left:right] for left, right in line["spans"]]
         line["modifiers"] = json.loads(line["modifiers"])
+        line["hospital_modifiers"] = (
+            hospital_modifiers(line["modifiers"])
+            if row["credit_mode"] == "modifier_adjusted" and not line["dropped"]
+            else ()
+        )
         line["display"] = "-".join([line["code"], *line["modifiers"]])
         line["flags"] = _flags(json.loads(line["reasons"]))
         if line["dropped"]:
@@ -374,7 +381,8 @@ def _subtotal(cards, confirmed):
 
 def _contract_prices(db, row, lines, contract, available):
     active = [line for line in lines if not line["dropped"]]
-    prices = line_credits(db, active, contract.fee_schedule_release, available)
+    release = contract.fee_schedule_release
+    prices = line_credits(db, pricing_inputs(active, release), release, available)
     for line, price in zip(active, prices, strict=True):
         line["wrvu_credited"] = price.credit(contract.credit_mode)
     return dict(

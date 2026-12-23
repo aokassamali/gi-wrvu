@@ -7,6 +7,7 @@ from datetime import date
 from itertools import combinations
 from pathlib import Path
 
+from giwrvu import hospital_credit
 from giwrvu.agreements import key as agreement_key
 from giwrvu.agreements import saved_agreements
 from giwrvu.catalog import Catalog
@@ -21,7 +22,7 @@ from giwrvu.engine.models import (
     Unmapped,
 )
 from giwrvu.engine.resolve import flag_message, resolve
-from giwrvu.engine.value import value
+from giwrvu.engine.value import HOSPITAL_PROMPT, hospital_modifiers, value
 from giwrvu.extract.display import groups
 from giwrvu.preferences import saved_comparisons, saved_reviews, sp_key
 from giwrvu.refdata.fee_schedule import DEFAULT_RELEASE, lookup, release_loaded
@@ -341,6 +342,8 @@ def code_case(
     reviewed=None,
     comparisons=None,
     agreements=None,
+    hospital_rules=None,
+    review_state=None,
     coverage_edits: LoadedEdits | None = None,
     match: MatchResult | None = None,
 ) -> CodedCase:
@@ -408,8 +411,12 @@ def code_case(
     for index, item in enumerate(items):
         if item.unlisted:
             _unlisted(item, decisions, comparisons, agreements)
-            if item.line.agreed_wrvu is not None:
-                agreed_values[index] = item.line.agreed_wrvu
+        elif review_state is not None:
+            item.line.agreed_wrvu = hospital_credit.unit_value(
+                item.line, review_state, hospital_rules or {}, mode
+            )
+        if item.line.agreed_wrvu is not None:
+            agreed_values[index] = item.line.agreed_wrvu
     if priced or agreed_values:
         case.valuation = value(
             [line.as_line() for line in case.lines],
@@ -419,15 +426,19 @@ def code_case(
             agreed_values=agreed_values,
             both=True,
         )
-    if priced:
-        for line, amount in zip(case.lines, case.valuation.lines, strict=True):
-            if amount.credited is None and not any(
-                r.key == "comparison_answered" for r in line.reasons
-            ):
-                line.explain(
-                    "needs:manual_value", f"{line.code} needs a manual work value."
-                )
-    else:
+    for index, line in enumerate(case.lines):
+        if mode == "modifier_adjusted" and hospital_modifiers(line.modifiers):
+            if line.agreed_wrvu is None:
+                line.explain("needs:manual_value", HOSPITAL_PROMPT)
+        elif (
+            priced
+            and case.valuation.lines[index].credited is None
+            and not any(r.key == "comparison_answered" for r in line.reasons)
+        ):
+            line.explain(
+                "needs:manual_value", f"{line.code} needs a manual work value."
+            )
+    if not priced:
         case.reasons.append(
             Reason(
                 "check:fees_unavailable",
