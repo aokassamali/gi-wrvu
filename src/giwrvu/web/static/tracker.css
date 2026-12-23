@@ -185,8 +185,7 @@ table.lines { table-layout: fixed; }
 .note [role=status] { color: var(--clear); font-size: 12px; }
 .foot .note input[type=text] { min-width: 0; width: 100%; }
 .editor, .park { background: #f7fafd; padding: 12px 14px; border-top: 1px solid var(--line); }
-.actions, .edit-line { gap: 10px 16px; font-size: 14px; }
-.edit-line { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+.actions { gap: 10px 16px; font-size: 14px; }
 dialog { width: min(480px, 94vw); padding: 20px; border-radius: 10px; border: 1px solid var(--line); color: var(--ink); }
 dialog::backdrop { background: #142d4866; }
 dialog .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
@@ -694,7 +693,7 @@ details summary { color: var(--accent); cursor:pointer; }
 .review-page button.primary:disabled { color: var(--muted); background: #e3e8ee; border-color: transparent; opacity: 1; }
 .review-page :is(small, .subtle, .hint, .guide ol, .review-help, label, .edit-line, .included, .effort, .banner, .more summary, .choice label, .subject, .question .document, .question .explanation) { font-size: 15px; }
 .review-page :is([role=alert], .danger) { color: var(--needs); }
-#queue :is(.card, input, summary, button, .question, .line, .editor, .case-more, .park) { scroll-margin-block: 145px 105px; }
+#queue :is(.card, input, summary, button, .question, .line, .answer-row, .edit-line, .editor, .case-more, .park) { scroll-margin-block: 145px 105px; }
 #queue summary { cursor: pointer; color: var(--accent); border: 0; }
 #queue :is(.link, .look summary span:last-child, .included summary, .explanation summary) {
   font-size: 15px; color: var(--accent); text-decoration: underline; text-underline-offset: 3px;
@@ -778,13 +777,31 @@ details summary { color: var(--accent); cursor:pointer; }
 #queue .choice button.link { font-size: 15px; color: var(--accent); }
 #queue .decision-title, #queue .ask > strong { display: block; margin-bottom: 10px; }
 #queue .ask > form + form, #queue .ask > details, #queue .look > form + form { margin-top: 8px; }
-#queue .unit-edit { display: none; grid-column: 1/-1; gap: 12px; }
-#queue .editing .unit-edit { display: flex; }
-#queue .add-procedure, #queue .results { display: grid; grid-template-columns: minmax(0,1fr); }
+#queue .notice { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 10px; color: var(--muted); }
+#queue .notice > span { flex: 1 1 15em; }
+#queue .edit-line { grid-column: 1/-1; gap: 8px; padding-top: 6px; color: var(--ink); }
+#queue .unit-edit input[type=number] { appearance: textfield; width: 4em; text-align: center; min-height: 44px; }
+#queue .edit-line > :is(.choice:has(.question), .edit-screening, .manual-reading, .choice:has(input[name=site],input[name=lesion])),
+#queue .modifier-options { flex-basis: 100%; max-width: 100%; }
+#queue .modifiers { display: contents; }
+#queue .modifiers::details-content { flex-basis: 100%; }
+#queue .edit-line .line-action {
+  display: inline-flex; align-items: center; justify-content: center;
+  font: inherit; font-size: 17px; width: 5.6em; min-height: 44px; padding: 8px;
+  border: 1px solid var(--field); border-radius: 8px; list-style: none; background: var(--card);
+}
+#queue .modifiers > summary::-webkit-details-marker { display: none; }
+#queue .modifiers[open] > summary { background: var(--coded-bg); border-color: var(--accent); }
+#queue .modifier-options { padding: 6px 10px; background: white; border-radius: 8px; }
+#queue .modifier-options form { margin-block: 8px; }
+#queue .modifier-options button { text-align: left; }
+#queue .add-procedure { align-items: end; }
+#queue .add-procedure label { flex: 1 1 16em; }
+#queue .results { display: grid; grid-template-columns: minmax(0,1fr); flex-basis: 100%; }
 #queue .add-procedure input { margin-top: 6px; width: 100%; }
 #queue .results { gap: 4px; overflow-y: auto; max-height: 230px; }
 #queue .results button { text-align: left; }
-#queue :is(.case-more, .editor) summary { padding-block: 10px; }
+#queue :is(.case-more, .edit-screening, .modifier-options) summary { padding-block: 10px; }
 #queue .effort { padding: 0; border: 0; }
 #queue .effort label { flex-wrap: wrap; min-width: 0; }
 .case-actions {
@@ -809,16 +826,21 @@ details summary { color: var(--accent); cursor:pointer; }
   .case-actions .total { font-size: 17px; }
   #queue .case-actions [data-toggle] { font-size: 15px; padding: 4px; }
   #queue .case-actions .choice button { padding-inline: 10px; font-size: 15px; }
-  #queue :is(.card, input, summary, button, .question, .line, .editor, .case-more, .park) { scroll-margin-block: 180px 130px; }
+  #queue :is(.card, input, summary, button, .question, .line, .answer-row, .edit-line, .editor, .case-more, .park) { scroll-margin-block: 180px 130px; }
 }
 @media (max-width: 540px) {
+  #queue .edit-line, #queue .unit-edit { gap: 4px; }
+  #queue .edit-line .line-action { width: 5em; }
+  #queue .unit-edit input[type=number] { width: 3em; padding-inline: 4px; }
+  #queue .unit-edit button { padding-inline: 6px; }
   .case-actions .total { flex-basis: 100%; }
   .case-actions .choice:last-child { margin-left: auto; }
   #queue .level { max-width: 44%; }
 }
 @media (scripting: none) {
+  #queue .edit-line[hidden] { display: flex !important; }
   #queue :is(.editor, .park, .case-more)[hidden] { display: block !important; }
-  #queue [data-toggle], #queue .add-procedure { display: none; }
+  #queue :is([data-toggle], [data-picker], [data-edit]) { display: none; }
 }
 
 .cms-terms { max-height: 22rem; overflow: auto; white-space: pre-line; padding: 1rem; border: 1px solid var(--line); margin-bottom: 1rem; }

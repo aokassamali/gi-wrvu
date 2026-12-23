@@ -292,14 +292,7 @@ def _card(row, lines, number, catalog):
         for line in active
         if line.get("family_base") and line["wrvu_credited"] is not None
     )
-    known = [
-        Decimal(line["wrvu_credited"])
-        for line in active
-        if line["wrvu_credited"] is not None
-    ]
-    missing = len(active) - len(known) if active else 1
-    exact = row["credited_unrounded"]
-    total = Decimal(exact) if exact is not None else sum(known) if known else None
+    total, missing = _values(active, row["credited_unrounded"])
     return {
         **options,
         "id": row["case_id"],
@@ -376,6 +369,18 @@ def _subtotal(cards, confirmed):
     if subset and not values:
         return "n/a"
     return _total(sum(values, Decimal(0)), sum(card["missing"] for card in subset))
+
+
+def _values(active, exact=None):
+    known = [
+        Decimal(line["wrvu_credited"])
+        for line in active
+        if line["wrvu_credited"] is not None
+    ]
+    missing = len(active) - len(known) if active else 1
+    return (
+        Decimal(exact) if exact is not None else sum(known) if known else None
+    ), missing
 
 
 def _contract_prices(db, row, lines, contract):
@@ -475,7 +480,7 @@ def review_page(db, case_id=None, catalog=None, *, contract=None):
         card["reference"] = row["reference"]
         card.update(_readings(labels.get(db, row["case_id"]), row, catalog))
         if catalog:
-            prepare(card, result)
+            prepare(card, result, catalog, json.loads(row["review_state"]))
         cards.append(card)
     groups = {**LEVELS, "review_later": "Set aside", "confirmed": "Confirmed"}
     cards.sort(key=lambda c: (list(groups).index(c["group"]), c["id"]))
@@ -512,6 +517,34 @@ def review_page(db, case_id=None, catalog=None, *, contract=None):
     }
 
 
+def _modifier_effect(db, before, after, line, contract):
+    """Price both snapshots just as the card does, keeping Undo's rows untouched."""
+
+    def totals(case):
+        active = [dict(item) for item in case.lines if not item["dropped"]]
+        _contract_prices(db, case.row, active, contract)
+        return _values(active)
+
+    if contract.credit_mode == "modifier_adjusted":
+        for item in after.lines:
+            if item["review_key"] != line["review_key"] or item["dropped"]:
+                continue
+            mods = json.loads(item["modifiers"])
+            needed = hospital_modifiers(mods)
+            if (
+                needed
+                and item["agreed_wrvu"] is None
+                and (
+                    line["agreed_wrvu"] is not None
+                    or needed != hospital_modifiers(json.loads(line["modifiers"]))
+                )
+            ):
+                display = "-".join([item["code"], *mods])
+                return f"How many wRVUs does your hospital give for {display}?"
+    new = totals(after)
+    return "Total unchanged" if new == totals(before) else f"Total now {_total(*new)}"
+
+
 def step_message(db, step, fields, *, catalog, prompts, settings):
     """Describe validated choices only. Never display case text or typed explanations."""
     op = step.operation
@@ -544,12 +577,13 @@ def step_message(db, step, fields, *, catalog, prompts, settings):
     if op in {"remove", "units", "modifier_add", "modifier_remove"}:
         code = line["code"]
         if op == "remove":
-            return f"{code} removed"
+            return f"{code} removed. Undo brings it back"
         if op == "units":
             return f"{code} count changed to {int(fields['units'])}"
         modifier = fields["modifier"].strip().upper()
         verb = "added to" if op == "modifier_add" else "removed from"
-        return f"Modifier {modifier} {verb} {code}"
+        effect = _modifier_effect(db, before, after, line, read_contract(db, settings))
+        return f"Modifier {modifier} {verb} {code}. {effect}"
     if op == "manual":
         return f"{state['manual'][-1]} added"
     if op in {"add", "pick"}:

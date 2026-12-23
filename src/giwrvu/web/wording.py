@@ -8,6 +8,15 @@ from difflib import SequenceMatcher
 from giwrvu.engine.choices import catalog_options
 from giwrvu.engine.resolve import FLAG_MESSAGES, flag_message
 
+# Short choices for the modifiers explained in the Guide.
+MODIFIER_NAMES = {
+    "59": "same code repeated",
+    "XS": "different code, separate lesion",
+    "52": "reduced",
+    "53": "stopped",
+    "22": "unusually complex",
+}
+
 
 @dataclass(frozen=True)
 class Question:
@@ -85,6 +94,20 @@ class Picker:
                 self.phrases[alias.action_id].append(
                     (alias.context, alias.pattern.casefold())
                 )
+
+    def matches(self, query, context):
+        """Use the same labels, aliases and local-first order as the live picker."""
+        return sorted(
+            (
+                entry
+                for entries in self.groups.values()
+                for entry in entries
+                if query
+                and query.casefold()
+                in (entry["label"] + " " + entry["phrases"]).casefold()
+            ),
+            key=lambda entry: not ({context, "any"} & set(entry["contexts"].split())),
+        )
 
     def suggestions(self, text, context):
         target = " ".join(text.casefold().split())

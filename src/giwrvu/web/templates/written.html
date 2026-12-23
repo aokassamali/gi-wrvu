@@ -1,24 +1,22 @@
-{% for item in card.manual_actions %}
-  <div class="manual-reading">
-    <strong>{{ item.label }}</strong>
-    {% call post(card,"written") %}
+<div class="manual-reading">
+  {% if not line %}<strong>{{ item.label }}</strong>{% endif %}
+  {% call post(card,"written") %}
+    <input type="hidden" name="action" value="{{ item.action_id }}">
+    <span>Written in the note?</span>
+    {% for value in ['no','yes'] %}
+      <button class="small answer" name="decision" value="{{ value }}"
+              aria-pressed="{{ 'true' if item.written == (value == 'yes') else 'false' }}">{{ value|capitalize }}</button>
+    {% endfor %}
+  {% endcall %}
+  {% if item.written and item.remembered %}
+    <small>Saved in <a href="/settings#aliases">My saved phrases</a>.</small>
+  {% elif item.written %}
+    {% call post(card,"remember_phrase") %}
       <input type="hidden" name="action" value="{{ item.action_id }}">
-      <span>Written in the note?</span>
-      {% for value in ['no','yes'] %}
-        <button class="small answer" name="decision" value="{{ value }}"
-                aria-pressed="{{ 'true' if item.written == (value == 'yes') else 'false' }}">{{ value|capitalize }}</button>
-      {% endfor %}
+      <label>Select the words above or type them here
+        <input name="phrase" maxlength="160" required autocomplete="off">
+      </label>
+      <button class="small">Remember this phrase</button>
     {% endcall %}
-    {% if item.written and item.remembered %}
-      <small>Saved in <a href="/settings#aliases">My saved phrases</a>.</small>
-    {% elif item.written %}
-      {% call post(card,"remember_phrase") %}
-        <input type="hidden" name="action" value="{{ item.action_id }}">
-        <label>Select the words above or type them here
-          <input name="phrase" maxlength="160" required autocomplete="off">
-        </label>
-        <button class="small">Remember this phrase</button>
-      {% endcall %}
-    {% endif %}
-  </div>
-{% endfor %}
+  {% endif %}
+</div>

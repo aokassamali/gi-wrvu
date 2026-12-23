@@ -1,0 +1,29 @@
+{% if line.unlisted %}
+  <span class="subtle">Unlisted codes take no modifiers.</span>
+{% else %}
+  <details class="modifiers" name="modifier-{{ card.id }}"{% if line.focus=="modifier" %} open{% endif %}>
+    <summary class="line-action" aria-label="Modifier for {{ line.display }}">Modifier</summary>
+    <div class="modifier-options">
+      {% for mod, (origin, index) in line.origins.items() %}
+        {% call post(card, "modifier_remove", line=line) %}
+          <input type="hidden" name="modifier" value="{{ mod }}">
+          <strong>{{ mod }}</strong> {{ origin }}
+          {% if index is not none %}<a href="#answer-{{ card.id }}-{{ index }}">{{ card.answers[index].label }}</a>{% endif %}
+          <button aria-label="Remove {{ mod }}">Remove</button>
+        {% endcall %}
+      {% endfor %}
+      {% call post(card, "modifier_add", line=line) %}
+        {% for mod, name in modifier_names.items() if mod not in line.modifiers %}
+          <button name="modifier" value="{{ mod }}">{{ mod }} · {{ name }}</button>
+        {% endfor %}
+      {% endcall %}
+      <details>
+        <summary>Another modifier</summary>
+        {% call post(card, "modifier_add", line=line) %}
+          <label>Modifier <input type="text" name="modifier" pattern="[A-Za-z0-9]{2}" size="3" maxlength="2" autocomplete="off" required></label>
+          <button>Save</button>
+        {% endcall %}
+      </details>
+    </div>
+  </details>
+{% endif %}

@@ -144,7 +144,16 @@ function showPanel(card, name, toggle = false, focus = true) {
   if (!button) return;
   card.querySelector(".compact").open = true;
   const opening = !toggle || button.getAttribute("aria-expanded") !== "true";
-  card.classList.toggle("editing", opening && name === "edit");
+  const editing = opening && name === "edit";
+  for (const line of card.querySelectorAll(".edit-line")) line.hidden = !editing;
+  const included = card.querySelector(".included[data-editable]");
+  if (included && editing && !included.open) {
+    included.open = true;
+    included.dataset.autoOpened = "true";
+  } else if (included?.dataset.autoOpened && !editing) {
+    included.open = false;
+    delete included.dataset.autoOpened;
+  }
   for (const control of card.querySelectorAll("[data-toggle]")) {
     const panel = document.getElementById(control.getAttribute("aria-controls"));
     panel.hidden = control !== button || !opening;
@@ -220,6 +229,7 @@ document.addEventListener("input", event => {
   const results = field.form.querySelector(".results");
   results.replaceChildren();
   if (!search) return;
+  if (/^[a-z0-9]{5}$/.test(search) && /[0-9]/.test(search)) return;
   const local = option => option.dataset.types.split(" ").some(t => t === field.dataset.context || t === "any");
   const matches = [...picker.querySelectorAll("#catalog-groups [data-action]")]
     .filter(option => option.textContent.toLowerCase().includes(search))
@@ -231,12 +241,20 @@ document.addEventListener("input", event => {
     choice.textContent = option.firstChild.textContent.trim();
     results.append(choice);
   }
-  if (!matches.length) results.textContent = "No match. Try another name.";
+  if (/^[a-z]{5}$/.test(search)) {
+    const code = document.createElement("button");
+    code.name = "code";
+    code.textContent = "Add as code";
+    results.append(code);
+  } else if (!matches.length) results.textContent = "No match. Try another name.";
 });
 document.addEventListener("keydown", event => {
   if (event.key === "Enter" && event.target.matches("[data-procedure]")) {
-    event.preventDefault();
-    event.target.form.querySelector(".results button")?.click();
+    const choice = event.target.form.querySelector(".results button");
+    if (choice) {
+      event.preventDefault();
+      choice.click();
+    }
   }
 });
 let opener;
@@ -297,15 +315,6 @@ document.addEventListener("click", event => {
   }
 });
 
-// The server can move a case to a different group after any choice.
-let editing, codeEditor;
-document.addEventListener("htmx:beforeRequest", event => {
-  if (event.detail.target.id === "queue") {
-    editing = event.target.closest(".editor, .unit-edit")?.closest(".card")?.id;
-    codeEditor = Boolean(event.target.closest(".code-editor"));
-  }
-});
-
 let announcedUndo;
 function activateQueue() {
   const queue = document.getElementById("queue");
@@ -320,14 +329,31 @@ function activateQueue() {
       undo ? undo.querySelector("span").textContent + " Undo." : "";
   }
   queue.querySelectorAll(".card").forEach(lightQuestion);
+  // Editable inclusions start open for an ordinary form with scripts off.
+  for (const fold of queue.querySelectorAll(".included[data-editable]")) {
+    fold.open = false;
+  }
   if (document.getElementById("tour")) {
     const more = queue.querySelector("[data-tour-reset]");
     if (more) showPanel(more.closest(".card"), "more", false, false);
     return;
   }
-  if (queue.querySelector("[role=alert]")) return;
   const card = document.getElementById(queue.dataset.focus);
   const move = queue.dataset.move;
+  if (card && /^(edit|modifier)(-|$)/.test(move)) {
+    openCase(card);
+    const line = card.querySelector("[data-edit-focus]");
+    const target = line?.querySelector(".modifiers[open] > summary") || line?.querySelector("input[name=units]") ||
+      line?.querySelector("input:not([type=hidden]), button:enabled") ||
+      card.querySelector("[data-procedure]");
+    showPanel(card, "edit", false, false);
+    if (!queue.querySelector("[role=alert]")) {
+      target?.focus({preventScroll:true});
+      target?.scrollIntoView({block:"nearest"});
+    }
+    return;
+  }
+  if (queue.querySelector("[role=alert]")) return;
   if (!card) {
     if (move === "next") queue.querySelector(".all-done a")?.focus();
     else if (location.hash.startsWith("#case-")) {
@@ -340,16 +366,11 @@ function activateQueue() {
     return;
   }
   openCase(card);
-  if (editing === card.id || move === "edit") {
-    if (codeEditor) card.querySelector(".code-editor").open = true;
-    showPanel(card, "edit");
-  } else {
-    const target = [...card.querySelectorAll(".ask:not([hidden]) :is(input,button):enabled")]
-      .find(node => node.getClientRects().length) || card.querySelector("[data-confirm]:enabled") || card;
-    card.scrollIntoView({block:"start"});
-    target.focus({preventScroll:true});
-    if (target !== card) target.scrollIntoView({block:"nearest"});
-  }
+  const target = [...card.querySelectorAll(".ask:not([hidden]) :is(input,button):enabled")]
+    .find(node => node.getClientRects().length) || card.querySelector("[data-confirm]:enabled") || card;
+  card.scrollIntoView({block:"start"});
+  target.focus({preventScroll:true});
+  if (target !== card) target.scrollIntoView({block:"nearest"});
 }
 activateQueue();
 document.addEventListener("htmx:afterSettle", event => {

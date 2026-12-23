@@ -1,59 +1,21 @@
-<div class="editor" id="edit-{{ card.id }}" hidden>
+<div class="editor" id="edit-{{ card.id }}"{% if not card.editing %} hidden{% endif %}>
+  {% set _ = card.update(editor=0) %}
   {% call post(card, "add", css="add-procedure") %}
-    <label>Add a procedure
-      <input type="search" data-procedure data-context="{{ card.context or '' }}" autocomplete="off" placeholder="Type a name or short form">
+    <label>Add a procedure or code
+      <input type="search" name="query" data-procedure data-context="{{ card.context or '' }}" autocomplete="off" required
+             value="{{ card.query }}" placeholder="Type a name, short form or code">
     </label>
-    <div class="results" role="group" aria-label="Matching procedures"></div>
-  {% endcall %}
-  {% include "written.html" %}
-  {% for line in card.lines %}
-    {% for field in ("site","lesion") if line["ask_"+field] %}
-      {% call post(card,"details",source=line.source) %}
-        {{ entry(line.subject,field,line.code ~ " · " ~ field|capitalize,ask=false) }}
-      {% endcall %}
-    {% endfor %}
-  {% endfor %}
-  {% if card.colon and not card.ask_screening and not card.screening_known %}
-    <details><summary>Change screening</summary>
-      {% call post(card,"screening") %}
-        {{ options(card.screening_subjects,"screening",{"none":"Not screening","medicare":"Screening, Medicare","other":"Screening, other payer"},card.screening) }}
-      {% endcall %}
-      {% if card.risks and card.screening=="medicare" and card.risk %}
-        {% call post(card,"screening") %}<input type="hidden" name="screening" value="medicare">
-          {{ options(card.screening_subjects,"risk",card.risks,card.risk) }}
-        {% endcall %}
-      {% endif %}
-    </details>
-  {% endif %}
-  <details class="code-editor">
-    <summary>Enter a code or modifier</summary>
-    {% call post(card, "manual") %}
-      <label>Enter code <input type="text" name="code" required pattern="[A-Za-z0-9]{5}" maxlength="5" size="6" autocomplete="off"></label>
-      <button class="small">Save</button>
-    {% endcall %}
-  {% for line in card.lines if not line.dropped %}
-    <div class="edit-line">
-      <strong class="mono">{{ line.display }}</strong>
-      {% call post(card, "units", line=line) %}
-        <label>Units <input type="number" name="units" min="1" required value="{{ line.units }}"></label>
-        <button class="small">Save</button>
-      {% endcall %}
-      {% if line.variant_options %}{{ variant(card, line.subject, line.source, line.attribute, line.variant_options, line.current) }}{% endif %}
-      {% if not line.comparison %}
-        {% call post(card, "modifier_add", line=line) %}
-          <label>Modifier <input type="text" name="modifier" pattern="[A-Za-z0-9]{2}" size="3" maxlength="2" autocomplete="off" required></label>
-          <button class="small">Save</button>
-        {% endcall %}
-        {% for mod in line.modifiers %}
-          {% call post(card, "modifier_remove", line=line) %}
-            <input type="hidden" name="modifier" value="{{ mod }}">
-            <button class="small">Remove {{ mod }}</button>
-          {% endcall %}
-        {% endfor %}
+    <button>Add</button>
+    <div class="results" role="group" aria-label="Matching procedures">
+      {% if card.matches is defined %}
+        {% for entry in card.matches %}
+          <button name="action" value="{{ entry.id }}">{{ entry.label }}</button>
+        {% else %}No match. Try another name.{% endfor %}
+        {% if card.query|length == 5 and card.query.isalpha() %}<button name="code">Add as code</button>{% endif %}
       {% endif %}
     </div>
-  {% endfor %}
-  </details>
+  {% endcall %}
+  {% set _ = card.update(editor=none) %}
 </div>
 <div class="park" id="later-{{ card.id }}" hidden>
   {% call post(card, "later") %}
