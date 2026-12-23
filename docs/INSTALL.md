@@ -22,18 +22,20 @@ Your log stays in place. Open **Review** and keep working. When more than one ch
 2. **Review the Medicare licence** opens the terms in Settings. **Not now** hides this reminder for a week. You can still decide in Settings. Warnings about missing files stay visible.
 3. **Start tour** opens the separate practice log. **No thanks** hides the invitation on Review. You can always start the tour from **Help**.
 
+On Review, **Change** is beside an answer and **Edit** is for codes, counts and modifiers. Choosing **Edit** on a confirmed case takes it out of your total until you confirm it again. Look in **More** for **Later** and **Start this case over**, and use **Undo** at the top of Review to go back one step at a time.
+
 An update to Medicare files leaves the release on your confirmed work in place. Check **More → Settings → My setup → Contract** before changing it. To preview a different release for saved work, choose **Recalculate past months** below **Save contract**.
 
 ## First time
 
-![The welcome screen with Try demo and Continue](screenshots/m11b-welcome.png)
+![Try demo and Continue on the welcome screen in an earlier preview](screenshots/m11b-welcome.png)
 
 Choose **Try demo** to open Review with ten made-up cases. **Practice values** means each unit is worth a pretend 1.00 wRVU in this separate log. **Leave demo** returns you to your own log. You can quit during setup and continue next time. **More → Settings → Help → Open setup** restarts setup.
 
-![The practice screen showing what to paste](screenshots/m11b-paste.png)
+![What to paste in an earlier preview](screenshots/m11b-paste.png)
 
 - Put each case on its own line. Never paste a chart, patient details, names, record numbers, contact information or full dates. Choose the date separately. Read what you pasted even if no warning appears.
-- **AI double-check** is optional. A small AI model on this Mac reads each note again. When it disagrees with the first reading, you are asked which is right. When you see **SHA-256 matches the release**, choose **Continue**. If the connection broke, choose **Resume download**. If you installed an earlier version, choose **Update now** when opening GI Log, then **More → Settings → This Mac → AI double-check → Download AI double-check** if the file is missing. You can keep working with the first reader alone.
+- **AI double-check** is optional. A small AI model on this Mac reads each note again. When it disagrees with the first reading, you are asked which is right. When you see **SHA-256 matches the release**, choose **Continue**. If the connection broke, choose **Continue download · 2.55 GiB**. If you installed an earlier version, choose **Update now** when opening GI Log, then **More → Settings → This Mac → AI double-check → Download AI double-check · 2.55 GiB** if the file is missing. You can keep working with the first reader alone.
 - Choose **Test AI double-check**. It reads five made-up entries and sets a time limit for this Mac. Wait for **seconds per note**. If the test fails, finish setup with the first reader and ask your helper later.
 - At step 5, **Your settings**, read **Medicare files and the CPT licence**. Choose **Accept** for automatic downloads or **Don't accept** to load files yourself. If the terms are unavailable, you can return to them in Settings.
 - Give the site a short nickname and choose how much of the date to save. Choose **Save and reopen** to continue to the review instructions. Step 7 lets you choose whether to share and try the tour.
@@ -48,7 +50,7 @@ Before relying on values, check **More → Settings → Help**. The database sho
 
 ### Try the five-minute tour
 
-Choose **Start tour** at the end of setup or in **Help** beside **Give feedback**. Follow the eight steps to add a made-up case, review cards, try Undo and see your total in Month. Choose **Leave demo** at the end or **End tour** to leave early. You’ll return to where you started. If you left early, choose **Resume tour** in Help to continue. **Start over** replaces only the practice entries. The demo records no usage and sends nothing.
+Choose **Start tour** at the end of setup or in **Help** beside **Give feedback**. Follow the eight steps to add a made-up case, review cards, try Undo and see your total in Month. Choose **Leave demo** at the end or **End tour** to leave early. You’ll return to where you started. If you left early, choose **Continue tour** in Help. **Start over** replaces only the practice entries. The demo records no usage and sends nothing.
 
 ## Share only if you choose
 
@@ -67,23 +69,25 @@ GI Log keeps 90 days of activity on this Mac. It records screens opened, review 
 
 ## Add and review
 
-![The Add cases page in the demo](screenshots/m11b-add.png)
+![Case text and Save drafts and review in an earlier preview](screenshots/m11b-add.png)
 
 Check the site, service date and procedure type. GI Log remembers the last site and procedure type you saved. Paste your lines. **Look up without saving** previews them. **Save drafts and review** keeps them in your log. If an identifier warning appears, remove anything private and try again.
 
-![One open demo case with a question and its two highlighted phrases](screenshots/m11d-review.png)
+Answer the questions in yellow. Point to a code to see its words in blue. On a **Take a look** case, check the rows under your words. Choose **Change** beside an answer to choose again. Use **Confirm** for one case or the button above the ready cases for a group. With two ready, it says **Confirm all 2**. Only confirmed work counts.
 
-Choose **Got it** to dismiss the introduction. Start with the yellow questions. Point to a code to see the words it came from. Click the included code count for details. On a **Take a look** case, check the suggested choice and use **Change** if needed. **Confirm all** applies only to ready cases. **Undo** reverses the last confirmation, including a group, until you confirm again or leave Review.
+Choose **Edit** to change a count, remove a line or open **Modifier** beside a code. Type a name, short form or code in **Add a procedure or code** below the lines. Pick a matching procedure or choose **Add** for a code. If you added a procedure mentioned in your words, choose **Yes** under **Written in the note?** to see **Remember this phrase**.
 
-Use **Later** to set a case aside. **Edit** lets you change units or search for a procedure by name or short form. When you add a procedure, **Written in the note?** starts at No. Choose Yes to see **Remember this phrase**. **More** on the card holds the private note, duration, complexity, report checklist and copy button. Only confirmed work counts.
+Use **More → Later** to set a case aside. When you come back, answer a question, edit a code or confirm it. **More** also holds **Private note**, **This was more complex**, **Copy codes**, **Report checklist**, **Give feedback on this case**, **Start this case over** and **Delete case**.
+
+**Undo** at the top of Review names the last step. Choose it again to go back further. GI Log keeps up to 50 steps until you close it. Private notes, duration and complexity save separately. Deleting a case is permanent.
 
 Under **More → Settings → My setup → Coding defaults**, **Assume one unless my note says more** starts off. Turn it on and save to see **Counted as 1** when the app would otherwise ask about a missing count on a count and duct check. You can change it on each case. Your coding team has the final say.
 
 ## Backups, updates and help
 
-![Settings on a practice log](screenshots/m11b-settings-after.png)
+![My setup and Save contract in an earlier preview](screenshots/m11b-settings-after.png)
 
-Open **More → Settings** for **My setup**, **This Mac**, **Help** and **Advanced**. Visits, Credentials, Guide and Accuracy are also in **More**.
+Open **More → Settings** for **My setup**, **This Mac**, **Help** and **Advanced**. Visits, Credentials, Guide and Accuracy are also in **More**. To bring back a question you answered with **Yes, every time**, choose **Ask me again** under **Advanced**. This affects future cases.
 
 - In **This Mac**, check backups and updates. The first time you open GI Log each day, it saves a local backup. **Back up now** saves an extra copy. **Restore from a backup** replaces the log with the selected copy. Ask for help if you’re unsure which copy to use.
 - When an update appears, read what changed. Choose **Update now** to back up and reopen, or **Later** to work as usual. Automatic updates start off.

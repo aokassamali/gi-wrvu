@@ -65,10 +65,10 @@ the same ten practice cases, including two already confirmed in the preview.
 The demo uses a separate log and labels its flat 1.00 wRVUs per unit **Practice values**.
 Stop the temporary preview with Ctrl+C.
 
-Open [one case at a time](docs/screenshots/m11d-review.png). Answer the yellow
+Open one case at a time. Answer the yellow
 questions, check suggestions under **Take a look** and confirm ready cases
-together. Try **Undo** before leaving Review. Only confirmed work counts.
-See the [Review walkthrough](docs/notes/M11d.md#try-with-her).
+together. Use **Undo** at the top of Review to go back one step at a time.
+Only confirmed work counts. See [Add and review](docs/INSTALL.md#add-and-review).
 
 For a separate demo database that keeps your changes between sessions, run
 these commands and open [Review on port 8000](http://127.0.0.1:8000/review).
@@ -80,8 +80,8 @@ uv run giwrvu serve --db private/demo-m5-1.sqlite3
 ```
 
 This version uses local Medicare files when available and practice values
-otherwise. Open **More → Guide** for help and **More → Settings → Advanced**
-to undo a saved answer.
+otherwise. Open **More → Guide** for help and use **Ask me again** under
+**More → Settings → Advanced** to bring a question back for future cases.
 
 ## Load and look up a fee schedule
 

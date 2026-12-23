@@ -17,8 +17,8 @@ take off a modifier,modifiers
 couldn't reach the cecum,unfinished-exam
 this ercp took forever and was really hard,more-complex
 skip this one for now,set-aside
-i confirmed by accident,confirm-undo|reopen
-edit a case i already confirmed,reopen
+i confirmed by accident,undo|confirm
+edit a case i already confirmed,confirm
 get rid of a duplicate case,delete-case
 i pasted a patient name by mistake,delete-case
 teach it my abbreviation,teach-phrase
@@ -108,18 +108,18 @@ much harder than usual and i want to say why,more-complex
 still waiting on an answer can i park this for the weekend,set-aside
 not sure about this one let me deal with it tomorrow,set-aside
 i set one aside last week now i want it back,set-aside
-everything marked ready looks fine can i do the lot at once,confirm-undo
-i just hit confirm by accident can i take it back,confirm-undo
-how do i make these drafts count toward this month,confirm-undo
-that case was signed off on monday now i need to fix it,reopen
-where did my finished cases go,reopen
-i already approved the card and now nothing is editable,reopen
-the case is closed but i found a mistake,reopen
-it's already counted and i need to go back in,reopen
-cant edit one i was done with yesterday,reopen
-i marked that one as complete and now i need to change something,reopen
-i was through with it last night how do i unlock it,reopen
-the card is in confirmed and there's no edit button,reopen
+everything marked ready looks fine can i do the lot at once,confirm
+i just hit confirm by accident can i take it back,undo
+how do i make these drafts count toward this month,confirm
+that case was signed off on monday now i need to fix it,confirm
+where did my finished cases go,confirm
+i already approved the card and now nothing is editable,confirm
+the case is closed but i found a mistake,confirm
+it's already counted and i need to go back in,confirm
+cant edit one i was done with yesterday,confirm
+i marked that one as complete and now i need to change something,confirm
+i was through with it last night how do i unlock it,confirm
+the card is in confirmed and there's no edit button,confirm
 same case in here twice after pasting the list again,delete-case
 i accidentally put the wrong site on yesterday's entry,delete-case
 need to get rid of a draft with a typo in the text,delete-case

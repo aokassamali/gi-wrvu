@@ -1,5 +1,8 @@
 <details class="effort" name="more-{{ card.id }}"{% if open_panel %} open{% endif %}>
-  <summary>This was more complex{% if card.complex %} · Marked complex{% endif %}{% if card.duration %} · {{ card.duration }} min{% endif %}</summary>
+  <summary>This was more complex</summary>
+  {% if card.complex or card.duration %}
+    <div class="subtle">{% if card.complex %}Marked complex{% endif %}{% if card.complex and card.duration %} · {% endif %}{% if card.duration %}{{ card.duration }} min{% endif %}</div>
+  {% endif %}
   <form hx-post="/review/{{ card.id }}/complexity" hx-target="closest details" hx-swap="outerHTML"
         method="post" action="/review/{{ card.id }}/complexity" autocomplete="off">
     <label>Duration in minutes{% if card.typical %} <span class="subtle">Typical: {{ card.typical }} min</span>{% endif %}

@@ -437,7 +437,7 @@ def test_review_has_one_help_with_or_without_an_old_dismissal(client, project):
         assert restarted.get("/review").text == page
     client.post("/add", data=form("token mysteryword"))
     help_page = client.get("/help").text
-    assert title in help_page and "Got it" not in help_page
+    assert "Review a case" in help_page and "Got it" not in help_page
     assert "mysteryword" not in help_page and "Z000" in help_page
     assert "Keyboard shortcuts" in help_page and "What to do" in help_page
     for key in ("J", "K", "1", "9", "Enter", "E", "L", "Z"):
@@ -640,7 +640,7 @@ def test_guide_keeps_help_first_and_all_entries_grouped_in_file_order(client):
     page = response.text
     assert 'href="/guide" class="on" aria-current="page">Guide' in page
     assert "A plain-language summary. Your coding team has the final say." in page
-    assert page.index("How to review a day") < page.index("White circle.")
+    assert page.index("Review a case") < page.index("White circle.")
     bodies = [
         "White circle.",
         "Blue rectangle.",

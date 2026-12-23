@@ -511,7 +511,7 @@ def test_same_hash_renamed_fee_and_revised_unit_check(site, store):
         )
     with TestClient(create_app(store.db, desktop=installed(store))) as web:
         page = web.get("/settings").text
-        assert "Reopen for checks" in page
+        assert "Needs another review" in page
         assert web.post(
             "/desktop/medicare/revisions", data={"action": "all"}
         ).is_success

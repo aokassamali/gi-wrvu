@@ -4,7 +4,7 @@
   <form method="post" action="/tour/start" class="help-actions">
     <input type="hidden" name="return_to" value="{{ return_to }}">
     {% if desktop.tour and desktop.tour.saved %}
-      <button class="primary" formaction="/tour/resume">Resume tour</button>
+      <button class="primary" formaction="/tour/resume">Continue tour</button>
       <button>Start over</button>
     {% else %}
       <button class="primary">Start tour</button>

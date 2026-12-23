@@ -44,7 +44,7 @@
         <div class="spnote"><span class="flag {{ flag.level }}">{{ flag.message }}</span></div>
       {% endif %}
     {% endfor %}
-    {% if card.later_reason %}<div class="resolve check">Review later · {{ card.later_reason }}</div>{% endif %}
+    {% if card.later_reason %}<div class="resolve check">Set aside · {{ card.later_reason }}</div>{% endif %}
     {% if card.extent %}<p class="subtle">Extent reached · {{ card.extent }}</p>{% endif %}
     {% if card.screening in ("medicare","other") %}<p class="subtle">Screening · {{ card.screening|capitalize }}</p>{% endif %}
   </div>

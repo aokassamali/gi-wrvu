@@ -3,10 +3,10 @@
 <section class="panel">
   <h3>Revised Medicare files</h3>
   <p>{{ changes|length }} confirmed case{{ "s" if changes|length!=1 }} would change. The difference on saved codes is {{ number(changes|map(attribute="1.delta")|sum, true) }} wRVUs.</p>
-  <p>Leave cases unchecked to keep them. Changes to pair or unit checks reopen the case for review. Reopened cases leave totals until confirmed again.</p>
+  <p>Leave cases unchecked to keep them. If pair or unit checks changed, the selected case goes back to Review. It leaves your total until you confirm it again.</p>
   <form action="/desktop/medicare/revisions" method="post">
     {% for row,item in changes %}
-      <p><label><input type="checkbox" name="cases" value="{{ row.case_id }}"> Case {{ row.case_id }} · {{ item.period }} · {{ row.release }} · {{ number(item.old) }} → {{ number(item.new) }} wRVUs ({{ number(item.delta,true) }}){% if row.checks_changed %} · Reopen for checks{% endif %}</label></p>
+      <p><label><input type="checkbox" name="cases" value="{{ row.case_id }}"> Case {{ row.case_id }} · {{ item.period }} · {{ row.release }} · {{ number(item.old) }} → {{ number(item.new) }} wRVUs ({{ number(item.delta,true) }}){% if row.checks_changed %} · Needs another review{% endif %}</label></p>
     {% endfor %}
     <div class="bar">
       <button name="action" value="keep">Keep all</button>

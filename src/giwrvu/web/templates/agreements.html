@@ -6,7 +6,7 @@
     <label><input type="checkbox" name="enabled"{% if count_agreed %} checked{% endif %}> Count agreed values toward credit</label>
     <button class="primary">Save setting</button>
   </form>
-  <p class="subtle">Confirmed cases keep their credit until reopened. When off, agreed values on new cases appear as estimates only.</p>
+  <p class="subtle">Confirmed cases keep their credit until you choose Edit. When off, agreed values on new cases appear as estimates only.</p>
   {% if saved == "agreed" %}<p role="status">Agreed values saved</p>{% endif %}
   <details{% if saved == "agreed" %} open{% endif %}>
     <summary>Manage agreed values · {{ agreed_rows|selectattr("1")|list|length }} saved</summary>
