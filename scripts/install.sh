@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 base="${GI_LOG_HOME:-$HOME/Library/Application Support/GI Log}"
-tag="${GI_LOG_TAG:-v0.12.0}"
+tag="${GI_LOG_TAG:-v0.12.1}"
 [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
 if [ -L "$base/current" ]; then
     echo "GI Log is already installed. Open it to check for updates."
