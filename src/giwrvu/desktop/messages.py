@@ -19,6 +19,7 @@ PAGES = {
     "Visits",
     "Credentials",
     "Guide",
+    "Help",
     "Settings",
     "Accuracy",
     "Setup",

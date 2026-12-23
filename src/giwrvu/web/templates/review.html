@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
+{% if desktop and not demo and not desktop.tour.dismissed.exists() %}{% include "tour_offer.html" %}{% endif %}
 {% include "queue.html" %}
 <dialog id="catalog-search" aria-labelledby="picker-title">
   <div class="head"><h2 id="picker-title">Pick a procedure</h2><button type="button" data-close>Close</button></div>

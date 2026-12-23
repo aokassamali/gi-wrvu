@@ -198,9 +198,12 @@ class Launcher:
             if self.stopped:
                 break
             try:
-                action = self.server(
-                    {"demo": demo, "available": available, "message": info}
-                )
+                options = {"demo": demo, "available": available, "message": info}
+                if op == "demo":
+                    for key in ("tour", "return_to"):
+                        if key in action:
+                            options[key] = action[key]
+                action = self.server(options)
             except Exception as exc:
                 log(self.store, "error", exc)
                 if not updates.recover(self.store):

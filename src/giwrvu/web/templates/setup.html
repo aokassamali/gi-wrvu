@@ -35,6 +35,7 @@
   {% else %}
     <h1>Sharing is your choice</h1>
     {% include "consent.html" %}
+    {% include "tour_offer.html" %}
   {% endif %}
   <div class="bar">
     {% if step > 1 %}<form method="post" action="/desktop/setup"><button name="step" value="{{ step - 1 }}">Back</button></form>{% endif %}

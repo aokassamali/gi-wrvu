@@ -136,3 +136,37 @@ def seed(
         if result.findings:
             raise ValueError("A demo case requires an identifier check.")
     return len(examples), release
+
+
+def practice(store, *, reset=False):
+    """Keep the desktop practice log separate, including during a tour reset."""
+    folder = store.home / "demo"
+    database = folder / "demo.sqlite3"
+    if (
+        folder.is_symlink()
+        or database.is_symlink()
+        or (database.exists() and database.samefile(store.db))
+    ):
+        raise ValueError("Use a separate demo database.")
+    if database.exists() and not reset:
+        with connect(database, read_only=True) as db:
+            if db.execute(
+                "SELECT 1 FROM app_settings WHERE name='demo.practice'"
+            ).fetchone():
+                return database
+    if reset:
+        # Seed a replacement first so a failed reset preserves the old demo.
+        folder.mkdir(parents=True, mode=0o700, exist_ok=True)
+        with TemporaryDirectory(dir=folder) as tmp:
+            fresh = Path(tmp) / "demo.sqlite3"
+            _install_practice(fresh)
+            fresh.replace(database)
+    else:
+        _install_practice(database)
+    return database
+
+
+def _install_practice(database):
+    seed(database, synthetic_only=True)
+    with connect(database) as db:
+        db.execute("INSERT OR REPLACE INTO app_settings VALUES ('demo.practice','yes')")

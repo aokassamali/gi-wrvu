@@ -51,6 +51,7 @@ def samples():
     ):
         yield event(name, case=REF)
     yield event("case_confirmed", case=REF, seconds=140.5, capped=False)
+    yield event("case_confirmed", case="b" * 32)
     for action in ("shown", "answered", "changed"):
         yield event("question_" + action, question="screening", case=REF)
     yield event("reader_finished", case=REF, seconds=3.25, agreed=True)
@@ -92,6 +93,8 @@ def test_closed_schema_checks_every_event_and_field():
         event("case_confirmed", seconds=1801, capped=True),
         event("case_confirmed", seconds=40, capped=True),
         event("case_confirmed", seconds=False, capped=False),
+        event("case_confirmed", seconds=10),
+        event("case_confirmed", capped=False),
         event("reader_finished", seconds=1, agreed=1),
         event("reader_timeout", seconds=float("nan")),
         event("reader_unavailable", seconds=-1),
@@ -324,6 +327,58 @@ def test_old_consent_yes_retry_and_case_receipts(appdir, channel, monkeypatch): 
         assert "privatemarker" not in str(payload)
         assert "desktop.last_sent" not in desktop.prefs()
         assert all(e["event"] == "sharing" for e in desktop.sharing.pending_usage())
+
+
+@pytest.mark.parametrize("answer", ["yes", "no"])
+def test_usage_choice_returns_to_current_page_and_query(installed, answer):
+    desktop, _ = installed
+    desktop.sharing.consent.write_text("yes")
+    with open_log(desktop) as web:
+        web.post("/add", data=form("colonoscopy"))
+        page = web.get("/review?case_id=1&move=next")
+        assert 'name="return_to" value="/review?case_id=1&amp;move=next"' in page.text
+        response = web.post(
+            "/sharing/usage",
+            data={"choice": answer, "return_to": "/review?case_id=1&move=next"},
+        )
+        desktop.sharing.wait()
+        assert (
+            response.url.path == "/review"
+            and response.url.query == b"case_id=1&move=next"
+        )
+        assert "/sharing/usage" not in response.text
+        notice = (
+            "Future usage sharing is on."
+            if answer == "yes"
+            else "Usage stays on this Mac."
+        )
+        assert notice in response.text
+        assert notice not in web.get("/review").text
+        assert desktop.sharing.enabled
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "https://example.org",
+        "//example.org",
+        "/\\example.org",
+        "/%2fexample.org",
+        "/\t/example.org",
+        "/../outside",
+        "javascript:foo",
+    ],
+)
+def test_usage_choice_rejects_unsafe_return_path(installed, target):
+    desktop, _ = installed
+    desktop.sharing.consent.write_text("yes")
+    with open_log(desktop) as web:
+        response = web.post(
+            "/sharing/usage",
+            data={"choice": "no", "return_to": target},
+            follow_redirects=False,
+        )
+        assert response.status_code == 303 and response.headers["location"] == "/"
 
 
 def test_clock_correction_cannot_make_earlier_activity_eligible(installed, monkeypatch):
@@ -569,11 +624,16 @@ def test_bulk_confirm_timers_cap_and_delete_only_scrubs_pending(installed, monke
         monkeypatch.setattr(local, "now", lambda: later)
         page = web.post("/review/1/confirm_clear", data={"expected": "2"})
         rows = [r for r in entries(log) if r["event"] == "case_confirmed"]
-        assert len(rows) == 2 and all(
-            r["capped"] and r["seconds"] == 1800 for r in rows
+        assert len(rows) == 2 and rows[0]["capped"] and rows[0]["seconds"] == 1800
+        assert "seconds" not in rows[1] and "capped" not in rows[1]
+        preview = web.get("/sharing/preview").text
+        assert (
+            "Case confirmed without opening" in preview
+            and "1800 seconds (capped)" in preview
         )
         send(desktop.sharing)
-        assert "capped" in json.dumps(json.loads(decrypt(owner, uploads[0]))["usage"])
+        delivered = json.loads(decrypt(owner, uploads[0]))["usage"]
+        assert rows == [e for e in delivered if e["event"] == "case_confirmed"]
         token = page.context["undo"]["token"]
         web.post("/review/1/undo", data={"undo": token})
         ref = rows[0]["case"]
@@ -586,6 +646,56 @@ def test_bulk_confirm_timers_cap_and_delete_only_scrubs_pending(installed, monke
             assert not db.execute(
                 "SELECT 1 FROM events WHERE reference=? AND NOT sent", (ref,)
             ).fetchone()
+
+
+@pytest.mark.parametrize("open_second", [False, True])
+def test_only_open_cards_are_timed_from_first_open(installed, monkeypatch, open_second):
+    desktop, _ = installed
+    clock = datetime.now(UTC)
+    monkeypatch.setattr(local, "now", lambda: clock)
+    with open_log(desktop) as web:
+        page = web.post("/add", data=form("\n".join(["colonoscopy"] * 4)))
+        assert page.context["opened"] == 1
+        clock += timedelta(seconds=30)
+        web.get("/review")
+        if open_second:
+            web.post("/review/2/shown")
+        clock += timedelta(seconds=6)
+        if open_second:
+            web.post("/review/2/shown")
+        web.post("/review/3/shown", data={"question": "invalid"})
+        clock += timedelta(seconds=4)
+        assert web.post("/review/1/confirm_clear", data={"expected": "4"}).is_success
+        rows = [r for r in entries(desktop.usage) if r["event"] == "case_confirmed"]
+        timed = [40, 10] if open_second else [40]
+        assert len(rows) == 4
+        assert [r["seconds"] for r in rows[: len(timed)]] == timed
+        assert all(not r["capped"] for r in rows[: len(timed)])
+        for row in rows[len(timed) :]:
+            assert "seconds" not in row and "capped" not in row
+
+
+def test_first_confirmation_controls_unopened_count_and_timing_threshold(capsys):
+    rows = [
+        event("case_confirmed", case=f"{i:032x}", seconds=i, capped=False)
+        for i in range(4)
+    ]
+    rows.extend(
+        [
+            event("case_confirmed", case=REF),
+            event("case_undone", case=REF),
+            event("case_confirmed", case=REF, seconds=500, capped=False),
+            event("case_confirmed", case="0" * 32),
+        ]
+    )
+    usage.summary(rows)
+    output = capsys.readouterr().out
+    assert "Median seconds to confirm not enough data yet" in output
+    assert "Confirmed without opening 1" in output
+    usage.summary(
+        [*rows, event("case_confirmed", case="a" * 32, seconds=4, capped=False)]
+    )
+    assert "Median seconds to confirm 2\n" in capsys.readouterr().out
 
 
 def test_90_day_cleanup_only_once_daily_and_closed_runtime(appdir, monkeypatch):  # noqa: F811
@@ -645,6 +755,8 @@ def test_receipts_strict_validation_and_summary(channel, monkeypatch, capsys):  
         dict(envelope(rows), cases={}),
         envelope([event("case_added", case="f" * 32), dict(rows[1], note="private")]),
         envelope([event("question_shown", question="unsafe")]),
+        envelope([event("case_confirmed", seconds=2)]),
+        envelope([event("case_confirmed", capped=True)]),
     ]
     deliveries[:] = [seal(item) for item in invalid]
     assert main(["feedback", "pull"], root=owner) == 1
@@ -674,6 +786,7 @@ def test_receipts_strict_validation_and_summary(channel, monkeypatch, capsys):  
     for label in (
         "Cases per week",
         "Median seconds to confirm 30",
+        "Confirmed without opening 1",
         "Screening",
         "50%",
         "Timeouts 1",
