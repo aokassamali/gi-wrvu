@@ -20,6 +20,7 @@
 </div>
 <h2 class="group" id="medicare-files">Medicare files</h2>
 {% if desktop.medicare %}
+  {% if ms and ms.updated %}<p role="status">Medicare files updated for {{ ms.period }}</p>{% endif %}
   {% include "medicare_licence.html" %}
   {% include "medicare_changes.html" %}
 {% endif %}

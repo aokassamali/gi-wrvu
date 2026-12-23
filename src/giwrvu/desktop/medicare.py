@@ -110,9 +110,7 @@ class Medicare:
                 return
             try:
                 if not resume:
-                    self._save(
-                        day=day.isoformat(), updated="", replaced="", failed=True
-                    )
+                    self._save(day=day.isoformat(), replaced="", failed=True)
                 accepted = self._accepted()
                 self._look(day, accepted)
             except Exception:  # noqa: BLE001 - leave a manual recovery route on any failure
@@ -168,7 +166,7 @@ class Medicare:
                 continue
             try:
                 if self._download(period, files):
-                    self._save(updated=period)
+                    self._save(updated=period, notice_pending=True)
                 complete.add(period)
             except Exception:  # noqa: BLE001 - leave a manual recovery route on any failure
                 failed = True
@@ -262,12 +260,31 @@ class Medicare:
             periods = self._attempt(load)
             self._save(
                 updated=periods[-1],
+                notice_pending=True,
                 failed=False,
                 missing=sorted(set(self.state.get("missing", [])) - set(periods)),
             )
 
-    def status(self):
-        state = self.state.copy()
+    def status(self, *, opened=False):
+        snapshot = self.state
+        state = snapshot.copy()
+        state["checking"] = self.lock.locked()
+        if (
+            opened
+            and not state["checking"]
+            and state.get("notice_pending")
+            and self.lock.acquire(blocking=False)
+        ):
+            try:
+                # A simultaneous page or a newer load may have changed the notice.
+                if self.state is snapshot:
+                    self._save(notice_pending=False)
+                    state["notice"] = True
+            except OSError:
+                # A failed acknowledgement should never block the page.
+                pass
+            finally:
+                self.lock.release()
         updated = state.get("updated")
         state["unavailable"] = ""
         with connect(self.store.db, read_only=True) as db:

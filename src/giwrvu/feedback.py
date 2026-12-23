@@ -1,6 +1,7 @@
 """Asad's local receiver. No checkout, commands from incoming files or ZIP extraction."""
 
 import base64
+import fcntl
 import hashlib
 import json
 import os
@@ -10,18 +11,24 @@ import subprocess
 import sys
 from collections import Counter
 from contextlib import closing, contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
 
 from nacl.public import PrivateKey, SealedBox
 
-from giwrvu import labels, usage
+from giwrvu import feedback_check, labels, usage
 from giwrvu.desktop import messages
 from giwrvu.desktop.sharing import RECIPIENT, REPOSITORY
 from giwrvu.privacy import identifiers
+from giwrvu.settings import FeedbackCheck, load_settings
 
 KEY_FILE = "recipient.key"
 MARK = b"GI LOG PRIVATE KEY"
+
+
+def today():
+    return datetime.now(UTC).astimezone().date()
 
 
 def directory(root):
@@ -107,6 +114,7 @@ def ingest(db, row):
     if (
         not re.fullmatch("[a-f0-9]{32}", row["case"])
         or not re.fullmatch("[a-f0-9]{64}", row["version"])
+        or not isinstance(row["procedure_type"], str)
         or row["tier"] not in ("gold", "silver")
         or row["outcome"]
         not in (
@@ -118,6 +126,13 @@ def ingest(db, row):
         )
         or identifiers(row["text"])
     ):
+        raise ValueError
+    # A malformed reading must fail just its delivery, before we save it.
+    # Otherwise it could prevent every future check of the local inbox.
+    feedback_check.done(row["first_reading"])
+    if row["second_reading"]:
+        feedback_check.done(row["second_reading"])
+    if not all(isinstance(action, str) for action in labels.written(row)):
         raise ValueError
     if not db.execute(
         "INSERT OR IGNORE INTO cases VALUES (?,?,?)",
@@ -161,7 +176,7 @@ def ingest_sharing(db, data):
     return added, count
 
 
-def summary(rows, phrases, reports, message_count, usage_count):
+def summary(rows, phrases, reports, message_count, usage_count, *, counts_only=False):
     print("New case versions", len(rows))
     for field in ("outcome", "tier"):
         counts = Counter(r[field] for r in rows)
@@ -175,8 +190,8 @@ def summary(rows, phrases, reports, message_count, usage_count):
     for r in rows:
         if r["second_reading"]:
             first, second = (
-                set(json.loads(r[k])["Done"])
-                for k in ("first_reading", "second_reading")
+                feedback_check.done(r["first_reading"]),
+                feedback_check.done(r["second_reading"]),
             )
             if first != second:
                 gold = labels.written(r)
@@ -194,8 +209,9 @@ def summary(rows, phrases, reports, message_count, usage_count):
         ", ".join(f"{k} {right[k]}" for k in ("first", "second", "neither")),
     )
     print("New saved phrases", len(phrases))
-    for context, phrase, action, held in phrases:
-        print(json.dumps([context, phrase, action]), "· holdout" if held else "")
+    if not counts_only:
+        for context, phrase, action, held in phrases:
+            print(json.dumps([context, phrase, action]), "· holdout" if held else "")
     print("New problem reports", reports)
     print("New messages", message_count)
     print("New usage entries", usage_count)
@@ -241,57 +257,100 @@ def read_messages(root, show_case):
     return 0
 
 
-def pull(root):
-    folder = directory(root)
-    box = SealedBox(read_key(root))
+def _delivery(folder, db, sha, plain):
+    added = []
+    new_report = 0
+    new_message = 0
+    new_usage = 0
+    with db:
+        if plain.startswith(b"PK\x03\x04"):
+            dest = folder / ("problem-" + hashlib.sha256(plain).hexdigest() + ".zip")
+            if not dest.exists():
+                with dest.open("xb") as f:
+                    f.write(plain)
+                new_report = 1
+        else:
+            data = json.loads(plain, object_pairs_hook=unique_keys)
+            if isinstance(data, list):
+                added = [r for r in data if ingest(db, r)]
+            elif isinstance(data, dict) and data.get("kind") == "sharing":
+                added, new_usage = ingest_sharing(db, data)
+            else:
+                messages.validate(data)
+                new_message = db.execute(
+                    "INSERT OR IGNORE INTO messages VALUES (?,?)",
+                    (data["id"], json.dumps(data)),
+                ).rowcount
+        if db.execute("INSERT OR IGNORE INTO received VALUES (?)", (sha,)).rowcount:
+            feedback_check.received(db, today(), added, new_message, new_report)
+    return added, new_report, new_message, new_usage
+
+
+def _receive(root, folder, db, *, counts_only):
     rows = []
     reports = 0
     message_count = 0
     usage_count = 0
     failed = 0
-    with inbox(folder) as db:
-        seen = {r[0] for r in db.execute("SELECT sha FROM received")}
-        before = db.execute("SELECT coalesce(max(rowid),0) FROM phrases").fetchone()[0]
+    seen = {r[0] for r in db.execute("SELECT sha FROM received")}
+    before = db.execute("SELECT coalesce(max(rowid),0) FROM phrases").fetchone()[0]
+    interrupted = False
+    try:
+        box = SealedBox(read_key(root))
         for sha, sealed in incoming(seen):
             try:
-                plain = box.decrypt(sealed)
-                added = []
-                new_message = 0
-                new_usage = 0
-                with db:
-                    if plain.startswith(b"PK\x03\x04"):
-                        dest = folder / (
-                            "problem-" + hashlib.sha256(plain).hexdigest() + ".zip"
-                        )
-                        if not dest.exists():
-                            with dest.open("xb") as f:
-                                f.write(plain)
-                            reports += 1
-                    else:
-                        data = json.loads(plain, object_pairs_hook=unique_keys)
-                        if isinstance(data, list):
-                            added = [r for r in data if ingest(db, r)]
-                        elif isinstance(data, dict) and data.get("kind") == "sharing":
-                            added, new_usage = ingest_sharing(db, data)
-                        else:
-                            messages.validate(data)
-                            new_message = db.execute(
-                                "INSERT OR IGNORE INTO messages VALUES (?,?)",
-                                (data["id"], json.dumps(data)),
-                            ).rowcount
-                    db.execute("INSERT OR IGNORE INTO received VALUES (?)", (sha,))
-                rows.extend(added)
-                message_count += new_message
-                usage_count += new_usage
+                added, new_report, new_message, new_usage = _delivery(
+                    folder, db, sha, box.decrypt(sealed)
+                )
             except Exception:  # noqa: BLE001 - Never display untrusted plaintext or exception values.
                 failed += 1
-        phrases = db.execute(
-            "SELECT * FROM phrases WHERE rowid>?", (before,)
-        ).fetchall()
-    summary(rows, phrases, reports, message_count, usage_count)
+                continue
+            reports += new_report
+            rows.extend(added)
+            message_count += new_message
+            usage_count += new_usage
+    except Exception:  # noqa: BLE001 - key and remote errors may include sensitive text
+        interrupted = True
+        print("Pull failed. Check the private key and GitHub login.", file=sys.stderr)
+    phrases = db.execute("SELECT * FROM phrases WHERE rowid>?", (before,)).fetchall()
+    summary(rows, phrases, reports, message_count, usage_count, counts_only=counts_only)
     if failed:
         print(f"Could not open {failed} deliveries. Kept for retry.", file=sys.stderr)
-    return int(bool(failed))
+    return {
+        "cases": len(rows),
+        "phrases": len(phrases),
+        "reports": reports,
+        "messages": message_count,
+        "usage": usage_count,
+        "failures": failed + interrupted,
+    }
+
+
+def pull(root, *, check=False):
+    folder = directory(root)
+    # Serialize discovery, all receipt writes and the notification decision.
+    # No SQLite transaction is held during a network or Windows call.
+    with (folder / "pull.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if check:
+            try:
+                limits = (
+                    load_settings(root).feedback_check
+                    if (root / "private/data/settings.toml").exists()
+                    else FeedbackCheck()
+                )
+            except (ValueError, TypeError, OSError):
+                print("Check the feedback settings.", file=sys.stderr)
+                return 1
+        with inbox(folder) as db:
+            feedback_check.upgrade(db, today())
+            counts = _receive(root, folder, db, counts_only=check)
+            failed = bool(counts["failures"])
+            day = today()
+            feedback_check.record_result(db, day, failed)
+            if check:
+                return feedback_check.finish(folder, db, day, limits, counts)
+            return int(failed)
 
 
 def command(root, task, *, show_case=False):
@@ -313,7 +372,7 @@ def command(root, task, *, show_case=False):
                     )
                 )
             return 0
-        return pull(root)
+        return pull(root, check=task == "check")
     except FileExistsError:
         print("Key or pin already exists. Nothing overwritten.", file=sys.stderr)
     except Exception:  # noqa: BLE001 - Leave credentials and local data out of errors.

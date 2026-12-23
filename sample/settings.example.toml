@@ -40,6 +40,16 @@ ercp_sweep_default = true
 # Add a sphincterotomy to a first ERCP.
 ercp_sphincterotomy_default = true
 
+# Maintainer's WSL checkout only. All five thresholds are positive integers.
+[feedback_check]
+corrections = 3       # Distinct confirmed cases with the same correction
+quiet_days = 14       # Local days since the last delivery
+failure_days = 2      # Consecutive local days with a failed pull
+training_gold = 200   # New gold cases eligible for development
+holdout_gold = 50     # New gold cases reserved for evaluation
+# After a retrain, set this to the last local receipt day included, e.g. "2027-03-31".
+last_retrain = ""
+
 # Starting context for coverage. Add or override sheet names in this table.
 # Other sheets start in colon for lower site words and egd otherwise.
 [sheet_contexts]

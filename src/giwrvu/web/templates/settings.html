@@ -126,7 +126,7 @@
     {% else %}No saved phrases yet.{% endfor %}
   </div>
   </details>
-  <details class="settings-group">
+  <details class="settings-group"{% if ms and ms.notice %} open{% endif %}>
     <summary id="this-mac">This Mac</summary>
     <p>Manage local files and decide what you want to share.</p>
   <h2 class="group" id="reader">AI double-check</h2>

@@ -1,5 +1,6 @@
 import tomllib
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -44,6 +45,32 @@ class CodingSettings:
             raise TypeError("default_eus_extent and default_scope must be strings")
 
 
+@dataclass(frozen=True, kw_only=True)
+class FeedbackCheck:
+    corrections: int = 3
+    quiet_days: int = 14
+    failure_days: int = 2
+    training_gold: int = 200
+    holdout_gold: int = 50
+    last_retrain: str = ""
+
+    def __post_init__(self):
+        for count in (
+            self.corrections,
+            self.quiet_days,
+            self.failure_days,
+            self.training_gold,
+            self.holdout_gold,
+        ):
+            if type(count) is not int or count < 1:
+                raise ValueError("Feedback thresholds must be positive whole numbers.")
+        if (
+            self.last_retrain != ""
+            and date.fromisoformat(self.last_retrain).isoformat() != self.last_retrain
+        ):
+            raise ValueError("Use YYYY-MM-DD for the last retrain.")
+
+
 @dataclass(frozen=True, repr=False)
 class Settings(CodingSettings):
     fee_schedule_release: str
@@ -55,6 +82,7 @@ class Settings(CodingSettings):
     base_salary: Decimal | None = None
     avg_weekly_wrvu_prior_year: Decimal | None = None
     sheet_contexts: dict[str, str] = field(default_factory=DEFAULT_SHEET_CONTEXTS.copy)
+    feedback_check: FeedbackCheck = field(default_factory=FeedbackCheck)
 
 
 def load_settings(
@@ -102,6 +130,7 @@ def load_settings(
     ):
         raise ValueError("sheet_contexts must map sheet names to known procedure types")
     values["sheet_contexts"] = DEFAULT_SHEET_CONTEXTS | sheets
+    values["feedback_check"] = FeedbackCheck(**values.get("feedback_check", {}))
     values["saved_defaults"] = frozenset(
         {"default_eus_extent", "ercp_image_interpretation_default"} & values.keys()
     )
