@@ -63,6 +63,7 @@ class Store:
         self.data = self.home / "data"
         self.db = self.data / DATABASE
         self.spare = self.home / "previous-data"
+        self.usage = None
 
     def prepare(self):
         self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -94,6 +95,17 @@ class Store:
         return path
 
     def backup(self, kind="manual", day=None):
+        try:
+            path = self._backup(kind, day)
+        except Exception as exc:
+            if self.usage:
+                self.usage.outcome("backup", exc)
+            raise
+        if self.usage:
+            self.usage.outcome("backup")
+        return path
+
+    def _backup(self, kind, day):
         if kind not in ("daily", "manual", "move", "before", "update"):
             raise ValueError("Unknown snapshot type.")
         stamp = (
@@ -177,6 +189,7 @@ class Store:
                 shutil.rmtree(self.spare)
             # A replacement log requires fresh consent, even on the same Mac.
             (self.home / "sharing-enabled").unlink(missing_ok=True)
+            (self.home / "sharing-usage").unlink(missing_ok=True)
             self.data.rename(self.spare)
             try:
                 stage.rename(self.data)

@@ -14,6 +14,7 @@ from threading import Thread
 from giwrvu.desktop import updates
 from giwrvu.desktop.storage import Store, atomic
 from giwrvu.desktop.support import log
+from giwrvu.desktop.usage import UsageLog
 from giwrvu.intake import connect
 
 ROLLBACK = "The update could not finish. Your previous version and data are back."
@@ -87,6 +88,7 @@ class Launcher:
                 marker = home / "pending.json"
                 if marker.exists():
                     marker.replace(home / "rollback.json")
+                    self.store.usage.outcome("update")
                 atomic(home / "url", url)
                 browse(url)
                 self.process.wait()
@@ -139,12 +141,15 @@ class Launcher:
         info = ROLLBACK if updates.recover(self.store) else ""
         self.store.prepare()
         log(self.store, "start")
+        release = json.loads((home / "current/release.json").read_text())
+        self.store.usage = UsageLog(self.store, release["version"])
+        if info == ROLLBACK:
+            self.store.usage.emit("update", worked=False, error="other")
         try:
             self.store.daily()
         except Exception as exc:  # noqa: BLE001
             log(self.store, "error", exc)
             info = "The daily backup failed. Check free space and use Back up now."
-        release = json.loads((home / "current/release.json").read_text())
         available = None if info else check(release["version"], self.fixtures)
         with connect(self.store.db, read_only=True) as db:
             auto = db.execute(
@@ -179,6 +184,8 @@ class Launcher:
                     info = "Previous version and its data restored. Your newer data is in Backups."
             except Exception as exc:  # noqa: BLE001 - no exception messages in the log
                 log(self.store, "error", exc)
+                if op == "update":
+                    self.store.usage.outcome("update", exc)
                 updates.recover(self.store)
                 info = (
                     ROLLBACK
@@ -199,6 +206,7 @@ class Launcher:
                 if not updates.recover(self.store):
                     raise
                 log(self.store, "rollback")
+                self.store.usage.outcome("update", exc)
                 info = ROLLBACK
                 action = {}
                 available = None
@@ -208,6 +216,7 @@ class Launcher:
             info = ""
             if action["operation"] != "update":
                 available = None
+        self.store.usage.close()
         log(self.store, "stop")
 
 

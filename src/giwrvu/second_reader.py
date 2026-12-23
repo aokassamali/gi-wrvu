@@ -64,6 +64,7 @@ class BackgroundReader:
         self.stopped = False
         self.required_hash = None
         self.measure = None
+        self.usage_log = None
         # A local server restart must not leave an unconfirmable draft.
         self._recover()
 
@@ -93,6 +94,9 @@ class BackgroundReader:
         with connect(self.database) as db:
             folder = settings(db).get("reader.folder")
             if not self.injected and not model_file(folder):
+                if self.usage_log:
+                    for key in ids:
+                        self.usage_log.case(key, "reader_unavailable", seconds=0)
                 return
             active = []
             for key in ids:
@@ -132,7 +136,9 @@ class BackgroundReader:
 
         def read():
             try:
-                results.append(reader.read(_masked(text), context))
+                results.append((reader.read(_masked(text), context), False))
+            except TimeoutError:
+                results.append((None, True))
             except Exception:  # noqa: BLE001 - exception messages may include note text
                 return
 
@@ -141,10 +147,13 @@ class BackgroundReader:
         thread.join(self.timeout)
         if thread.is_alive():
             self._unload()
-            return None
-        return results[0] if results else None
+            return None, True
+        return results[0] if results else (None, False)
 
     def _read(self, key, folder):
+        start = perf_counter()
+        outcome = "reader_unavailable"
+        details = {}
         try:
             with connect(self.database) as db:
                 row = db.execute(
@@ -160,7 +169,9 @@ class BackgroundReader:
             if not reader or self.stopped:
                 return
             start = perf_counter()
-            answer = self._predict(reader, row["raw_text"], row["family"])
+            answer, timed_out = self._predict(reader, row["raw_text"], row["family"])
+            if timed_out:
+                outcome = "reader_timeout"
             if self.measure:
                 self.measure("reading" if answer else "timeout", perf_counter() - start)
             with connect(self.database) as db:
@@ -171,9 +182,20 @@ class BackgroundReader:
                     and record["reader_state"] == "pending"
                 ):
                     labels.receive(db, key, answer, reader.version, self.catalog)
+                    if (
+                        self.usage_log
+                        and (saved := labels.get(db, key))
+                        and saved["reader_state"] in {"agreed", "disagreed"}
+                    ):
+                        outcome = "reader_finished"
+                        details["agreed"] = saved["reader_state"] == "agreed"
         except Exception:  # noqa: BLE001 - never log sensitive inference or database errors
             self._unload()
         finally:
+            if self.usage_log:
+                self.usage_log.case(
+                    key, outcome, seconds=round(perf_counter() - start, 3), **details
+                )
             with connect(self.database) as db:
                 db.execute(
                     """UPDATE case_readings SET reader_state='unavailable'

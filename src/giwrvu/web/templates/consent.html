@@ -1,11 +1,14 @@
 <p>Asad can use confirmed cases to improve how GI Log reads your notes. You can use every part of the app with sharing off.</p>
 <p>If you opt in, this Mac encrypts eligible cases before sending them to Asad’s private GitHub repository. It sends existing cases now and new or revised cases when GI Log opens.</p>
 <p>Each case includes your procedure text, type, both readings when available, your choices and matching saved phrases. Case dates, sites, pay and comments stay out.</p>
+<p>GI Log keeps 90 days of activity on this Mac. If you agree, only future entries go with your cases or on their own when no cases are waiting.</p>
+{% include "usage_details.html" %}
 <p class="subtle">The check for identifiers can miss things. Keep patient details out of every entry. You can pause future sends in Settings.</p>
 {% if step %}
   <p><a href="/sharing/preview" target="_blank" rel="noopener">Show what will be sent</a></p>
   <form id="sharing-choice" action="/sharing/consent" method="post" autocomplete="off">
     <input type="hidden" name="setup" value="yes">
+    <input type="hidden" name="usage" value="yes">
     <label class="consent"><input type="checkbox" name="choice" value="on"{% if desktop.sharing.enabled %} checked{% endif %}> {{ support.consent }}</label>
   </form>
 {% endif %}
