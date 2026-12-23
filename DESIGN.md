@@ -375,7 +375,7 @@ The 37 notes are now development data. The sealed synthetic set stays closed. Fr
  
 ### Support from a distance
  
-The installed app offers three independent choices. She can send a feedback message, send a one-time technical report or opt in to sharing confirmed cases. Case sharing starts off. All three encrypt locally to Asad’s pinned public key before upload.
+The installed app offers three independent choices. She can send a feedback message, send a one-time technical report or opt in to sharing confirmed cases and future usage. Sharing starts off. All three encrypt locally to Asad’s pinned public key before upload.
  
 - **Rehearsal.** Every release is installed first on a spare Mac from a clean user account, and the test suite runs on a Mac build machine on every change.
 - **Self-check.** A command and a Settings button check the database, migrations, reference data, model file, backup and disk encryption, and say in plain words what is wrong.
@@ -385,6 +385,8 @@ The installed app offers three independent choices. She can send a feedback mess
 - **Delivery.** The token lives in the Mac Keychain. GI Log checks the pinned private repository before creating each encrypted file. The receiver decrypts locally under `private/feedback/`. Only the public recipient is part of the release.
 - **Updates.** Opening the installed app checks for a newer stable GitHub release. She chooses Update now or Later before editing. Automatic installation is opt-in. The updater stages a fresh environment and verifies release assets, backs up the database, migrates and reopens with automatic recovery if startup fails. Update checks and downloads include no case data or personal settings.
 - **Confirmed-case sharing.** She can inspect the queue, opt in and pause. On opt-in and on open, scan the confirmed export again. Hold back any identifier warning. Encrypt eligible readings, review outcomes, saved phrase markers, holdouts and version information. Omit service dates, sites, private comments and finances. Save a receipt only on successful creation. Retry unsent versions on open. A restored log needs new consent. The local CSV export remains a separate choice.
+- **Usage on the Mac.** Keep 90 days in `logs/usage.sqlite3`, separate from technical events, backups and problem ZIPs. Remove older entries at most once a day. Record UTC time, app version and a fixed event type. Record full page opens, review steps, question types, AI outcomes and agreement, spot checks and operation results with a fixed error category. Time AI checks and the interval from first display to confirmation in seconds. Mark confirmation times capped at 30 minutes. Case events use the existing random reference. Deletion removes it from unsent entries. No free text, procedure types, codes, actions, counts, service dates, sites, settings or searches enter the log. Demo and preview record nothing.
+- **Usage sharing.** New consent covers cases and future usage together. Ask existing case sharers once. Until she agrees, keep usage local and continue sharing cases. Show eligible entries in plain language alongside cases. Send only entries recorded during the current agreement, with cases or by themselves. A usage-only delivery leaves the case reminder unchanged. Count new entries on receipt and report only aggregates, with a minimum of five distinct cases for the median.
 - **Sharing reminder.** While sharing is on and eligible confirmed cases are waiting, Review shows one line linking to Sharing after 14 days without a successful case upload. Count from the later of the current opt-in and the last success recorded in the receipts. Retries, messages and technical reports do not reset the clock. The demo and preview omit the reminder.
  
  
@@ -395,7 +397,7 @@ Keep all patient identifiers out of GI Log. Case sharing is off until she choose
 1. **No identifier fields.** No table has a name, record number or birth date column.
 2. **Imports drop identifiers.** Any imported column that looks like an ID or account number is discarded before the data is stored.
 3. **Free text is checked.** Possible names, record numbers, long digit runs and full dates trigger a warning before saving. Detection is a precaution and can miss identifiers.
-4. **Local by default.** The model and database stay local. Keep the data folder out of cloud sync. Only feedback she submits, technical reports she chooses to send and confirmed cases she opts to share can go to Asad. Each delivery is encrypted. GI Log collects no page history for feedback.
+4. **Local by default.** The model and database stay local. Keep the data folder out of cloud sync. She chooses whether to send feedback, technical reports and confirmed cases to Asad. Usage entries, including the names of screens opened, can leave the Mac only while case sharing is on and after she agrees to share future usage. Every delivery is encrypted. There is no other telemetry.
 5. **Date precision is a setting.** Day, month or year, changeable later without losing data already stored at a coarser level.
 6. **Synthetic test data.** The repository has only synthetic examples. A developer checkout uses a git-ignored `private/` folder. The installed app keeps its data under `~/Library/Application Support/GI Log/` and uses a separate database for practice.
  

@@ -11,6 +11,7 @@ from giwrvu import hospital_credit, labels
 from giwrvu.agreements import line_key, read_agreements, save_agreement
 from giwrvu.catalog import Catalog
 from giwrvu.contract import read_contract
+from giwrvu.desktop.usage import UsageLog
 from giwrvu.engine.answers import change_answer, remember_answer
 from giwrvu.engine.choices import (
     ReviewError,
@@ -108,6 +109,7 @@ class Review:
     catalog: Catalog
     settings: Settings
     last_confirmation: Confirmation | None = None
+    usage_log: UsageLog | None = None
     _delete_key: bytes = field(
         default_factory=lambda: secrets.token_bytes(32), repr=False
     )
@@ -179,6 +181,8 @@ class Review:
             if removed.rowcount != 1:
                 raise ReviewError("The case could not be deleted. Nothing changed.")
             db.commit()
+            if self.usage_log:
+                self.usage_log.forget(case_id)
             batch = self.last_confirmation
             if batch:
                 batch.previous.pop(case_id, None)
@@ -249,7 +253,10 @@ class Review:
                     (key, before, _snapshot(current, _lines(db, current))),
                 )
             self.last_confirmation = None
-            return next(iter(restored), None)
+        if self.usage_log:
+            for key in restored:
+                self.usage_log.case(key, "case_undone")
+        return next(iter(restored), None)
 
     def refresh_missing_checks(self, *, practice=False):
         """Recheck affected drafts after a reference import. Never rewrite confirmations."""
@@ -286,6 +293,8 @@ class Review:
         with connect(self.database) as db:
             _case(db, case_id)
             db.execute("UPDATE cases SET note=? WHERE case_id=?", (text, case_id))
+        if self.usage_log:
+            self.usage_log.case(case_id, "case_edited")
         return []
 
     def complexity(self, case_id, minutes, marked, reason, accepted=()):
@@ -307,6 +316,8 @@ class Review:
                 "UPDATE cases SET duration_minutes=?, complex=?, complex_reason=? WHERE case_id=?",
                 (int(minutes) if minutes else None, marked, reason, case_id),
             )
+        if self.usage_log:
+            self.usage_log.case(case_id, "case_edited")
         return []
 
     def update_agreements(self, db, fields):
@@ -392,9 +403,13 @@ class Review:
             )
             if clear:
                 self.last_confirmation = Confirmation.capture(clear)
-            return len(clear)
+        if self.usage_log:
+            for row in clear:
+                self.usage_log.case(row["case_id"], "case_confirmed")
+        return len(clear)
 
     def change(self, case_id, operation, *, revision=None, **fields):
+        question = None
         with connect(self.database) as db:
             db.execute("BEGIN IMMEDIATE")
             row = _case(db, case_id)
@@ -455,7 +470,7 @@ class Review:
                     ):
                         self._recalculate(db, row, json.loads(row["review_state"]))
                 else:
-                    self._rerun(db, row, lines, operation, fields)
+                    question = self._rerun(db, row, lines, operation, fields)
                     if operation == "reader_audit" and fields.get("decision") == "skip":
                         current = _case(db, case_id)
                         # Skipping the audit cannot resolve another required choice.
@@ -475,12 +490,21 @@ class Review:
                 "UPDATE cases SET revision=revision+1 WHERE case_id=?", (case_id,)
             )
 
-            if operation == "confirm" or (
+            confirmed = operation == "confirm" or (
                 operation == "reader_audit" and updated["status"] == "confirmed"
-            ):
+            )
+            if confirmed:
                 self.last_confirmation = Confirmation.capture(
                     [row], skipped=operation == "reader_audit"
                 )
+        if self.usage_log:
+            self.usage_log.changed(
+                case_id,
+                operation,
+                question,
+                operation == "reader_audit" and fields.get("decision") == "skip",
+                confirmed,
+            )
 
     def _rerun(self, db, row, lines, operation, fields):
         state = json.loads(row["review_state"])
@@ -498,9 +522,10 @@ class Review:
             )
             return
         if operation == "change_answer":
-            change_answer(state, fields.get("index", ""))
+            index = fields.get("index", "")
+            change_answer(state, index)
             self._recalculate(db, row, state)
-            return
+            return old["answers"][int(index)].get("question_key")
         if operation == "context":
             state.setdefault("original_context", state.get("context"))
         saved_action = None
@@ -552,6 +577,13 @@ class Review:
         }:
             state["review_edit"] = True
         remember_answer(state, old, operation, fields, self.catalog)
+        question = None
+        if self.usage_log:
+            question = self.usage_log.question(
+                row["case_id"], operation, fields.get("question_key")
+            )
+            if question and len(state.get("answers", [])) > len(old.get("answers", [])):
+                state["answers"][-1]["question_key"] = question
         self._recalculate(db, row, state)
         if saved_action:
             # Other drafts in the same paste may already be asking the same question.
@@ -567,6 +599,7 @@ class Review:
                     "UPDATE cases SET revision=revision+1 WHERE case_id=?",
                     (other["case_id"],),
                 )
+        return question
 
     def _recalculate(self, db, row, state):
         decisions = Decisions(state, self.catalog)

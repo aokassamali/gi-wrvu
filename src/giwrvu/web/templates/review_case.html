@@ -12,13 +12,15 @@
       </div>
     {% endfor %}
     {% for item in card.questions %}
+      {% set _ = card.update(question_key=item.key) %}
       <div class="ask"{% if not loop.first %} hidden{% endif %}>
         {% if card.questions|length + card.answers|length > 1 %}<div class="q-number">Question {{ loop.index + card.answers|length }} of {{ card.questions|length + card.answers|length }}</div>{% endif %}
         {% include "decision.html" %}
       </div>
     {% endfor %}
     {% for item in card.notices %}
-      <details class="look">
+      {% set _ = card.update(question_key=item.key) %}
+      <details class="look" data-question="{{ item.key }}">
         <summary>
           <span>
             {% if item.kind=="gap" or item.kind=="history" %}“{{ item.part.text }}” ·
@@ -35,6 +37,7 @@
         {% include "decision.html" %}
       </details>
     {% endfor %}
+    {% set _ = card.update(question_key=none) %}
   {% else %}
     {% for flag in card.flags %}<p class="subtle">{{ flag.message }}</p>{% endfor %}
   {% endif %}

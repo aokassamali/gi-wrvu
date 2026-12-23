@@ -51,6 +51,8 @@ In Finder press **Command–Shift–G** and paste `~/Library/Application Support
 | `models/` | Optional verified reader and unfinished downloads. Each managed version has a hash folder. |
 | `refdata/` | Locally obtained reference archives |
 | `logs/events.jsonl` | Restricted technical events. The previous log rotates at 128 KiB. |
+| `logs/usage.sqlite3` | The last 90 days of activity, kept separately from problem ZIPs and backups |
+| `sharing-enabled` and `sharing-usage` | Case sharing choice and the start of the current usage agreement or a saved refusal |
 | `releases/`, `current`, `launch` | Separate installs, selected version and launch script |
 
 ## Read a problem ZIP
@@ -93,7 +95,22 @@ On an open Review card, **Give feedback on this case** offers **Attach this case
 3. **Make a [fine-grained token](https://github.com/settings/personal-access-tokens/new).** Set the resource owner to `aokassamali`, choose **Only select repositories** and select only **gi-wrvu-feedback**. Grant only **Contents → Read and write** and the automatic **Metadata → Read**. Choose an expiry and calendar a renewal. [GitHub includes read in write access](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens). This is the smallest scope for [creating an ordinary file](https://docs.github.com/en/rest/repos/contents#create-or-update-file-contents). The token can read or change encrypted files there. It cannot decrypt them.
 4. **On her Mac**, open **More → Settings → This Mac → Sharing → Set or replace sharing token**. Enter the token once in the hidden macOS dialog. Keep it out of chat, terminal commands, files and reports. GI Log uses the [macOS Keychain backend](https://github.com/jaraco/keyring/blob/v25.7.0/keyring/backends/macOS/__init__.py) with service `GI Log encrypted feedback`. Revoke a lost token on GitHub. Use the same button to replace it. For permanent removal, delete that item in Keychain Access as well.
 5. **Check delivery without sharing cases.** Leave sharing off. In **More → Settings → Help** send one blank practice problem report. Check that GitHub contains only an opaque file under `incoming/` for that delivery. On Asad’s machine, run the command below and check the ZIP. A second pull should find nothing new. Keep the report private.
-6. **Let her choose.** She can use **Show what will be sent** first and leave the box unchecked. If she opts in, the first send includes eligible existing cases. Check the time and counts in Sharing. **Pause** stops future sends. It cannot erase copies already delivered. Restoring a backup or moving to another Mac switches sharing off. Enter a token on a new Mac only if needed.
+6. **Let her choose.** She can use **Show what will be sent** first and leave the box unchecked. Opting in covers eligible existing and future confirmed cases and future usage. Check the case counts and time in Sharing. **Pause** stops future sends. It cannot erase copies already delivered. Restoring a backup or moving to another Mac switches sharing off. Enter a token on a new Mac only if needed.
+
+### Usage and consent
+
+Someone already sharing cases on v0.11.3 gets a separate choice once. Until she says yes, only cases continue to go. Saying no keeps that arrangement. A new opt-in after a pause starts fresh. GI Log never sends activity from before the current agreement.
+
+The installed app keeps up to 90 days of activity locally even when offline or sharing is off. It clears older entries once a day when in use. Demo and preview record nothing. Each entry has a UTC time and app version. Only these details can be added.
+
+- Opening a full screen records its name. Background refreshes and searches stay out.
+- Review records cases added, edited, set aside, confirmed or undone, question types shown, answered or changed, and spot checks answered or skipped. Confirmation time starts when the case first appears. Times above 30 minutes are marked and counted as 1,800 seconds.
+- The AI check records elapsed seconds, whether it finished, timed out or was unavailable, and whether completed readings agreed.
+- Sharing, updates, backups and Medicare loads can report success or a failure category. Exception messages stay out.
+
+Case activity uses the same random reference as the confirmed case. Deleting the case removes the reference from unsent entries. Usage excludes case text, codes, procedure types, actions, counts, phrases, answers, service dates, sites, settings and search words.
+
+**Show what will be sent** lists waiting usage in plain words. GI Log includes it in the encrypted case delivery or sends it alone if no cases are ready. Only a successful upload marks entries sent. Sending usage alone leaves the case reminder and case totals unchanged.
 
 ### Receive on Asad’s machine
 
@@ -104,6 +121,14 @@ uv run --locked giwrvu feedback pull
 ```
 
 The command reads the private branch through GitHub CLI, fetches unseen encrypted files and decrypts locally. It keeps a deduplicated SQLite inbox in `private/feedback/feedback.sqlite3` and unopened technical ZIPs in `private/feedback/problem-*.zip`. The database stores each distinct case version once. Counts are for new versions, so a correction received later counts as a new version. “First” and “second” compare the displayed Done sets with the final written actions. Check the holdout flag on cases and saved phrases before using anything for development.
+
+The receiver still accepts earlier case lists. It checks each usage entry, ignores duplicates and prints only the number of new usage entries during `pull`. To see the local summary, run the following command.
+
+```sh
+uv run --offline --locked giwrvu feedback usage
+```
+
+The summary groups new cases by UTC week and shows the median first confirmation time for at least five distinct cases with references. With fewer, it says “not enough data yet”. It also shows the most frequent question types, disagreement rate among completed AI checks, timeout count, failures by operation and category, and UTC days since the last recorded screen opening. It prints no references or individual events.
 
 For messages, `pull` prints only the new count. Duplicate message IDs are ignored. In a private terminal, read the local messages with the first command. Use the second only when you need to see the attached cases.
 

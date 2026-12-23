@@ -232,6 +232,9 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
     tasks = feedback.add_subparsers(dest="task", required=True)
     tasks.add_parser("keygen")
     tasks.add_parser("pull")
+    tasks.add_parser(
+        "usage", help="Summarize received usage without showing individual events."
+    )
     messages = tasks.add_parser(
         "messages", help="Read local feedback in a private terminal."
     )

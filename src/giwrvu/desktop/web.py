@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from giwrvu.desktop import messages, sharing
 from giwrvu.desktop.storage import atomic
 from giwrvu.desktop.support import checks, log, report
+from giwrvu.desktop.usage import UsageLog
 from giwrvu.intake import connect
 from giwrvu.privacy import identifiers
 
@@ -71,11 +72,15 @@ class Desktop:
         self.release = release
         self.demo = options.get("demo", False)
         self.preview = options.get("preview", False)
-        self.sharing = sharing.Sharing(store, self.preview or self.demo)
+        self.info = json.loads((release / "release.json").read_text())
+        self.usage = UsageLog(
+            store, self.info["version"], disabled=self.preview or self.demo
+        )
+        store.usage = self.usage
+        self.sharing = sharing.Sharing(store, self.preview or self.demo, self.usage)
         self.messages = messages.Outbox(store.db, disabled=self.preview or self.demo)
         self.available = options.get("available")
         self.message = options.get("message", "")
-        self.info = json.loads((release / "release.json").read_text())
         self.quitting = False
         self.quit_request = quit_request
         self.reader = None
@@ -223,8 +228,16 @@ class Desktop:
 
         @app.get("/sharing/preview")
         def outgoing(request: Request):
+            from giwrvu.usage import describe
+
             return render(
-                request, "outgoing.html", "Sharing", batch=self.sharing.pending()
+                request,
+                "outgoing.html",
+                "Sharing",
+                batch=self.sharing.pending(),
+                entries=[
+                    (item, describe(item)) for item in self.sharing.pending_usage()
+                ],
             )
 
         @app.get("/sharing/status")
@@ -234,17 +247,26 @@ class Desktop:
             )
 
         @app.post("/sharing/consent")
-        def consent(choice: str = Form(""), setup: str = Form("")):
+        def consent(
+            choice: str = Form(""), setup: str = Form(""), usage: str = Form("")
+        ):
             if setup == "yes" and not choice:
                 choice = "pause"
             if choice not in {"on", "pause"}:
                 return invalid()
             self.message = ""
-            self.sharing.choose(choice == "on")
+            self.sharing.choose(choice == "on", include_usage=usage == "yes")
             if setup == "yes":
                 self.step = 8
                 self.save("step", self.step)
                 return redirect("/")
+            return redirect("/settings#sharing")
+
+        @app.post("/sharing/usage")
+        def usage_choice(choice: str = Form("")):
+            if choice not in {"yes", "no"} or not self.sharing.needs_usage_choice:
+                return invalid()
+            self.sharing.choose_usage(choice == "yes")
             return redirect("/settings#sharing")
 
         @app.post("/sharing/token")

@@ -86,6 +86,9 @@ def create_app(
     if desktop and demo:
         desktop.demo = True
         desktop.messages.disabled = True
+        desktop.usage.disabled = True
+        desktop.sharing.preview = True
+    usage_log = desktop.usage if desktop and not desktop.usage.disabled else None
     settings = (
         demo_settings(root, database)[1]
         if demo
@@ -104,7 +107,7 @@ def create_app(
         )
         reader_timeout = int(prefs.get("desktop.timeout", reader_timeout))
     catalog = load_catalog(root / "catalog")
-    reviewer = Review(database, catalog, settings)
+    reviewer = Review(database, catalog, settings, usage_log=usage_log)
     with connect(database) as db:
         db.execute("BEGIN IMMEDIATE")
         reviewer.refresh_credit(db)
@@ -114,6 +117,7 @@ def create_app(
     worker = readers.BackgroundReader(
         database, root, catalog, second_reader, reader_timeout
     )
+    worker.usage_log = usage_log
 
     @asynccontextmanager
     async def lifespan(app):
@@ -126,6 +130,8 @@ def create_app(
             if desktop and desktop.reader:
                 await run_in_threadpool(desktop.reader.close)
             await run_in_threadpool(worker.close)
+            if desktop:
+                await run_in_threadpool(desktop.usage.close)
 
     app = FastAPI(
         lifespan=lifespan,
@@ -211,7 +217,7 @@ def create_app(
             pending = db.execute(
                 "SELECT count(*) FROM cases WHERE status!='confirmed' AND flag_level!='clear'"
             ).fetchone()[0]
-        return TEMPLATES.TemplateResponse(
+        response = TEMPLATES.TemplateResponse(
             request,
             template,
             dict(
@@ -239,6 +245,32 @@ def create_app(
             ),
             status_code=status,
         )
+        if (
+            usage_log
+            and request.method == "GET"
+            and status == 200
+            and "hx-request" not in request.headers
+            and "x-gi-probe" not in request.headers
+            and template
+            in {
+                "add.html",
+                "review.html",
+                "month.html",
+                "visits.html",
+                "credentials.html",
+                "guide_page.html",
+                "settings.html",
+                "accuracy.html",
+                "setup.html",
+                "update.html",
+                "outgoing.html",
+                "feedback.html",
+                "delete_case.html",
+                "hospital_lines.html",
+            }
+        ):
+            usage_log.emit("page_opened", page=title)
+        return response
 
     @app.get("/")
     def home():
@@ -355,6 +387,9 @@ def create_app(
                 "INSERT OR REPLACE INTO app_settings VALUES (?,?)",
                 [("entry.site", site_id), ("entry.context", context)],
             )
+        if usage_log:
+            for key in result.case_ids:
+                usage_log.case(key, "case_added")
         worker.enqueue(result.case_ids)
         target = f"/review?case_id={result.case_ids[0]}"
         if request.headers.get("HX-Request") == "true":
@@ -400,6 +435,8 @@ def create_app(
         if move == "next":
             focus = next_id
         opened = focus or next_id
+        if usage_log and "x-gi-probe" not in request.headers:
+            usage_log.review(cards, opened)
         return render(
             request,
             "queue.html" if partial else "review.html",
@@ -668,6 +705,12 @@ def create_app(
             saved=not error and not findings,
             open_panel=True,
         )
+
+    @app.post("/review/{case_id}/shown")
+    def shown(case_id: int, question: str = Form("")):
+        if usage_log:
+            usage_log.shown(case_id, question)
+        return Response(status_code=204)
 
     @app.get("/review/{case_id}/delete")
     def confirm_delete(request: Request, case_id: int):

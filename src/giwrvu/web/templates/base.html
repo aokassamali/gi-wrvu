@@ -30,6 +30,17 @@
     </nav>
   </header>
   <main class="wrap">
+    {% if desktop and not demo and not desktop.demo and not desktop.available and desktop.sharing.needs_usage_choice %}
+      <section class="panel" aria-labelledby="usage-choice">
+        <h2 id="usage-choice">Share future usage with Asad?</h2>
+        <p>You already share confirmed cases. This Mac keeps 90 days of activity. You can also send future usage entries encrypted to help improve GI Log. Either choice keeps case sharing on.</p>
+        {% include "usage_details.html" %}
+        <form class="bar" method="post" action="/sharing/usage">
+          <button name="choice" value="yes">Yes, share future usage</button>
+          <button name="choice" value="no">No, keep sharing cases only</button>
+        </form>
+      </section>
+    {% endif %}
     {% if desktop and desktop.message %}<p class="panel" role="status">{{ desktop.message }}</p>{% endif %}
     {% if desktop and demo %}<form method="post" action="/desktop/demo"><button>Leave demo</button></form>{% endif %}
     {% block content %}{% endblock %}</main>

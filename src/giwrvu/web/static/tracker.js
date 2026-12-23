@@ -163,6 +163,17 @@ function openCase(card) {
   card.querySelector(".compact").open = true;
 }
 
+// Expanding a different case or a folded question does not reload Review.
+// The server knows which questions it rendered. No text from the card is read.
+document.addEventListener("toggle", event => {
+  const panel = event.target;
+  if (!panel.open || !panel.matches(".compact, .look")) return;
+  const card = panel.closest("[data-shown]");
+  if (!card) return;
+  const body = new URLSearchParams({question: panel.dataset.question || ""});
+  fetch(card.dataset.shown, {method: "POST", body}).catch(() => {});
+}, true);
+
 function answerControls(card) {
   return [...card.querySelectorAll(".ask:not([hidden]) button:enabled")].filter(b => b.getClientRects().length);
 }

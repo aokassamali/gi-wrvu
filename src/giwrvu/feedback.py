@@ -15,7 +15,7 @@ from urllib.parse import quote
 
 from nacl.public import PrivateKey, SealedBox
 
-from giwrvu import labels
+from giwrvu import labels, usage
 from giwrvu.desktop import messages
 from giwrvu.desktop.sharing import RECIPIENT, REPOSITORY
 from giwrvu.privacy import identifiers
@@ -136,7 +136,32 @@ def ingest(db, row):
     return True
 
 
-def summary(rows, phrases, reports, message_count):
+def ingest_sharing(db, data):
+    if (
+        set(data) != {"kind", "schema", "cases", "usage"}
+        or data["kind"] != "sharing"
+        or type(data["schema"]) is not int
+        or data["schema"] != 1
+        or not isinstance(data["cases"], list)
+        or not isinstance(data["usage"], list)
+        or len(data["cases"]) > 100
+        or len(data["usage"]) > 1000
+    ):
+        raise ValueError
+    added = [r for r in data["cases"] if ingest(db, r)]
+    count = 0
+    for event in data["usage"]:
+        usage.validate(event)
+        # The original UTC timestamp has microsecond precision and survives
+        # retries. Canonical JSON deduplicates even a differently ordered batch.
+        count += db.execute(
+            "INSERT OR IGNORE INTO usage_events VALUES (?)",
+            (json.dumps(event, sort_keys=True, allow_nan=False),),
+        ).rowcount
+    return added, count
+
+
+def summary(rows, phrases, reports, message_count, usage_count):
     print("New case versions", len(rows))
     for field in ("outcome", "tier"):
         counts = Counter(r[field] for r in rows)
@@ -173,6 +198,7 @@ def summary(rows, phrases, reports, message_count):
         print(json.dumps([context, phrase, action]), "· holdout" if held else "")
     print("New problem reports", reports)
     print("New messages", message_count)
+    print("New usage entries", usage_count)
 
 
 @contextmanager
@@ -221,6 +247,7 @@ def pull(root):
     rows = []
     reports = 0
     message_count = 0
+    usage_count = 0
     failed = 0
     with inbox(folder) as db:
         seen = {r[0] for r in db.execute("SELECT sha FROM received")}
@@ -230,6 +257,7 @@ def pull(root):
                 plain = box.decrypt(sealed)
                 added = []
                 new_message = 0
+                new_usage = 0
                 with db:
                     if plain.startswith(b"PK\x03\x04"):
                         dest = folder / (
@@ -243,6 +271,8 @@ def pull(root):
                         data = json.loads(plain, object_pairs_hook=unique_keys)
                         if isinstance(data, list):
                             added = [r for r in data if ingest(db, r)]
+                        elif isinstance(data, dict) and data.get("kind") == "sharing":
+                            added, new_usage = ingest_sharing(db, data)
                         else:
                             messages.validate(data)
                             new_message = db.execute(
@@ -252,12 +282,13 @@ def pull(root):
                     db.execute("INSERT OR IGNORE INTO received VALUES (?)", (sha,))
                 rows.extend(added)
                 message_count += new_message
+                usage_count += new_usage
             except Exception:  # noqa: BLE001 - Never display untrusted plaintext or exception values.
                 failed += 1
         phrases = db.execute(
             "SELECT * FROM phrases WHERE rowid>?", (before,)
         ).fetchall()
-    summary(rows, phrases, reports, message_count)
+    summary(rows, phrases, reports, message_count, usage_count)
     if failed:
         print(f"Could not open {failed} deliveries. Kept for retry.", file=sys.stderr)
     return int(bool(failed))
@@ -273,6 +304,15 @@ def command(root, task, *, show_case=False):
             return 0
         if task == "messages":
             return read_messages(root, show_case)
+        if task == "usage":
+            with inbox(directory(root)) as db:
+                usage.summary(
+                    json.loads(payload)
+                    for (payload,) in db.execute(
+                        "SELECT payload FROM usage_events ORDER BY json_extract(payload,'$.time')"
+                    )
+                )
+            return 0
         return pull(root)
     except FileExistsError:
         print("Key or pin already exists. Nothing overwritten.", file=sys.stderr)

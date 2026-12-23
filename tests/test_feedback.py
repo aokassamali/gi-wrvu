@@ -165,7 +165,12 @@ def test_consent_scan_preview_round_trip_edit_and_pull(
         assert len(uploads) == 1 and not service.pending().rows
         assert b"indigo" not in uploads[0] and b"stamp" not in uploads[0]
         clear = decrypt(owner, uploads[0])
-        assert json.loads(clear) == pending.rows
+        assert json.loads(clear) == {
+            "kind": "sharing",
+            "schema": 1,
+            "cases": pending.rows,
+            "usage": [],
+        }
         for bad in (b"hidden-comment", b"2099", b"12345678", b"Local site"):
             assert bad not in clear
         row = pending.rows[0]
@@ -188,10 +193,11 @@ def test_consent_scan_preview_round_trip_edit_and_pull(
         assert len(uploads) == 1
         web.post("/sharing/consent", data={"choice": "on"})
         web.app.state.desktop.sharing.wait()
-        (edited,) = json.loads(decrypt(owner, uploads[1]))
+        (edited,) = json.loads(decrypt(owner, uploads[1]))["cases"]
         assert row["case"] == edited["case"] and row["version"] != edited["version"]
+    legacy = sharing.seal(json.dumps(pending.rows).encode())
     monkeypatch.setattr(
-        feedback, "incoming", lambda seen: enumerate(uploads + [uploads[0]])
+        feedback, "incoming", lambda seen: enumerate([legacy, *uploads, uploads[0]])
     )
     assert main(["feedback", "pull"], root=owner) == 0
     out = capsys.readouterr().out
