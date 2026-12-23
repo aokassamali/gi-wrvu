@@ -179,7 +179,7 @@ def test_review_order_escaping_line_links_and_confirmation_controls(client, proj
     # The two script tags are distinct unmapped spans with separate decisions.
     assert re.search(r"<button[^>]*disabled[^>]*>Answer to confirm", html)
     assert re.search(r"<button[^>]*data-confirm[^>]*>Confirm</button>", html)
-    assert "Add a procedure" in html and ">Later</button>" in html
+    assert "Add a procedure" in html and "<summary>Later</summary>" in html
     assert "It was done today, add it" in html
     assert "Pick a procedure" in html and "Not a procedure" in html
     spans = re.findall(r'<span class="sp coded"[^>]*data-lines="([^"]+)"', html)
@@ -275,7 +275,7 @@ def test_review_htmx_choices_and_conflicts(client, project):
     assert client.post("/review/1/confirm", data={"revision": "0"}).status_code == 409
     assert client.post("/review/1/screening", data={"screening": "none"}).is_success
     assert "1.00 wRVU confirmed this month" in client.post("/review/1/confirm").text
-    assert "Reopen" in client.get("/review").text
+    assert 'action="/review/1/reopen"' in client.get("/review").text
     assert "0.00 wRVU confirmed this month" in client.post("/review/1/reopen").text
     later = client.post("/review/1/later", data={"reason": "<script>ask</script>"})
     assert "Set aside" in later.text and "&lt;script&gt;ask" in later.text
@@ -415,28 +415,39 @@ def test_review_remember_and_undo(client, project):
     assert saved.status_code == 200 and ">Yes, every time</button>" not in saved.text
     assert ">Yes, every time</button>" not in client.post("/add", data=data).text
     settings = client.get("/settings").text
-    assert "Shape" in settings and "Undo" in settings and "Z0007" in settings
+    assert "Shape" in settings and "Z0007" in settings
+    assert ">Ask me again</button>" in settings and "Undo" not in settings
+    assert "question back for future cases" in settings
     assert 'hx-post="/settings/reviews/1/undo"' in settings
-    assert ">Undo</button>" not in client.post("/settings/reviews/1/undo").text
+    assert ">Ask me again</button>" not in client.post("/settings/reviews/1/undo").text
     assert "Yes, every time" in client.post("/add", data=data).text
     assert (project[0] / "catalog/actions.csv").read_bytes() == original
 
 
-def test_guide_dismissal_survives_restart_help_stays_available(client, project):
+def test_review_has_one_help_with_or_without_an_old_dismissal(client, project):
     title = "How to review a day"
     page = client.get("/review").text
-    assert title in page and "Got it" in page
+    assert title not in page and "Got it" not in page
     assert 'href="/guide"' in page and 'href="/settings"' in page
-    assert 'href="/help"' in page
+    assert page.count(">Help</") == 1 and 'href="/help"' in page
     assert client.get("/help", follow_redirects=False).status_code == 200
-    assert title not in client.post("/settings/guide").text
+    with connect(project[1]) as db:
+        db.execute("INSERT INTO app_settings VALUES ('guide_dismissed','yes')")
     with TestClient(create_app(project[1], root=project[0])) as restarted:
-        assert title not in restarted.get("/review").text
+        assert restarted.get("/review").text == page
     client.post("/add", data=form("token mysteryword"))
     help_page = client.get("/help").text
     assert title in help_page and "Got it" not in help_page
     assert "mysteryword" not in help_page and "Z000" in help_page
     assert "Keyboard shortcuts" in help_page and "What to do" in help_page
+    for key in ("J", "K", "1", "9", "Enter", "E", "L", "Z"):
+        assert f"<kbd>{key}</kbd>" in help_page
+    assert (
+        "Yellow highlights the question. Blue shows which words go with a code."
+        in help_page
+    )
+    assert "Help at the bottom of Review" not in help_page
+    assert "choose <strong>Reopen</strong>" not in help_page
     assert "did not match a procedure." in help_page
     entry = client.get("/add").text
     assert (
@@ -484,6 +495,8 @@ def test_comparison_remember_and_undo_from_settings(client, project, decision):
     assert "First side" in settings
     assert ("Z0002" if decision == "save" else "Leave without a value") in settings
     assert 'hx-post="/settings/comparisons/1/undo"' in settings
+    assert ">Ask me again</button>" in settings and "Undo" not in settings
+    assert "question back for future cases" in settings
     assert "Choose a comparison code" not in client.post("/add", data=data).text
     assert (
         "/settings/comparisons/1/undo"
@@ -557,7 +570,7 @@ def questions(html):
 
 def checklist(html):
     return re.search(
-        r'<details class="report-checklist">\s*<summary>Report checklist</summary>(.*?)</details>',
+        r'<details class="report-checklist"[^>]*>\s*<summary>Report checklist</summary>(.*?)</details>',
         html,
         re.DOTALL,
     )[1]
@@ -587,7 +600,9 @@ def test_pair_uses_original_phrases_and_labels_not_the_absorbed_spans(client):
     assert checklist(updated).count("Record both shapes.") == 1
     assert client.post("/review/1/screening", data={"screening": "none"}).is_success
     confirmed = client.post("/review/1/confirm")
-    assert confirmed.status_code == 200 and "Reopen" in confirmed.text
+    assert (
+        confirmed.status_code == 200 and 'action="/review/1/reopen"' in confirmed.text
+    )
     assert checklist(confirmed.text).count("Record both shapes.") == 1
 
 
@@ -1399,9 +1414,8 @@ def test_daily_navigation_compact_review_and_last_used_choices(client, project):
     with connect(project[1]) as db:
         db.execute("INSERT INTO sites(name) VALUES ('Second')")
     body = client.post("/add", data={**form("Colonoscopy | token"), "site_id": 2}).text
-    assert "1 code already included" in body and '<details class="review-help">' in body
-    assert "How to review a day" in body
-    assert "How to review a day" not in client.post("/settings/guide").text
+    assert "1 code already included" in body and body.count(">Help</") == 1
+    assert "How to review a day" not in body and "Got it" not in body
     add = client.get("/add").context
     assert add["site_id"] == "2" and add["context"] == "colon"
     client.post("/add", data={**form("token"), "context": "egd", "action": "preview"})

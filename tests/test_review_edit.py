@@ -27,7 +27,7 @@ web = review_web
 
 
 def sections(page, key=1):
-    body = page.text.split(f'id="case-{key}"', 1)[1].split('class="park"', 1)[0]
+    body = page.text.split(f'id="case-{key}"', 1)[1].split('class="case-actions"', 1)[0]
     return re.split(r'(?=<div class="(?:line(?: omitted)?|editor)")', body, maxsplit=1)
 
 
@@ -136,7 +136,7 @@ def test_units_remove_and_focus_on_second_line(work, web):
     assert "data-edit-focus" in second
     after = snapshot(work)
     removed = submit(web, second, "remove")
-    assert "Undo" in removed.context["undo"]["message"]
+    assert removed.context["undo"]["message"] == "Z0002 removed."
     assert "Undo" not in sections(removed)[1]
     restored = undo(web, removed)
     assert snapshot(work) == after

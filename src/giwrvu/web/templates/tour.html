@@ -22,7 +22,7 @@
     <p><strong>Question</strong> needs an answer in yellow. <strong>Take a look</strong> needs an individual check. <strong>Ready</strong> cases can be confirmed together.</p>
     <form method="post" action="/tour/next"><button class="primary">I’ve read the cards</button></form>
   {% elif practice_card and practice_card.status=="confirmed" and tour.phase!="undo" %}
-    <p>You already confirmed this case. Choose <strong>Reopen</strong> on <a href="#case-{{ tour.target }}">the practice card</a> to try again.</p>
+    <p>You already confirmed this case. Choose <strong>Edit</strong> on <a href="#case-{{ tour.target }}">the practice card</a> to try again.</p>
   {% elif tour.step==3 %}
     {% if tour.phase=="changed" %}
       <p>See what changed on <a href="#case-{{ tour.target }}">the open card</a>. Your answers appear above the lines. The practice total is now <strong>{{ practice_card.total }}</strong>.{% if practice_card.lines|selectattr("fold")|list %} Expand <strong>already included</strong> to see what was left out of that total.{% endif %}</p>
@@ -43,7 +43,7 @@
     {% if tour.phase=="undo" and undo %}
       <p>The case counted toward the month. Choose <strong>Undo</strong> above the cards to take it back out.</p>
     {% elif tour.phase=="undo" %}
-      <p>The last Undo is no longer available. Choose <strong>Reopen</strong> on <a href="#case-{{ tour.target }}">your practice card</a> to try again.</p>
+      <p>The last Undo is no longer available. Choose <strong>Edit</strong> on <a href="#case-{{ tour.target }}">your practice card</a> to try again.</p>
     {% else %}
       <p>Check <a href="#case-{{ tour.target }}">the open card</a> and choose <strong>Confirm</strong>. Look for the change at the top of Review.</p>
     {% endif %}

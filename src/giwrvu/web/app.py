@@ -412,9 +412,6 @@ def create_app(
             snapshot = review_page(
                 db, case_id, catalog, contract=read_contract(db, settings)
             )
-            guide = not db.execute(
-                "SELECT 1 FROM app_settings WHERE name='guide_dismissed' AND value='yes'"
-            ).fetchone()
             undo = None
             if step := reviewer.history.available(db):
                 message = step.message
@@ -465,7 +462,6 @@ def create_app(
             and not desktop.demo
             and desktop.sharing.overdue(),
             partial=partial,
-            show_guide=guide,
             **snapshot,
         )
 
@@ -485,16 +481,6 @@ def create_app(
             estimate=labels.estimate(months),
             tiers=labels.TIERS,
         )
-
-    @app.post("/settings/guide")
-    def dismiss_guide(request: Request):
-        with connect(database) as db:
-            db.execute(
-                "INSERT OR REPLACE INTO app_settings VALUES ('guide_dismissed','yes')"
-            )
-        if request.headers.get("HX-Request") == "true":
-            return Response(content="")
-        return RedirectResponse("/review", 303)
 
     @app.post("/settings/export-labels")
     def export_confirmed():
@@ -697,6 +683,10 @@ def create_app(
             findings = reviewer.note(case_id, note, accepted or ())
         except ReviewError as exc:
             return PlainTextResponse(str(exc), 409)
+        if not findings and request.headers.get("HX-Request") != "true":
+            return RedirectResponse(
+                f"/review?case_id={case_id}&move=note#notes-{case_id}", 303
+            )
         return render(
             request,
             "note.html",
@@ -729,6 +719,10 @@ def create_app(
             )
         except ReviewError as exc:
             error = str(exc)
+        if not error and not findings and request.headers.get("HX-Request") != "true":
+            return RedirectResponse(
+                f"/review?case_id={case_id}&move=complexity#effort-{case_id}", 303
+            )
         with connect(database, read_only=True) as db:
             case = db.execute(
                 "SELECT details FROM cases WHERE case_id=?", (case_id,)
@@ -800,7 +794,12 @@ def create_app(
                     operation, fields["code"] = "manual", query
                 else:
                     return await run_in_threadpool(
-                        queue, request, case_id, focus=case_id, move="edit", query=query
+                        queue,
+                        request,
+                        case_id,
+                        focus=case_id,
+                        move="edit-add",
+                        query=query,
                     )
         if operation == "units" and "set_units" in fields:
             fields["units"] = fields.pop("set_units")
@@ -839,32 +838,38 @@ def create_app(
         move = "answer"
         if confirmed or operation in {"confirm_clear", "later"}:
             move = "next"
-        elif operation in {"reader_choice", "reader_audit"} and fields.get(
-            "decision"
-        ) in {"neither", "edit"}:
+        elif operation == "reopen" or (
+            operation in {"reader_choice", "reader_audit"}
+            and fields.get("decision") in {"neither", "edit"}
+        ):
             move = "edit"
-        elif operation in {"undo", "reopen", "resume"}:
+        elif operation in {"undo", "resume"}:
             move = "open"
         elif operation == "change_answer" and not error:
             move = f"change-{int(fields['index'])}"
         if error:
-            move = "error"
+            move = "later" if operation == "later" else "error"
         if editor is not None and not (operation == "undo" and error):
             action = undone.operation if operation == "undo" else operation
             panel = (
                 "modifier" if action in {"modifier_add", "modifier_remove"} else "edit"
             )
-            move = "edit" if operation == "undo" and not editor else f"{panel}-{editor}"
+            move = (
+                "edit-add"
+                if operation == "undo" and not editor
+                else f"{panel}-{editor}"
+            )
         if tour and tour.active and not error:
             tour.reviewed(case_id, operation, fields.get("units"))
-            return RedirectResponse(tour.destination, 303)
+            if operation != "reopen":
+                return RedirectResponse(tour.destination, 303)
         if not error and request.headers.get("HX-Request") != "true":
             target = f"/review?case_id={case_id}&move={move}"
-            if editor == 0 and operation == "undo":
+            if move == "edit-add":
                 target += f"#edit-{case_id}"
             elif editor is not None:
                 target += "#edit-focus"
-            elif operation in {"change_answer", "undo"}:
+            elif operation in {"change_answer", "undo", "reopen"}:
                 target += f"#case-{case_id}"
             return RedirectResponse(target, 303)
         return await run_in_threadpool(

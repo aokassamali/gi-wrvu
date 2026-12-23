@@ -163,9 +163,9 @@
   </details>
   <details class="settings-group">
     <summary id="advanced">Advanced</summary>
-    <p>Undo answers that GI Log now applies automatically.</p>
+    <p>GI Log applies these saved choices automatically. Choose Ask me again to bring the question back for future cases.</p>
   <h2 class="group">Right every time</h2>
-  <p>These entries no longer need a routine check in this log. Other questions still appear. Undo brings the check back for future cases.</p>
+  <p>These entries no longer need a routine check in this log. Other questions still appear.</p>
   {% if entries %}
   <table class="reference">
     <thead><tr><th>Procedure</th><th>Reviewed on</th><th></th></tr></thead>
@@ -182,7 +182,7 @@
         <td>
           <form method="post" action="/settings/reviews/{{ entry.review_id }}/undo"
                 hx-post="/settings/reviews/{{ entry.review_id }}/undo" hx-select="main" hx-target="main" hx-swap="outerHTML">
-            <button class="small">Undo</button>
+            <button class="small">Ask me again</button>
           </form>
         </td>
       </tr>
@@ -193,7 +193,7 @@
     <p class="panel">No saved choices yet.</p>
   {% endif %}
   <h2 class="group">Comparison codes</h2>
-  <p>Use this every time remembers a choice for a procedure and organ. Undo brings the question back for future cases.</p>
+  <p>Use this every time remembers a choice for a procedure and organ. Ask me again brings the question back for future cases.</p>
   {% if comparisons %}
   <table class="reference">
     <thead><tr><th>Procedure</th><th>Answer</th><th>Saved on</th><th></th></tr></thead>
@@ -208,7 +208,7 @@
         <td>
           <form method="post" action="/settings/comparisons/{{ entry.answer_id }}/undo"
                 hx-post="/settings/comparisons/{{ entry.answer_id }}/undo" hx-select="main" hx-target="main" hx-swap="outerHTML">
-            <button class="small">Undo</button>
+            <button class="small">Ask me again</button>
           </form>
         </td>
       </tr>

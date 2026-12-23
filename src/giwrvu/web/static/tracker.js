@@ -139,7 +139,18 @@ document.addEventListener("htmx:afterSwap", () => {
   document.querySelector(".warning, [role=alert]")?.focus();
 });
 
+function firstEditControl(card) {
+  const line = card.querySelector(".line .edit-line") || card.querySelector(".edit-line");
+  return line?.querySelector("button:enabled, input:enabled:not([hidden], [type=hidden]), summary") ||
+    card.querySelector("[data-procedure]");
+}
+
 function showPanel(card, name, toggle = false, focus = true) {
+  const later = name === "later" && card.querySelector(".park");
+  if (name === "later") {
+    if (!later) return;
+    name = "more";
+  }
   const button = card.querySelector('[data-toggle="' + name + '"]');
   if (!button) return;
   card.querySelector(".compact").open = true;
@@ -159,10 +170,15 @@ function showPanel(card, name, toggle = false, focus = true) {
     panel.hidden = control !== button || !opening;
     control.setAttribute("aria-expanded", String(!panel.hidden));
     if (control.dataset.toggle === "edit") control.textContent = panel.hidden ? "Edit" : "Done editing";
-    if (!panel.hidden && focus) {
-      panel.scrollIntoView({block: "nearest"});
-      panel.querySelector("input[name=reason], [data-procedure], button:enabled")?.focus();
-    }
+  }
+  if (!opening || !focus) return;
+  if (editing) {
+    firstEditControl(card)?.focus({preventScroll: true});
+  } else {
+    if (later) later.open = true;
+    const target = later ? later.querySelector("input[name=reason]") : card.querySelector(".case-more summary");
+    target.focus({preventScroll: true});
+    target.scrollIntoView({block: "nearest"});
   }
 }
 
@@ -212,7 +228,9 @@ document.addEventListener("keydown", event => {
     answerControls(card)[Number(key)-1]?.click();
   } else if (card && (key === "e" || key === "l")) {
     event.preventDefault();
-    showPanel(card, key === "e" ? "edit" : "later");
+    const reopen = key === "e" && card.querySelector("[data-reopen]");
+    if (reopen) reopen.click();
+    else showPanel(card, key === "e" ? "edit" : "later");
   } else if (card && key === "enter" && card.getClientRects().length &&
              !event.target.closest("button, a, summary")) {
     event.preventDefault();
@@ -316,9 +334,19 @@ document.addEventListener("click", event => {
 });
 
 let announcedUndo;
+// More can extend beyond the viewport. Keep its card actions below the sticky
+// Review heading even when the Undo message or session picker wraps.
+const reviewTop = new ResizeObserver(entries => {
+  for (const {target} of entries) {
+    target.closest("#queue")?.style.setProperty("--review-top", target.offsetHeight + "px");
+  }
+});
+
 function activateQueue() {
   const queue = document.getElementById("queue");
   if (!queue) return;
+  reviewTop.disconnect();
+  reviewTop.observe(queue.querySelector(".review-top"));
   // The live region stays outside the swapped queue. Reader polling can
   // replace the entire form without causing another announcement.
   const undo = queue.querySelector(".undo");
@@ -342,15 +370,20 @@ function activateQueue() {
   const move = queue.dataset.move;
   if (card && /^(edit|modifier)(-|$)/.test(move)) {
     openCase(card);
+    showPanel(card, "edit", false, false);
     const line = card.querySelector("[data-edit-focus]");
     const target = line?.querySelector(".modifiers[open] > summary") || line?.querySelector("input[name=units]") ||
       line?.querySelector("input:not([type=hidden]), button:enabled") ||
-      card.querySelector("[data-procedure]");
-    showPanel(card, "edit", false, false);
+      (move === "edit" ? firstEditControl(card) : card.querySelector("[data-procedure]"));
     if (!queue.querySelector("[role=alert]")) {
       target?.focus({preventScroll:true});
-      target?.scrollIntoView({block:"nearest"});
+      if (move === "edit") card.scrollIntoView({block: "start"});
+      else target?.scrollIntoView({block:"nearest"});
     }
+    return;
+  }
+  if (card && (move === "note" || move === "complexity")) {
+    card.querySelector(".case-more details[open] > summary")?.focus();
     return;
   }
   if (queue.querySelector("[role=alert]")) return;

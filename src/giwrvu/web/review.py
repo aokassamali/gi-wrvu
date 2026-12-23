@@ -577,7 +577,7 @@ def step_message(db, step, fields, *, catalog, prompts, settings):
     if op in {"remove", "units", "modifier_add", "modifier_remove"}:
         code = line["code"]
         if op == "remove":
-            return f"{code} removed. Undo brings it back"
+            return f"{code} removed"
         if op == "units":
             return f"{code} count changed to {int(fields['units'])}"
         modifier = fields["modifier"].strip().upper()

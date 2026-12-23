@@ -1,0 +1,21 @@
+{% for item in card.notices %}
+  {% set _ = card.update(question_key=item.key) %}
+  {% set plain = item.kind=="flag" %}
+  {% if plain %}<div class="notice">{% else %}
+  <details class="look" data-question="{{ item.key }}"><summary>
+  {% endif %}
+      <span>
+        {% if item.kind=="gap" or item.kind=="history" %}“{{ item.part.text }}” ·
+        {% elif item.kind=="timing" %}“{{ item.subject.phrase }}” ·
+        {% elif item.flag and item.flag.note %}“{{ item.flag.phrase }}” ·
+        {% elif item.line and card.lines|length > 1 %}{{ item.line.code }} · {% endif %}
+        {% if item.kind=="option" and item.line.current %}
+          {{ "Organ taken from your words · " if item.key=="check:assumed_site" else "Counted as " }}{{ question(item.line.attribute, item.line.variant_options, card.context).options.get(item.line.current,item.line.label) }}
+        {% else %}{{ item.title }}{% endif %}
+        {% if item.flag and item.flag.note %} {{ item.flag.note }}{% endif %}
+      </span>
+      {% if not plain %}<span>Change</span></summary>{% endif %}
+    {% include "decision.html" %}
+  {% if plain %}</div>{% else %}</details>{% endif %}
+{% endfor %}
+{% set _ = card.update(question_key=none) %}

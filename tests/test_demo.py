@@ -131,7 +131,7 @@ def test_every_demo_card_state_and_flag_use_visible_language(project):
         assert all(
             term in html
             for term in (
-                "Reopen",
+                'action="/review/10/reopen"',
                 "Start this case over",
                 "card check",
                 "card needs",
