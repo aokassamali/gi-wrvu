@@ -6,17 +6,19 @@ import re
 import shutil
 import subprocess
 import sys
+from datetime import timedelta
 from pathlib import Path
+from threading import Lock
 from typing import Annotated
 
 from fastapi import Form, Request, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
-from giwrvu.desktop import messages, sharing
+from giwrvu.desktop import launch, messages, sharing
 from giwrvu.desktop.storage import atomic
 from giwrvu.desktop.support import checks, log, report
-from giwrvu.desktop.usage import UsageLog
+from giwrvu.desktop.usage import UsageLog, now
 from giwrvu.intake import connect
 from giwrvu.privacy import identifiers
 from giwrvu.web.tour import Tour
@@ -92,13 +94,58 @@ class Desktop:
         store.usage = self.usage
         self.sharing = sharing.Sharing(store, self.preview or self.demo, self.usage)
         self.messages = messages.Outbox(store.db, disabled=self.preview or self.demo)
+        # Only an offer from the launcher blocks work.
         self.available = options.get("available")
+        # An older launcher can still be running after it updates the server.
+        self.supports_running_updates = options.get("supports_running_updates") is True
+        self.update_lock = Lock()
+        self.update_check = None
+        self.last_checked = now()
+        self.deferred_on = None
         self.message = options.get("message", "")
         self.usage_notice = ""
         self.quitting = False
         self.quit_request = quit_request
         self.reader = None
         self.step = int(self.prefs().get("desktop.step", "1"))
+
+    def can_check_updates(self):
+        return not (
+            self.demo
+            or self.preview
+            or self.quitting
+            or self.available
+            or self.deferred_on == now().astimezone().date()
+        )
+
+    @property
+    def update_offer(self):
+        if self.update_check and self.can_check_updates():
+            return self.update_check.result
+        return self.available
+
+    @property
+    def launcher_can_install(self):
+        return bool(self.available) or self.supports_running_updates
+
+    def check_updates(self, *, background):
+        with self.update_lock:
+            if not self.can_check_updates():
+                return
+            if background and now() - self.last_checked < timedelta(hours=24):
+                return
+            if not self.update_check or not self.update_check.thread.is_alive():
+                self.last_checked = now()
+                try:
+                    self.update_check = launch.ReleaseCheck(
+                        self.info["version"], launch.release_fixtures()
+                    )
+                except (OSError, RuntimeError):  # Could not start the check thread.
+                    self.update_check = None
+                    return
+            job = self.update_check
+        if not background:
+            job.wait()
 
     def take_usage_notice(self):
         notice, self.usage_notice = self.usage_notice, ""
@@ -137,6 +184,8 @@ class Desktop:
 
     def guard(self, request):
         path = request.url.path
+        if path == "/open" and (self.demo or self.preview or self.quitting):
+            return RedirectResponse("/", 303)
         if self.quitting:
             return PlainTextResponse("GI Log is reopening. Please wait.", 409)
         if (
@@ -217,16 +266,24 @@ class Desktop:
             self.quit_request()
             return response
 
+        @app.get("/open")
+        def reopen(request: Request):
+            if "hx-request" in request.headers or "x-gi-probe" in request.headers:
+                return redirect("/")
+            self.check_updates(background=False)
+            return redirect("/update" if self.update_offer else "/")
+
         @app.get("/update")
         def version(request: Request):
-            if not self.available:
+            offer = self.update_offer
+            if not offer:
                 return redirect("/")
             return render(
                 request,
                 "update.html",
                 "Update",
-                version=self.available[0],
-                changes=self.available[1],
+                version=offer[0],
+                changes=offer[1],
             )
 
         @app.get("/setup")
@@ -496,13 +553,20 @@ class Desktop:
             form = await request.form()
             self.message = ""
             if operation in ("later", "update"):
-                if not self.available:
+                if not self.update_offer:
                     return PlainTextResponse(
-                        "Updates are only available before opening the log.", 409
+                        "This update offer has closed. Open GI Log again to check for updates.",
+                        409,
                     )
-                self.available = None
                 if operation == "update":
+                    if not self.launcher_can_install:
+                        return redirect("/update")
+                    if not self.available:
+                        return restart(request, "update", recheck=True)
+                    self.available = None
                     return restart(request, "update")
+                self.available = None
+                self.deferred_on = now().astimezone().date()
                 return redirect("/")
             if operation == "auto":
                 self.save("auto", "yes" if form.get("auto") == "yes" else "no")

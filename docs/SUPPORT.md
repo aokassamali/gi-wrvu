@@ -90,7 +90,9 @@ The first opening each day saves a consistent local snapshot. GI Log keeps 14 da
 - **A working update introduced a problem** — Finish edits and save a manual backup. Under **More → Settings → This Mac** choose **Return to the previous version → Restore previous app and log**. Entries since the update will be in the safety backup only. Verify the version and data before resuming. Disable automatic updates to avoid reinstalling the same release.
 - **No window** — Quit and reopen once. Check free space and the restricted events log. Preserve the whole local support folder on the Mac. Do not delete the app data, import an unrelated backup or run a second copy of the server.
 
-The updater checks GitHub once at startup with a short timeout. It sends no case content, user ID or settings. Downloads and checks necessarily expose ordinary connection metadata such as the IP address. Release updates may fetch the source archive, locked packages, runtime and a changed reader. Inference and database work stay local. The three encrypted delivery options are described below.
+Opening GI Log checks GitHub for updates with a short timeout, even if the app is already running. After 24 hours without a check, opening a page starts one in the background. Automatic installation applies only at startup. While GI Log is running, save work in other tabs before choosing **Update now**. **Later** hides the offer until the next day or until you quit and start GI Log again.
+
+The updater sends no case content, user ID or settings. Downloads and checks necessarily expose ordinary connection metadata such as the IP address. Release updates may fetch the source archive, locked packages, runtime and a changed reader. Inference and database work stay local. The three encrypted delivery options are described below.
 
 ## Encrypted feedback
 

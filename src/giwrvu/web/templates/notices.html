@@ -13,8 +13,11 @@
   </section>
 {% endif %}
 {% if ms %}{% include "medicare_status.html" %}{% endif %}
-{% if not ask_usage and not (ms and ms.checking) %}
-  {% if ms and ms.ask_licence and path not in ["/settings", "/setup"] %}
+{% if not ask_usage and not (ms and ms.checking) and path != "/update" %}
+  {% set offer = desktop.update_offer %}
+  {% if offer %}
+    <p role="status">GI Log {{ offer[0] }} is ready. <a href="/update">See what changed</a></p>
+  {% elif ms and ms.ask_licence and path not in ["/settings", "/setup"] %}
     <form class="bar" method="post" action="/desktop/medicare/later">
       <span><a href="/settings#medicare-files">Review the Medicare licence</a> to enable automatic downloads.</span>
       <input type="hidden" name="digest" value="{{ ms.digest }}">

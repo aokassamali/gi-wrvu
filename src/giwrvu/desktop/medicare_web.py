@@ -111,13 +111,16 @@ def register(app, render, reviewer, desktop):
                 "/desktop/update",
             }
             and job.lock.locked()
+            and (request.url.path != "/desktop/update" or desktop.launcher_can_install)
         ):
             return PlainTextResponse(
                 "Medicare files are being checked. Try again when the check finishes.",
                 409,
             )
+        # Only the startup offer held the Medicare job back.
+        resume = request.url.path == "/desktop/later" and desktop.available
         response = await call_next(request)
-        if request.url.path == "/desktop/later" and response.status_code == 303:
+        if resume and response.status_code == 303:
             job.start()
         return response
 

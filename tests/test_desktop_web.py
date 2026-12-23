@@ -1,10 +1,15 @@
 """Exercise the installed pages with isolated data and offline services."""
 
 import json
+from datetime import UTC, datetime, timedelta
+from threading import Event
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
+from test_web import form
 
+from giwrvu.desktop import launch, updates
 from giwrvu.desktop.storage import Store
 from giwrvu.desktop.web import Desktop
 from giwrvu.intake import connect
@@ -53,14 +58,228 @@ def client(store, **options):
     return TestClient(create_app(store.db, desktop=state))
 
 
-def test_open_only_update_and_resume_wizard(appdir):
+SAVE_FIRST = "Save anything you are typing in another GI Log tab first."
+QUIT_FIRST = (
+    "To install it, save anything you are typing, right-click GI Log in the Dock "
+    "and choose Quit. Wait 15 seconds, then open GI Log again."
+)
+READY = 'GI Log v0.12.0 is ready. <a href="/update">See what changed</a>'
+
+
+def test_open_while_running_offers_update_without_blocking_work(appdir):
+    with client(appdir, supports_running_updates=True) as web:
+        web.post("/desktop/auto", data={"auto": "yes"})
+        assert web.get("/add").is_success
+        (appdir.home / "latest.json").write_text(
+            json.dumps({"tag_name": "v0.12.0", "body": "Friendlier buttons"})
+        )
+        page = web.get("/open")
+        assert page.url.path == "/update" and "Friendlier buttons" in page.text
+        assert SAVE_FIRST in page.text and READY not in page.text
+        assert "Update now</button>" in page.text and QUIT_FIRST not in page.text
+        assert not (appdir.home / "request.json").exists()
+        assert web.app.state.desktop.medicare._eligible()
+        with web.app.state.desktop.medicare.lock:
+            assert web.post("/desktop/update").status_code == 409
+        saved = web.post("/add", data=form("token"))
+        assert saved.url.path == "/review" and READY in saved.text
+        with connect(appdir.db) as db:
+            assert db.execute("SELECT raw_text FROM cases").fetchone()[0] == "token"
+
+
+def test_old_launcher_shows_quit_steps_and_cannot_restart_for_running_offer(appdir):
+    (appdir.home / "latest.json").write_text('{"tag_name":"v0.12.0"}')
+    with client(appdir) as web:
+        page = web.get("/open")
+        assert page.url.path == "/update" and QUIT_FIRST in page.text
+        assert "Update now" not in page.text and SAVE_FIRST not in page.text
+        assert "Later</button>" in page.text and "/desktop/update" not in page.text
+        assert READY in web.get("/review").text
+        response = web.post("/desktop/update", follow_redirects=False)
+        assert response.status_code == 303 and response.headers["location"] == "/update"
+        with web.app.state.desktop.medicare.lock:
+            assert web.post("/desktop/update").url.path == "/update"
+        assert not (appdir.home / "request.json").exists()
+        assert QUIT_FIRST in web.get("/update").text
+        assert web.post("/desktop/later").url.path == "/setup"
+        assert READY not in web.get("/review").text
+
+
+@pytest.mark.parametrize("options", [{}, {"supports_running_updates": True}])
+def test_startup_offer_works_with_either_launcher(appdir, options):
+    with client(appdir, available=["v0.12.0", "New buttons"], **options) as web:
+        page = web.get("/").text
+        assert (
+            "Update now saves a backup first." in page and "Update now</button>" in page
+        )
+        assert QUIT_FIRST not in page and SAVE_FIRST not in page
+        assert web.post("/desktop/update").is_success
+        assert json.loads((appdir.home / "request.json").read_text()) == {
+            "operation": "update"
+        }
+
+
+def test_open_without_update_goes_home_silently(appdir, monkeypatch):
+    with client(appdir) as web:
+
+        def home():
+            response = web.get("/open", follow_redirects=False)
+            assert response.status_code == 303 and response.headers["location"] == "/"
+            assert "Welcome" in web.get("/").text
+
+        home()  # No local answer (offline).
+        (appdir.home / "latest.json").write_text('{"tag_name":"v0.11.0"}')
+        home()
+
+        def broken(*args):
+            raise RuntimeError("unexpected response")
+
+        monkeypatch.setattr(updates, "available", broken)
+        home()
+        monkeypatch.setattr(launch, "Thread", Mock(side_effect=RuntimeError))
+        home()
+        assert not web.app.state.desktop.message
+
+
+def test_open_timeout_ignores_late_answer_and_shares_the_pending_check(
+    appdir, monkeypatch
+):
+    finish = Event()
+    calls = []
+
+    def slow(*args):
+        calls.append(args)
+        finish.wait(1)
+        return "v0.12.0", "Too late"
+
+    monkeypatch.setattr(updates, "available", slow)
+    monkeypatch.setattr(launch, "CHECK_TIMEOUT", 0.05)
+    with client(appdir) as web:
+        try:
+            for _ in range(2):
+                response = web.get("/open", follow_redirects=False)
+                assert (
+                    response.status_code == 303 and response.headers["location"] == "/"
+                )
+            assert len(calls) == 1
+        finally:
+            finish.set()
+        web.app.state.desktop.update_check.thread.join(1)
+        assert READY not in web.get("/add").text
+
+
+def test_later_hides_update_until_local_midnight_or_full_start(appdir, monkeypatch):
+    now = datetime.now(UTC).astimezone().replace(hour=23, minute=59)
+    monkeypatch.setattr("giwrvu.desktop.web.now", lambda: now)
+    (appdir.home / "latest.json").write_text('{"tag_name":"v0.12.0"}')
+    with client(appdir) as web:
+        start_medicare = Mock()
+        monkeypatch.setattr(web.app.state.desktop.medicare, "start", start_medicare)
+        assert web.get("/open").url.path == "/update"
+        later = web.post("/desktop/later", follow_redirects=False)
+        assert later.status_code == 303 and later.headers["location"] == "/"
+        start_medicare.assert_not_called()
+        assert READY not in web.get("/review").text
+        assert web.get("/open").url.path == "/setup"
+        assert web.get("/update").url.path == "/setup"
+        now += timedelta(minutes=1)
+        assert READY in web.get("/review").text
+        assert web.get("/open").url.path == "/update"
+        web.post("/desktop/later")
+    with client(appdir) as web:
+        assert web.get("/open").url.path == "/update"
+
+
+def test_daily_update_check_is_off_request_and_respects_notices(appdir, monkeypatch):
+    now = datetime.now(UTC)
+    monkeypatch.setattr("giwrvu.desktop.web.now", lambda: now)
+    started, finish = Event(), Event()
+    calls = []
+
+    def check(*args):
+        calls.append(args)
+        started.set()
+        if finish.wait(1):
+            return "v0.12.0", "New buttons"
+
+    monkeypatch.setattr(updates, "available", check)
+    with client(appdir) as web:
+        state = web.app.state.desktop
+        now += timedelta(hours=24) - timedelta(seconds=1)
+        web.get("/review")
+        now += timedelta(seconds=1)
+        for headers in ({"HX-Request": "true"}, {"X-GI-Probe": "1"}):
+            web.get("/add", headers=headers)
+            web.get("/open", headers=headers)
+        web.get("/desktop/medicare/status")
+        assert not calls
+        try:
+            assert READY not in web.get("/review").text
+            assert started.wait(1)
+            assert READY not in web.get("/add").text
+        finally:
+            finish.set()
+        state.update_check.thread.join(1)
+        assert READY in web.get("/review").text
+        assert len(calls) == 1
+
+        job = state.medicare
+        job.state.update(digest="terms", missing=["2027Q1"])
+        state.sharing.consent.write_text("yes")
+        usage = web.get("/review").text
+        assert "Share future usage with Asad?" in usage and READY not in usage
+        web.post("/sharing/usage", data={"choice": "no"})
+        with job.lock:
+            busy = web.get("/review").text
+            assert "Checking Medicare files" in busy and READY not in busy
+        notice = web.get("/review").text
+        assert notice.index("Medicare files are missing") < notice.index(READY)
+        assert (
+            "Review the Medicare licence" not in notice and "Start tour" not in notice
+        )
+        page = web.get("/update").text
+        assert "New buttons" in page and QUIT_FIRST in page
+        web.post("/desktop/later")
+        deferred = web.get("/review").text
+        assert READY not in deferred and "Review the Medicare licence" in deferred
+        assert "Start tour" not in deferred
+        job.state.update(decision="decline")
+        assert "Start tour" in web.get("/review").text
+        assert len(calls) == 1
+
+
+@pytest.mark.parametrize("mode", ["demo", "preview", "quitting"])
+def test_no_update_checks_outside_active_log(appdir, monkeypatch, mode):
+    calls = []
+    monkeypatch.setattr(updates, "available", lambda *args: calls.append(args))
+    with client(appdir, **{mode: True}) as web:
+        state = web.app.state.desktop
+        state.quitting = mode == "quitting"
+        state.last_checked -= timedelta(hours=24)
+        response = web.get("/open", follow_redirects=False)
+        assert response.status_code == 303 and response.headers["location"] == "/"
+        web.get("/review")
+        assert not calls
+
+
+def test_open_only_update_and_resume_wizard(appdir, monkeypatch):
     with client(appdir, available=["v0.12.0", "Friendlier buttons"]) as web:
+        start_medicare = Mock()
+        monkeypatch.setattr(web.app.state.desktop.medicare, "start", start_medicare)
         start = web.get("/")
         assert "Friendlier buttons" in start.text and "Later" in start.text
+        assert SAVE_FIRST not in start.text
         assert web.post("/add").status_code == 409
         assert "Welcome" in web.post("/desktop/later").text
+        start_medicare.assert_called_once_with()
         assert web.post("/desktop/setup", data={"step": 2}).url.path == "/setup"
-        assert web.post("/desktop/update").status_code == 409
+        for url in ("/desktop/update", "/desktop/later"):
+            closed = web.post(url)
+            assert closed.status_code == 409
+            assert (
+                closed.text
+                == "This update offer has closed. Open GI Log again to check for updates."
+            )
     with client(appdir) as web:
         assert "What to paste" in web.get("/").text
         for step in [3, 4, 5, 6, 7, 8]:
