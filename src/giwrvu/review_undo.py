@@ -119,6 +119,7 @@ class Step:
     after: dict[int, Case] = field(default_factory=dict)
     saved: list = field(default_factory=list)
     message: str = ""
+    editor: int | None = None  # Original line ID, or zero for the Add box.
 
     def capture(self, db, row):
         self.before[row["case_id"]] = Case.capture(db, row)
@@ -173,7 +174,7 @@ class History:
     def record(self, review, operation, fields):
         # Serialize publication with commit so two windows cannot reorder steps.
         with self.lock:
-            step = Step(operation)
+            step = Step(operation, editor=fields.pop("editor", None))
             with connect(review.database) as db:
                 db.execute("BEGIN IMMEDIATE")
                 table = SAVED.get(operation)
@@ -238,7 +239,7 @@ class History:
                             "SELECT 1 FROM cases WHERE case_id=?", (case_id,)
                         ).fetchone()
                     ):
-                        return {}
+                        return None
                     raise ReviewError("That step is no longer available to undo.")
                 self._check_token(token)
                 for key, expected in step.after.items():
@@ -266,4 +267,4 @@ class History:
             self.steps.pop()
             for older, key, restored in predecessors:
                 older.after[key] = restored
-            return previous
+            return step

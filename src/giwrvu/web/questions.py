@@ -1,6 +1,9 @@
 """Arrange the engine's controls on a Review card. No coding decisions here."""
 
-from giwrvu.engine.choices import OPTION_FLAGS, acknowledgements
+import json
+
+from giwrvu.engine.check import PAIR_MODIFIERS
+from giwrvu.engine.choices import OPTION_FLAGS, acknowledgements, unlisted
 from giwrvu.engine.resolve import flag_message
 
 PLAIN = {
@@ -17,7 +20,13 @@ PLAIN = {
 }
 
 
-def prepare(card, result):
+def _editable(line):
+    return not line["dropped"] or bool(
+        line["ask_site"] or line["ask_lesion"] or line["written"]
+    )
+
+
+def prepare(card, result, catalog, state):
     """Keep each decision attached to its original source, even for included codes."""
     questions, notices = [], []
     covered = set()
@@ -27,6 +36,34 @@ def prepare(card, result):
     if card["status"] == "confirmed":
         card.update(questions=[], notices=[], needs=0)
         return
+    answers = {
+        tuple(path): index
+        for index, answer in enumerate(card["answers"])
+        for path, *_ in answer["changes"]
+    }
+    variants = {path[1] for path in answers if path[0] == "variants"}
+    screening = card["colon"] and not result.screening and ("screening",) not in answers
+    if screening:
+        card["screening_line"] = next(
+            (
+                line["review_key"]
+                for line in card["lines"]
+                if not line["dropped"]
+                and any(
+                    r.family == "colon"
+                    for r in catalog.actions.get(line["action_id"], ())
+                )
+            ),
+            None,
+        )
+        card["edit_screening"] = True
+        card["edit_risk"] = (
+            card["risks"]
+            and card["screening"] == "medicare"
+            and card["risk"]
+            and ("risk",) not in answers
+        )
+    written = {item["action_id"]: item for item in card.get("manual_actions", [])}
 
     def add(key, kind, subject=None, **info):
         item = dict(key=key, kind=kind, subject=subject or card["subject"], **info)
@@ -75,6 +112,23 @@ def prepare(card, result):
     for line in card["lines"]:
         subject = line["subject"]
         keys = {f["key"] for f in line["flags"]}
+        source = line["source"]
+        line["written"] = written.pop(line["action_id"], None)
+        line["editable"] = _editable(line)
+        # A typed code has no action to look up, but the catalog can still
+        # identify it as unlisted. Keep the original manual record intact.
+        line["unlisted"] = unlisted(catalog, line) or (
+            line["action_id"] == "manual"
+            and any(
+                row.unlisted and row.code == line["code"]
+                for rows in catalog.actions.values()
+                for row in rows
+            )
+        )
+        line["origins"] = {
+            mod: _origin(line, mod, answers, state, catalog)
+            for mod in line["modifiers"]
+        }
         if line["hospital_modifiers"]:
             amount = line["agreed_wrvu"]
             if amount is None:
@@ -113,10 +167,16 @@ def prepare(card, result):
             if line["choose_variant"] and not line["dropped"]
             else set()
         )
-        if changes:
+        if changes and source not in variants:
             key = min(changes, key=lambda k: (k not in blocking, k))
             add(key, "option", subject, line=line, title="Counted as " + line["label"])
             covered.update(changes)
+            variants.add(source)
+        if line["variant_options"] and not line["dropped"] and source not in variants:
+            attr = line["attribute"]
+            if not line.get("ask_" + attr) and attr != "risk":
+                line["edit_variant"] = True
+            variants.add(source)
         if line["comparison"] and not line["dropped"]:
             if line["needs_comparison"]:
                 add(
@@ -126,7 +186,7 @@ def prepare(card, result):
                     line=line,
                     title=flag_message("needs:unlisted"),
                 )
-            else:
+            elif ("comparisons", line["review_key"], "comparator") not in answers:
                 add(
                     "comparator",
                     "comparison",
@@ -136,6 +196,11 @@ def prepare(card, result):
                 )
         for flag in line["flags"]:
             key = flag["key"]
+            if key == "check:edited" or (
+                key == "check:separate_service" and line["origin"] == "edited"
+            ):
+                covered.add(key)
+                continue
             if key in {
                 "check:count_and_duct",
                 "check:debris_found",
@@ -163,15 +228,13 @@ def prepare(card, result):
                 title = flag["message"]
             if key == "check:separate_service":
                 mod = next(
-                    (
-                        m
-                        for m in line["modifiers"]
-                        if m in {"59", "XS", "XE", "XU", "XP"}
-                    ),
+                    (m for m in line["modifiers"] if m in PAIR_MODIFIERS),
                     None,
                 )
-                if mod:
-                    title = f"We added {mod} because these were separate."
+                if not mod:
+                    covered.add(key)
+                    continue
+                title = f"We added {mod} because these were separate."
             if key == "check:variant":
                 title = "Counted as " + line["label"]
             add(
@@ -187,6 +250,7 @@ def prepare(card, result):
         if line["dropped"] and line["included_by"]:
             line["fold"] = True
 
+    card["unplaced"] = list(written.values())
     if card.get("audit"):
         add("check:reader_audit", "audit", title=PLAIN["check:reader_audit"])
     for flag in card["flags"]:
@@ -211,3 +275,166 @@ def prepare(card, result):
     card["level"] = "needs" if questions or card.get("waiting") else result.group
     if card["status"] == "draft":
         card["group"] = card["level"]
+
+
+def _origin(line, mod, answers, state, catalog):
+    """Use the recorded edit, answer or default. An edited line can have all three."""
+    key, source = line["review_key"], line["source"]
+    if state.get("edits", {}).get(key, {}).get("modifiers", {}).get(mod):
+        return "Entered during review", None
+    if any(
+        r.code == line["code"] and r.modifier == mod
+        for r in catalog.actions.get(line["action_id"], ())
+    ):
+        return "From the code", None
+    index = None
+    if mod in {"PT", "33"}:
+        index = answers.get(("screening",))
+    elif mod in {"52", "53"}:
+        index = answers.get(("attempts", source))
+        if index is None:
+            index = answers.get(
+                ("pending_exam", "decision"), answers.get(("incomplete",))
+            )
+    elif mod in PAIR_MODIFIERS:
+        links = json.loads(line.get("links") or "{}")
+        paths = []
+        for a, b in links.get("check:separate_service", []) + links.get(
+            "saved_default", []
+        ):
+            left, right = a.split("/")[0], b.split("/")[0]
+            # Two units of one action share its duct, site and lesion answers.
+            if left == right:
+                continue
+            for x, y in ((left, right), (right, left)):
+                paths.append(("inclusions", x, y, "decision"))
+                paths.extend(
+                    ("attributes", x, attr) for attr in ("duct", "lesion", "site")
+                )
+        if key.split("/")[-1] != "0":
+            paths.append(("attributes", source, "count"))
+        index = max((answers[p] for p in paths if p in answers), default=None)
+    if index is not None:
+        return "From your answer", index
+    if line["by_default"]:
+        return "Added by your default", None
+    return ("From your words" if line["phrases"] else "Added by GI Log"), None
+
+
+def focus_change(card, move, step):
+    """Follow the same source through a rerun, even when all line IDs change."""
+    kind, _, number = move.partition("-")
+    if not number.isdecimal() or len(number) > 18:
+        return
+    before = step.before[card["id"]] if step and step.key == card["id"] else None
+    if kind == "change" and before and step.operation == "change_answer":
+        state = json.loads(before.row["review_state"])
+        if int(number) < len(state.get("answers", [])):
+            _revisit(card, int(number), state)
+    elif kind in {"edit", "modifier"}:
+        old = (
+            {str(row["line_id"]): row["review_key"] for row in before.lines}
+            if before
+            else {}
+        )
+        active = [line for line in card["lines"] if not line["dropped"]]
+        target = next(
+            (
+                line
+                for line in card["lines"]
+                if str(line["line_id"]) == number
+                or line["review_key"] == old.get(number)
+            ),
+            None,
+        )
+        if number == "0":
+            target = next(
+                (line for line in active if line["review_key"] not in old.values()),
+                None,
+            )
+        if target and not target["editable"]:
+            target = active[0] if active else None
+        if target:
+            target["focus"] = kind
+
+
+def _answer_path(item):
+    """Identify the part of review_state that this choice answers."""
+    kind = item["kind"]
+    line = item.get("line", {})
+    source = line.get("source")
+    if kind == "gap":
+        return "gaps", str(item["part"]["start"])
+    if kind == "history":
+        return "today", item["part"]["start"]
+    if kind == "timing":
+        return ("attempts" if item["subject"]["attempt"] else "sp_today"), item[
+            "subject"
+        ]["source"]
+    if kind == "missing":
+        return "attributes", item["action"]["source"]
+    if kind == "inclusion":
+        return (
+            "inclusions",
+            item["pair"]["line_key"].split("/")[0],
+            item["pair"]["target"],
+        )
+    if kind in {"count", "duct", "sweep"}:
+        return "attributes", source, "debris_found" if kind == "sweep" else kind
+    if kind == "option":
+        return "variants", source
+    if kind == "comparison":
+        return "comparisons", line["review_key"]
+    if kind == "flag":
+        return "accepted", line.get("review_key", "case"), item["key"]
+    return (
+        {
+            "exam": "pending_exam",
+            "reading": "reader_choice",
+            "audit": "reader_audit",
+            "held": "held_defaults",
+        }.get(kind, kind),
+    )
+
+
+def _revisit(card, index, state):
+    """Put the newly available question in the space left by its answer."""
+    paths = set()
+    for path, _, old in state["answers"][index]["changes"]:
+        if path[0] in {"today", "sp_today", "omit"}:
+            # Each such answer appended a single entry to a list.
+            key = "attributes" if path[0] == "omit" else path[0]
+            paths.add((key, state[path[0]][len(old or [])]))
+        elif path[0] == "accepted" and path[-1] == "flags":
+            for flag in set(state["accepted"][path[1]]["flags"]) - set(old or []):
+                paths.add(("accepted", path[1], flag))
+        else:
+            paths.update(tuple(path[:n]) for n in range(1, len(path) + 1))
+    for group in (card["questions"], card["notices"]):
+        for item in group:
+            if _answer_path(item) in paths:
+                group.remove(item)
+                card["questions"].insert(0, item)
+                card.update(changing=item, change_index=index)
+                return
+    # A choice originally offered only in Edit has no outstanding question.
+    if ("screening",) in paths and card.get("edit_screening"):
+        card.update(
+            edit_screening=False, changing={"kind": "screening"}, change_index=index
+        )
+        return
+    for line in card["lines"]:
+        source = line["source"]
+        for field, kind, path in (
+            ("edit_variant", "option", ("variants", source)),
+            ("ask_site", "site", ("attributes", source, "site")),
+            ("ask_lesion", "lesion", ("attributes", source, "lesion")),
+        ):
+            if line.get(field) and path in paths:
+                line[field] = False
+                line["editable"] = _editable(line)
+                card.update(
+                    changing={"kind": kind, "line": line, "subject": line["subject"]},
+                    change_index=index,
+                )
+                return

@@ -5,23 +5,33 @@
   {% if card.later_reason %}<p>Set aside · {{ card.later_reason }}</p>{% endif %}
   <p class="private-note"{% if not card.note %} hidden{% endif %}>Private note · <span>{{ card.note }}</span></p>
   {% if editable %}
-    {% for answer in card.answers %}
-      {% set answer_index=loop.index0 %}
-      <div class="answer-row"><span>{{ answer.label }}</span>
-        {% call post(card,"change_answer") %}<button name="index" value="{{ answer_index }}" class="link">Change</button>{% endcall %}
-      </div>
+    {% for answer_index in range(card.answers|length + 1) %}
+      {% if card.changing and card.change_index == answer_index %}
+        {% set item = card.changing %}
+        {% set _ = card.update(question_key=item.key) %}
+        <div class="ask">{% include "decision.html" %}</div>
+        {% set _ = card.update(question_key=none) %}
+      {% endif %}
+      {% if not loop.last %}
+        {% set answer = card.answers[answer_index] %}
+        <div class="answer-row" id="answer-{{ card.id }}-{{ answer_index }}"><span>{{ answer.label }}</span>
+          {% call post(card,"change_answer") %}<button name="index" value="{{ answer_index }}" class="link">Change</button>{% endcall %}
+        </div>
+      {% endif %}
     {% endfor %}
-    {% for item in card.questions %}
+    {% for item in card.questions if item is not sameas card.changing %}
       {% set _ = card.update(question_key=item.key) %}
-      <div class="ask"{% if not loop.first %} hidden{% endif %}>
+      <div class="ask"{% if card.changing or not loop.first %} hidden{% endif %}>
         {% if card.questions|length + card.answers|length > 1 %}<div class="q-number">Question {{ loop.index + card.answers|length }} of {{ card.questions|length + card.answers|length }}</div>{% endif %}
         {% include "decision.html" %}
       </div>
     {% endfor %}
     {% for item in card.notices %}
       {% set _ = card.update(question_key=item.key) %}
-      <details class="look" data-question="{{ item.key }}">
-        <summary>
+      {% set plain = item.kind=="flag" %}
+      {% if plain %}<div class="notice">{% else %}
+      <details class="look" data-question="{{ item.key }}"><summary>
+      {% endif %}
           <span>
             {% if item.kind=="gap" or item.kind=="history" %}“{{ item.part.text }}” ·
             {% elif item.kind=="timing" %}“{{ item.subject.phrase }}” ·
@@ -32,10 +42,9 @@
             {% else %}{{ item.title }}{% endif %}
             {% if item.flag and item.flag.note %} {{ item.flag.note }}{% endif %}
           </span>
-          <span>Change</span>
-        </summary>
+          {% if not plain %}<span>Change</span></summary>{% endif %}
         {% include "decision.html" %}
-      </details>
+      {% if plain %}</div>{% else %}</details>{% endif %}
     {% endfor %}
     {% set _ = card.update(question_key=none) %}
   {% else %}
@@ -43,15 +52,18 @@
   {% endif %}
   {% if card.extent %}<p class="subtle">Extent reached · {{ card.extent }}</p>{% endif %}
   {% if not card.lines %}<p>No lines to review.</p>{% endif %}
+  {% if editable and (card.unplaced or (card.edit_screening and not card.screening_line)) %}
+    {% with line=none %}{% include "edit_line.html" %}{% endwith %}
+  {% endif %}
   {% for folded in (false, true) %}
     {% set shown_lines = card.lines|selectattr("fold","equalto",folded)|list %}
     {% if shown_lines %}
-      {% if folded %}<details class="included"><summary>{{ shown_lines|length }} code{{ 's' if shown_lines|length!=1 }} already included</summary>{% endif %}
+      {% if folded %}<details class="included"{% if editable and shown_lines|selectattr("editable")|first %} data-editable open{% endif %}><summary>{{ shown_lines|length }} code{{ 's' if shown_lines|length!=1 }} already included</summary>{% endif %}
       {% for line in shown_lines %}
       <div class="line{% if line.dropped %} omitted{% endif %}" data-lines="{{ line.line_id }}" tabindex="0">
         <div><span class="label">{{ line.label }}</span>
           <div class="code-number">{{ line.code }}{% for mod in line.modifiers %}-{% if mod in guidebook.modifiers %}<a href="/guide#{{ guidebook.modifiers[mod] }}">{{ mod }}</a>{% else %}{{ mod }}{% endif %}{% endfor %}{% if line.units!=1 %} × {{ line.units }}{% endif %}
-          {% if line.by_default %} · Added by your default{% elif line.origin=="edited" %} · Entered during review{% elif not line.phrases %} · From the procedure type{% endif %}
+          {% if line.origin=="edited" %} · Entered during review{% elif line.by_default %} · Added by your default{% elif not line.phrases %} · From the procedure type{% endif %}
           {% if line.dropped %}{% set inclusion = guidebook.inclusion(line.drop_reason) %} · {% if inclusion %}<a href="/guide#{{ inclusion }}">{{ line.why }}</a>{% else %}{{ line.why }}{% endif %}{% if line.included_by %} ({{ line.included_by }}){% endif %}{% endif %}
           {% if line.agreed_on %} · Agreed value, entered {{ line.agreed_on }}{% endif %}
           {% if line.comparator_code %} · Comparator {{ line.comparator_code }}{% endif %}
@@ -59,16 +71,7 @@
           {% if line.sweep_note %}<div class="subtle">{{ line.sweep_note }}</div>{% endif %}
         </div>
         {% if not line.dropped %}<span class="amount">{{ line.credit }}</span>{% endif %}
-        {% if editable and not line.dropped %}
-        <div class="unit-edit">
-          {% call post(card,"units",line=line) %}
-            <button aria-label="Fewer {{ line.code }}" name="units" value="{{ line.units-1 }}"{% if line.units<=1 %} disabled{% endif %}>−</button>
-            <span>{{ line.units }}</span>
-            <button aria-label="More {{ line.code }}" name="units" value="{{ line.units+1 }}">+</button>
-          {% endcall %}
-          {% call post(card,"remove",line=line) %}<button class="danger">Remove</button>{% endcall %}
-        </div>
-        {% endif %}
+        {% if editable and line.editable %}{% include "edit_line.html" %}{% endif %}
       </div>
       {% endfor %}
       {% if folded %}</details>{% endif %}
@@ -103,7 +106,7 @@
   {% if card.shared_family and guidebook.family %}<a class="total" href="/guide#{{ guidebook.family }}">{{ card.total }}</a>{% else %}<span class="total">{{ card.total }}</span>{% endif %}
   {% if editable %}
     <button type="button" data-toggle="later" aria-controls="later-{{ card.id }}" aria-expanded="false">Later</button>
-    <button type="button" data-toggle="edit" aria-controls="edit-{{ card.id }}" aria-expanded="false">Edit</button>
+    <button type="button" data-toggle="edit" aria-controls="edit-{{ card.id }}" aria-expanded="{{ 'true' if card.editing else 'false' }}">{{ 'Done editing' if card.editing else 'Edit' }}</button>
   {% endif %}
   <button type="button" data-toggle="more" aria-controls="more-{{ card.id }}" aria-expanded="false">More ▾</button>
   {% if editable %}

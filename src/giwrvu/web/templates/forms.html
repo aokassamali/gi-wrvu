@@ -2,6 +2,7 @@
 <form class="choice {{ css }}" method="post" action="/review/{{ card.id }}/{{ operation }}"
     hx-post="/review/{{ card.id }}/{{ operation }}" hx-target="#queue" hx-swap="outerHTML">
   <input type="hidden" name="revision" value="{{ card.revision }}">
+  {% if card.editor is defined and card.editor is not none %}<input type="hidden" name="editor" value="{{ card.editor }}">{% endif %}
   {% if desktop and not desktop.usage.disabled and card.question_key %}<input type="hidden" name="question_key" value="{{ card.question_key }}">{% endif %}
   {% if line %}<input type="hidden" name="line_id" value="{{ line.line_id }}">{% endif %}
   {% if source %}<input type="hidden" name="source" value="{{ source }}">{% endif %}
@@ -13,6 +14,14 @@
 {% macro pick(card, operation, part=None) -%}
   {% call post(card, operation, start=part.start if part else None) %}
     <input type="hidden" name="action">
+    <noscript>
+      <select name="action" aria-label="Pick a procedure" required>
+        <option value="">Pick a procedure</option>
+        {% for entries in picker.groups.values() %}{% for entry in entries %}
+          <option value="{{ entry.id }}">{{ entry.label }}</option>
+        {% endfor %}{% endfor %}
+      </select><button>Pick a procedure</button>
+    </noscript>
     <button type="button" class="small" data-picker data-context="{{ card.context or '' }}"
       {% if part %}data-suggestions="{{ picker.suggestions(part.text, card.context)|join(' ') }}"
       data-all="{{ picker.suggestions(part.text, none)|join(' ') }}"{% endif %}>{{ "Pick a procedure" if operation == "pick" else "Add action" }}</button>

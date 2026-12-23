@@ -186,12 +186,16 @@ class Review:
         return verdict.group
 
     def undo(self, token, case_id=None):
-        restored = self.history.undo(self.database, token, case_id)
-        if self.usage_log:
-            for key, case in restored.items():
+        step = self.undo_step(token, case_id)
+        return step.key if step else None
+
+    def undo_step(self, token, case_id=None):
+        step = self.history.undo(self.database, token, case_id)
+        if step and self.usage_log:
+            for key, case in step.after.items():
                 if case.row["status"] == "confirmed":
                     self.usage_log.case(key, "case_undone")
-        return next(iter(restored), None)
+        return step
 
     def refresh_references(self, db, quarters=None, releases=()):
         """Use the same transaction as the new tables or contract selection."""

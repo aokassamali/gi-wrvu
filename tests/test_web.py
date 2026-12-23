@@ -76,6 +76,7 @@ def project(tmp_path):
         "Shape notes,The most extensive service wins on one lesion,Blue rectangle.,\n"
         "Marks,59 or XS: two shapes,Orange triangle.,Try a square.\n"
         "Marks,52 and 53: other shapes,Green dot.,\n"
+        "Marks,22: extra shapes,Blue dot.,\n"
         "Marks,PT and 33: more shapes,Red dot.,\n"
         "Marks,51: another shape,Purple dot.,\n"
         "Marks,26: outline,Black dot.,\n"
@@ -307,9 +308,8 @@ def test_review_has_targeted_controls_and_catalog_search(client):
         "Reduced",
         "Discontinued",
         "Looks right",
-        "Enter a code or modifier",
-        "Add a procedure",
-        "Enter code",
+        "Add a procedure or code",
+        "Another modifier",
     ):
         assert item in page
     assert 'data-context="ercp"' in page
@@ -1204,6 +1204,7 @@ def test_agreed_credit_units_flags_subtotal_and_confirmation_snapshot(client, pr
     assert "Agreed value, entered 2098-12-17" in preview.text
     page = client.post("/add", data=form("round tile"))
     assert "Agreed value, entered 2098-12-17" in page.text
+    assert "Unlisted codes take no modifiers" in page.text
     assert "Comparator Z0003" in page.text and "Which number?" not in page.text
     line = tile(project)
     assert "check:unreviewed" in line["reasons"]

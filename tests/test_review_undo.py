@@ -3,6 +3,7 @@
 import json
 import re
 import sqlite3
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -68,12 +69,57 @@ def undo(web, page, **kwargs):
     )
 
 
+def submit(web, html, operation, *, key=1, hx=False, **values):
+    """Use the posted form's revision, line, source and editing context."""
+    url = f"/review/{key}/{operation}"
+    forms = re.findall(f'<form [^>]*action="{url}".*?</form>', html, re.DOTALL)
+    candidates = []
+    for markup in forms:
+        hidden = dict(re.findall(r'type="hidden" name="(\w+)" value="([^"]*)"', markup))
+        if all(
+            f'name="{k}"' in markup and hidden.get(k, str(v)) == str(v)
+            for k, v in values.items()
+        ):
+            candidates.append(hidden)
+    # Count presets and a typed count can submit the same line and revision.
+    assert candidates and all(fields == candidates[0] for fields in candidates)
+    fields = candidates[0]
+    return web.post(
+        url, data=fields | values, headers={"HX-Request": "true"} if hx else {}
+    )
+
+
+def stored_case(work, key):
+    log, total = snapshot(work)
+    for item in log["case_lines"]:
+        item.pop("line_id")  # New allocations are local to each database.
+    return (
+        log["cases"],
+        log["case_lines"],
+        log["case_readings"],
+        corrections(work, key),
+        total,
+    )
+
+
 def check_step(work, web, key, operation, expected="", **fields):
     before = snapshot(work)
     previous = corrections(work, key)
     revision = row(work, key)["revision"]
-    page = web.post(f"/review/{key}/{operation}", data=fields)
+    # Compare the rendered route with the original Review operation on the same log.
+    baseline = replace(work, database=work.database.with_name("before.sqlite3"))
+    with connect(work.database) as db, connect(baseline.database) as copy:
+        db.backup(copy)
+    baseline.change(key, operation, **fields)
+    route, data = operation, fields
+    if operation == "manual":
+        route, data = "add", {"query": fields["code"]}
+    html = web.get(f"/review?case_id={key}").text
+    if operation == "add":
+        html = submit(web, html, "add", key=key, query=fields["action"]).text
+    page = submit(web, html, route, key=key, **data)
     assert page.is_success
+    assert stored_case(work, key) == stored_case(baseline, key)
     assert page.context["undo"] and page.text.count("data-undo") == 1
     assert expected in page.context["undo"]["message"]
     assert snapshot(work) != before
@@ -94,13 +140,15 @@ def check_step(work, web, key, operation, expected="", **fields):
         ("hazy", "colon", "not_procedure", {"start": 0}),
         ("sp emr | snare", "colon", "today", {"start": 0}),
         ("pin", "ercp", "details", {"source": "ercp_stent_place@0", "count": 2}),
-        ("shape", "eus", "variant", {"source": "shape@0", "variant": "limited"}),
+        ("pin", "ercp", "details", {"source": "ercp_stent_place@0", "duct": "biliary"}),
         (
-            "timer",
-            "egd",
-            "sedation",
-            {"source": "timer@0", "decision": "self", "minutes": 15},
+            "triangle | token",
+            "colon",
+            "details",
+            {"source": "piece@11", "lesion": "blue"},
         ),
+        ("shape", "eus", "variant", {"source": "shape@0", "variant": "limited"}),
+        ("timer", "egd", "sedation", {"source": "timer@0", "decision": "team"}),
         ("choice", "egd", "omit", {"source": "choose@0"}),
         ("ERCP | failed cannulation", "ercp", "exam_choice", {"decision": "reduced"}),
         ("ERCP | PD leak", "ercp", "held_defaults", {"decision": "no"}),
@@ -121,7 +169,22 @@ def test_timing(work, web, operation):
         for a in json.loads(row(work, key)["details"])
         if a["action_id"] == "colon_emr"
     )
-    check_step(work, web, key, operation, source=source, decision="yes")
+    check_step(
+        work,
+        web,
+        key,
+        operation,
+        source=source,
+        **({"decision": "yes"} if attempt else {}),
+    )
+
+
+def test_provider_then_minutes(work, web):
+    key = add(work, "timer", "egd")
+    fields = {"source": "timer@0", "decision": "self"}
+    check_step(work, web, key, "sedation", **fields)
+    work.change(key, "sedation", **fields)
+    check_step(work, web, key, "sedation", minutes="15", **fields)
 
 
 def test_answers_use_the_option_label_and_never_echo_free_text(work, web):
@@ -148,15 +211,8 @@ def test_answers_use_the_option_label_and_never_echo_free_text(work, web):
         line_id=line(work, key, "ercp_stone_removal")["line_id"],
     )
     key = add(work, "ERCP | failed cannulation", "ercp")
-    check_step(
-        work,
-        web,
-        key,
-        "incomplete",
-        "Extent",
-        decision="reduced",
-        extent="violet marker",
-    )
+    work.change(key, "exam_choice", decision="reduced")
+    check_step(work, web, key, "incomplete", "Extent", extent="violet marker")
     page = web.post(
         f"/review/{key}/incomplete",
         data={"decision": "reduced", "extent": "violet marker"},
@@ -167,9 +223,10 @@ def test_answers_use_the_option_label_and_never_echo_free_text(work, web):
 def test_line_edits_and_change_answer(work, web):
     key = add(work, "token")
     work.change(key, "screening", screening="other")
-    check_step(work, web, key, "change_answer", index=0)
+    check_step(work, web, key, "change_answer", index="0")
     check_step(work, web, key, "reset")
     item = line(work, key)["line_id"]
+    check_step(work, web, key, "units", line_id=item, units="2")
     check_step(work, web, key, "remove", "Z0002 removed", line_id=item)
     check_step(work, web, key, "modifier_add", line_id=item, modifier="XS")
     work.change(key, "modifier_add", line_id=item, modifier="XS")
@@ -198,6 +255,7 @@ def test_future_choices_restore_related_drafts_and_saved_items(work, web):
     }
     check_step(work, web, key, "comparison", **fields)
     work.change(key, "comparison", **fields)
+    work.change(key, "change_answer", index="0")
     check_step(
         work,
         web,

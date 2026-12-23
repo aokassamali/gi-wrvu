@@ -36,7 +36,7 @@
     {% if tour.phase=="reset" %}
       <p>The count changed. Choose <strong>Start this case over</strong> in <a href="#more-{{ tour.target }}">More</a> to restore the original count.</p>
     {% else %}
-      <p>On <a href="#case-{{ tour.target }}">this practice card</a>, open <strong>Edit</strong>. Under <strong>Enter a code or modifier</strong>, change Units to 2 and choose <strong>Save</strong> beside it.</p>
+      <p>On <a href="#case-{{ tour.target }}">this practice card</a>, open <strong>Edit</strong>. Use <strong>+</strong> beside the count to change it to 2.</p>
       <noscript><p>The editor is already expanded when scripts are off.</p></noscript>
     {% endif %}
   {% elif tour.step==5 %}

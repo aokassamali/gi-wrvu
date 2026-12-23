@@ -39,6 +39,7 @@ from giwrvu.preferences import (
     save_coding_defaults,
 )
 from giwrvu.refdata.fee_schedule import DATABASE_PATH
+from giwrvu.refdata.ncci import CODE
 from giwrvu.review import Review, ReviewError
 from giwrvu.settings import PROJECT_ROOT, load_settings
 from giwrvu.web.credentials import register_credentials
@@ -46,6 +47,7 @@ from giwrvu.web.guide import Guide
 from giwrvu.web.help import Help
 from giwrvu.web.hospital import register_hospital
 from giwrvu.web.month import register_month
+from giwrvu.web.questions import focus_change
 from giwrvu.web.review import (
     LEVELS,
     PROCEDURES,
@@ -55,7 +57,7 @@ from giwrvu.web.review import (
     step_message,
 )
 from giwrvu.web.visits import register_visits
-from giwrvu.web.wording import FLAGS, UNKNOWN, Picker, Prompts
+from giwrvu.web.wording import FLAGS, MODIFIER_NAMES, UNKNOWN, Picker, Prompts
 
 WEB = Path(__file__).parent
 TEMPLATES = Jinja2Templates(directory=WEB / "templates")
@@ -226,6 +228,7 @@ def create_app(
                 },
                 question=prompts,
                 guidebook=guidebook,
+                modifier_names=MODIFIER_NAMES,
                 picker=picker,
                 no_match=FLAGS["needs:unmapped"].sentence,
                 levels=LEVELS,
@@ -402,15 +405,13 @@ def create_app(
             return Response(headers={"HX-Redirect": target})
         return RedirectResponse(target, 303)
 
-    def queue(request, case_id, *, error="", focus=None, move=""):
+    def queue(request, case_id, *, error="", focus=None, move="", query=None):
         partial = request.headers.get("HX-Request") == "true"
         with reviewer.history.lock, connect(database) as db:
             db.execute("BEGIN")
             snapshot = review_page(
                 db, case_id, catalog, contract=read_contract(db, settings)
             )
-            for card in snapshot["cards"]:
-                card["checklist"] = prompts.checklist(card["asked"])
             guide = not db.execute(
                 "SELECT 1 FROM app_settings WHERE name='guide_dismissed' AND value='yes'"
             ).fetchone()
@@ -423,8 +424,18 @@ def create_app(
                 undo = {
                     "id": step.key,
                     "token": step.token,
-                    "message": message.rstrip(".") + ".",
+                    "message": message
+                    if message.endswith("?")
+                    else message.rstrip(".") + ".",
                 }
+            for card in snapshot["cards"]:
+                card["checklist"] = prompts.checklist(card["asked"])
+                if card["id"] == focus and card["status"] != "confirmed":
+                    card["editing"] = move.partition("-")[0] in {"edit", "modifier"}
+                    focus_change(card, move, step)
+                    if query is not None:
+                        card["matches"] = picker.matches(query, card["context"])
+                        card["query"] = query
         cards = snapshot["cards"]
         pending = [c for c in cards if c["status"] != "confirmed"]
         next_id = pending[0]["id"] if pending else None
@@ -776,15 +787,33 @@ def create_app(
     async def change(request: Request, case_id: int, operation: str):
         form = await request.form()
         fields = {k: v for k, v in form.items() if isinstance(v, str)}
+        editor = fields.pop("editor", "")
+        editor = int(editor) if editor.isdecimal() and len(editor) <= 18 else None
+        if operation == "add" and "query" in fields:
+            query = fields.pop("query").strip()
+            if not fields.get("action"):
+                if CODE.fullmatch(query.upper()) and (
+                    not query.isalpha()
+                    or "code" in fields
+                    or not picker.matches(query, None)
+                ):
+                    operation, fields["code"] = "manual", query
+                else:
+                    return await run_in_threadpool(
+                        queue, request, case_id, focus=case_id, move="edit", query=query
+                    )
+        if operation == "units" and "set_units" in fields:
+            fields["units"] = fields.pop("set_units")
         error = ""
         confirmed = False
         try:
             if operation == "undo":
-                case_id = await run_in_threadpool(
-                    reviewer.undo, fields.get("undo", ""), case_id
+                undone = await run_in_threadpool(
+                    reviewer.undo_step, fields.get("undo", ""), case_id
                 )
-                if case_id is None:
+                if undone is None:
                     return RedirectResponse("/review", 303)
+                case_id, editor = undone.key, undone.editor
             elif operation == "confirm_clear":
                 await run_in_threadpool(
                     reviewer.confirm_clear, case_id, int(fields.get("expected", ""))
@@ -794,7 +823,12 @@ def create_app(
                 for reserved in ("operation", "case_id", "self"):
                     fields.pop(reserved, None)
                 confirmed = await run_in_threadpool(
-                    reviewer.change, case_id, operation, revision=revision, **fields
+                    reviewer.change,
+                    case_id,
+                    operation,
+                    revision=revision,
+                    editor=editor,
+                    **fields,
                 )
         except ReviewError as exc:
             error = str(exc)
@@ -811,14 +845,26 @@ def create_app(
             move = "edit"
         elif operation in {"undo", "reopen", "resume"}:
             move = "open"
+        elif operation == "change_answer" and not error:
+            move = f"change-{int(fields['index'])}"
         if error:
             move = "error"
+        if editor is not None and not (operation == "undo" and error):
+            action = undone.operation if operation == "undo" else operation
+            panel = (
+                "modifier" if action in {"modifier_add", "modifier_remove"} else "edit"
+            )
+            move = "edit" if operation == "undo" and not editor else f"{panel}-{editor}"
         if tour and tour.active and not error:
             tour.reviewed(case_id, operation, fields.get("units"))
             return RedirectResponse(tour.destination, 303)
         if not error and request.headers.get("HX-Request") != "true":
             target = f"/review?case_id={case_id}&move={move}"
-            if operation == "undo":
+            if editor == 0 and operation == "undo":
+                target += f"#edit-{case_id}"
+            elif editor is not None:
+                target += "#edit-focus"
+            elif operation in {"change_answer", "undo"}:
                 target += f"#case-{case_id}"
             return RedirectResponse(target, 303)
         return await run_in_threadpool(

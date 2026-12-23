@@ -4,7 +4,7 @@ import csv
 import re
 from dataclasses import dataclass
 
-MODIFIERS = re.compile(r"\b(?:59|XS|51|52|53|26|PT|33|B1|B2)\b")
+MODIFIERS = re.compile(r"\b(?:59|XS|51|52|53|22|26|PT|33|B1|B2)\b")
 PLAIN = "The plain exam is included"
 EXTENSIVE = "The most extensive service wins on one lesion"
 FAMILY = "Why two codes do not add up to their sum"

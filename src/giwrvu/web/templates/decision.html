@@ -34,9 +34,8 @@
     {% if subject.attempt %}<p>Whether an attempted step can be reported is with the coding team.</p>{% endif %}
   {% else %}
     {{ about([subject]) }}
-    {% call post(card,"sp_today",source=subject.source) %}<button>Looks right</button>{% endcall %}
-    {% call post(card,"sp_always",source=subject.source) %}<button>Yes, every time</button>{% endcall %}
-    <button type="button" data-edit> Edit </button>
+    {% call post(card,"sp_today",source=subject.source) %}<button class="link">Looks right</button>{% endcall %}
+    {% call post(card,"sp_always",source=subject.source) %}<button class="link">Yes, every time</button>{% endcall %}
   {% endif %}
 {% elif kind == "missing" %}
   {% set action = item.action %}
@@ -102,6 +101,10 @@
   <details><summary>Another count</summary>
     {% call post(card,"details",source=line.source) %}{{ entry(subject,"count","Count",True,ask=false) }}{% endcall %}
   </details>
+{% elif kind in ("site", "lesion") %}
+  {% call post(card,"details",source=line.source) %}
+    {{ entry(subject,kind,kind|capitalize if card.editor else line.code ~ " · " ~ kind|capitalize,ask=false) }}
+  {% endcall %}
 {% elif kind == "duct" %}
   {% call post(card,"details",source=line.source) %}{{ options([subject],"duct",{"biliary":"Biliary","pancreatic":"Pancreatic"}) }}{% endcall %}
 {% elif kind == "sweep" %}
@@ -117,7 +120,7 @@
   {% endcall %}
 {% elif kind == "flag" %}
   {% if item.flag %}{% for subjects in item.flag.pairs %}<div class="pair" {{ targets(subjects) }}>{{ about(subjects) }}</div>{% endfor %}{% endif %}
-  {% if item.key in card.blocking %}
+  {% if item.key in card.blocking or item is sameas card.changing %}
     <div class="decision-title" {{ targets([subject]) }}>{{ about([subject]) }}<strong>{{ item.title }}</strong></div>
   {% endif %}
   {% if item.key == "check:diagnosis_only" %}
@@ -126,12 +129,14 @@
     {% if item.acknowledge %}
       {% call post(card,"looks_right",line=line) %}
         <input type="hidden" name="flag" value="{{ item.key.partition(':')[2] }}">
-        <button>Looks right</button>
+        <button class="link">Looks right</button>
       {% endcall %}
     {% endif %}
     {% if item.key=="check:unreviewed" and line and line.remember %}
-      {% call post(card,"always",line=line) %}<button>Yes, every time</button>{% endcall %}
+      {% call post(card,"always",line=line) %}<button class="link">Yes, every time</button>{% endcall %}
     {% endif %}
-    <button type="button" data-edit>Edit</button>
+    {% if item.key in card.blocking and not item.acknowledge %}
+      <button type="button" data-edit>Edit</button>
+    {% endif %}
   {% endif %}
 {% endif %}
