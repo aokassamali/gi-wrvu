@@ -1,6 +1,6 @@
-{% macro topic(page, match=false, first=false) %}
-<details class="howto"{% if not match %} id="{{ page.id }}"{% endif %}{% if first %} open{% endif %}>
-  <summary>{{ page.title }}{% if match %} <small>{{ page.kind }}</small>{% endif %}</summary>
+{% macro topic(page, match=false) %}
+<details class="howto"{% if not match %} id="{{ page.id }}"{% endif %}>
+  <summary>{{ page.title }}{% if page.kind == "Guide" %} <small>Guide</small>{% endif %}</summary>
   <div>
     {% if page.steps %}
       <ol>
@@ -38,18 +38,18 @@
   </form>
   {% if asked_text is not none %}
     <section id="results" aria-labelledby="results-heading">
-      {% if matches %}
-        <h2 id="results-heading">Best matches</h2>
-        {% for page in matches %}{{ topic(page, true, loop.first) }}{% endfor %}
+      {% if asked_text %}
+        <h2 id="results-heading">Closest pages</h2>
+        {% for page in matches %}{{ topic(page, true) }}{% endfor %}
+        {% if guide_match %}{{ topic(guide_match, true) }}{% endif %}
+        <h2>Not what you need?</h2>
+        <form action="/help/feedback" method="post">
+          <input type="hidden" name="question" value="{{ asked_text }}">
+          <button>Send this question to Asad</button>
+          <p class="subtle">Opens a draft for you to check. Nothing is sent yet.</p>
+        </form>
       {% else %}
-        <h2 id="results-heading">I don't have a page for that.</h2>
-        {% if desktop %}
-          <form action="/help/feedback" method="post">
-            <input type="hidden" name="question" value="{{ asked_text }}">
-            <button>Send this question to Asad</button>
-            <p class="subtle">Opens a draft for you to check. Nothing is sent yet.</p>
-          </form>
-        {% else %}<p>You can ask Asad through Give feedback on the installed Mac.</p>{% endif %}
+        <h2 id="results-heading">Enter a question.</h2>
       {% endif %}
     </section>
   {% endif %}

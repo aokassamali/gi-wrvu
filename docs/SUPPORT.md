@@ -210,9 +210,9 @@ To customize these thresholds, use the `[feedback_check]` section of [the exampl
 
 ## Help and the practice tour
 
-Use **Help** beside **Give feedback**. Ask in your own words or open a task by group. The original Guide, keyboard shortcuts and case messages are below the tasks. Billing questions use the Guide. Your coding team has the final say.
+Use **Help** beside **Give feedback**. Describe what happened or ask how to do something. Under **Closest pages**, open any of the three titles to read the steps. The closest match comes first. Even an unfamiliar question gets three suggestions. A matching Guide entry appears below them. You can also browse tasks by group, then read the Guide, keyboard shortcuts and case messages. Your coding team has the final say.
 
-Questions stay out of page addresses, logs and storage. If there is no good match, **Send this question to Asad** opens a draft. Check the wording and remove patient information before choosing **Send to Asad**. The normal identifier check still runs. The demo cannot send.
+Search runs on this Mac. Questions stay out of page addresses, logs and storage. Under **Not what you need?**, choose **Send this question to Asad** to open a draft. Check the wording and remove patient information before choosing **Send to Asad**. The normal identifier check still runs. The demo cannot send.
 
 Choose **Start tour** in Help, at the end of Setup or on Review. **No thanks** hides the Review invitation permanently. Starting a fresh tour replaces any previous practice entries. Look for **Demo** and **Practice values** before adding anything. Always use made-up examples.
 
@@ -226,6 +226,8 @@ Choose **Start tour** in Help, at the end of Setup or on Review. **No thanks** h
 **End tour** lets you leave early. Choose **Resume tour** in Help to continue. **Start over** replaces only the practice log. Neither the demo nor the preview collects usage.
 
 Edit task text in `src/giwrvu/web/howto.csv`. Separate steps with `|` and put button names in square brackets. Restart to load edits. The Help checks open all 41 task links on a temporary installation. Use the installed app for Medicare imports and past-month recalculation.
+
+Ask uses up to two word and phrase matches, then fills the remaining places by comparing the question with task titles, search words and made-up questions in `src/giwrvu/web/howto_samples.csv`. The columns are `question` and `pages`. Separate alternative task IDs with `|`. Run `uv run --offline --locked pytest -q -s tests/test_help.py` to see how often each search finds the expected page when the test leaves out the question being asked.
 
 ## Preview the Mac screens on Linux
 

@@ -281,7 +281,7 @@ The app also teaches as it goes, because coding is not taught in training and sh
 
 **Help** beside **Give feedback** opens the question box, the practice tour, tasks by group and the existing Guide. Keep the old Guide links and entries intact. The editable task list lives in `src/giwrvu/web/howto.csv`. It explains how to use the app. Billing explanations come from the Guide.
 
-**Ask how to** uses a local form submission and an in-memory index of task titles and search words, Guide entries and case messages. Allow spelling slips and short forms. Show up to three good matches in place. Keep the question out of addresses, storage and logs. When there is no good match, **Send this question to Asad** opens an unsent feedback draft. Sending still needs her decision and the identifier check.
+**Ask how to** uses a local form submission and an in-memory index of task titles, search words and made-up questions. Each non-empty question shows three different tasks under **Closest pages**, best first and closed until opened. Show a matching Guide entry below them when available. Keep the question out of addresses, storage and logs. Under every set of results, **Send this question to Asad** opens an unsent feedback draft. Sending still needs her decision and the identifier check.
 
 Offer the eight-step tour at the end of Setup, on Help and on Review for an existing installation. **No thanks** dismisses the Review offer. Start in a separate practice log with made-up cases and practice values. Keep the current step in the demo folder. She can go back, skip, leave and resume, or start over with a fresh practice log. Return her to the screen she came from. The preview supports the same steps. Neither mode records usage or sends anything.
 
