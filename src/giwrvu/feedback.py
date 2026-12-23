@@ -9,13 +9,14 @@ import sqlite3
 import subprocess
 import sys
 from collections import Counter
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from urllib.parse import quote
 
 from nacl.public import PrivateKey, SealedBox
 
 from giwrvu import labels
+from giwrvu.desktop import messages
 from giwrvu.desktop.sharing import RECIPIENT, REPOSITORY
 from giwrvu.privacy import identifiers
 
@@ -135,7 +136,7 @@ def ingest(db, row):
     return True
 
 
-def summary(rows, phrases, reports):
+def summary(rows, phrases, reports, message_count):
     print("New case versions", len(rows))
     for field in ("outcome", "tier"):
         counts = Counter(r[field] for r in rows)
@@ -171,6 +172,47 @@ def summary(rows, phrases, reports):
     for context, phrase, action, held in phrases:
         print(json.dumps([context, phrase, action]), "· holdout" if held else "")
     print("New problem reports", reports)
+    print("New messages", message_count)
+
+
+@contextmanager
+def inbox(folder):
+    with closing(sqlite3.connect(folder / "feedback.sqlite3")) as db:
+        db.executescript(
+            (Path(__file__).parent / "migrations/feedback.sql").read_text()
+        )
+        yield db
+
+
+def unique_keys(pairs):
+    data = dict(pairs)
+    if len(data) != len(pairs):
+        raise ValueError
+    return data
+
+
+def read_messages(root, show_case):
+    def display(value):
+        print("".join(c if c.isprintable() else " " for c in value))
+
+    with inbox(directory(root)) as db:
+        for (payload,) in db.execute(
+            "SELECT payload FROM messages ORDER BY rowid DESC"
+        ):
+            msg = json.loads(payload)
+            case = msg["attachment"]
+            status = "Case attached" if case else "No case attached"
+            display(
+                f"{msg['created_at'][:10]} · {msg['page']} · {msg['version']} · {status}"
+            )
+            display(msg["text"])
+            if show_case and case:
+                display(f"Case {case['reference']} · {case['text']}")
+                display(f"First reading · {json.dumps(case['first_reading'])}")
+                if "second_reading" in case:
+                    display(f"Second reading · {json.dumps(case['second_reading'])}")
+            print()
+    return 0
 
 
 def pull(root):
@@ -178,16 +220,16 @@ def pull(root):
     box = SealedBox(read_key(root))
     rows = []
     reports = 0
+    message_count = 0
     failed = 0
-    with closing(sqlite3.connect(folder / "feedback.sqlite3")) as db:
-        db.executescript(
-            (Path(__file__).parent / "migrations/feedback.sql").read_text()
-        )
+    with inbox(folder) as db:
         seen = {r[0] for r in db.execute("SELECT sha FROM received")}
         before = db.execute("SELECT coalesce(max(rowid),0) FROM phrases").fetchone()[0]
         for sha, sealed in incoming(seen):
             try:
                 plain = box.decrypt(sealed)
+                added = []
+                new_message = 0
                 with db:
                     if plain.startswith(b"PK\x03\x04"):
                         dest = folder / (
@@ -198,21 +240,30 @@ def pull(root):
                                 f.write(plain)
                             reports += 1
                     else:
-                        added = [r for r in json.loads(plain) if ingest(db, r)]
-                        rows.extend(added)
+                        data = json.loads(plain, object_pairs_hook=unique_keys)
+                        if isinstance(data, list):
+                            added = [r for r in data if ingest(db, r)]
+                        else:
+                            messages.validate(data)
+                            new_message = db.execute(
+                                "INSERT OR IGNORE INTO messages VALUES (?,?)",
+                                (data["id"], json.dumps(data)),
+                            ).rowcount
                     db.execute("INSERT OR IGNORE INTO received VALUES (?)", (sha,))
+                rows.extend(added)
+                message_count += new_message
             except Exception:  # noqa: BLE001 - Never display untrusted plaintext or exception values.
                 failed += 1
         phrases = db.execute(
             "SELECT * FROM phrases WHERE rowid>?", (before,)
         ).fetchall()
-    summary(rows, phrases, reports)
+    summary(rows, phrases, reports, message_count)
     if failed:
         print(f"Could not open {failed} deliveries. Kept for retry.", file=sys.stderr)
     return int(bool(failed))
 
 
-def command(root, task):
+def command(root, task, *, show_case=False):
     mask = os.umask(0o077)
     try:
         if task == "keygen":
@@ -220,6 +271,8 @@ def command(root, task):
             print("Public recipient", RECIPIENT.read_text().strip())
             print("Public SHA-256", digest)
             return 0
+        if task == "messages":
+            return read_messages(root, show_case)
         return pull(root)
     except FileExistsError:
         print("Key or pin already exists. Nothing overwritten.", file=sys.stderr)

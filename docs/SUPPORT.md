@@ -58,11 +58,21 @@ The first opening each day saves a consistent local snapshot. GI Log keeps 14 da
 - **A working update introduced a problem** — Finish edits and save a manual backup. Under **More → Settings → This Mac** choose **Return to the previous version → Restore previous app and log**. Entries since the update will be in the safety backup only. Verify the version and data before resuming. Disable automatic updates to avoid reinstalling the same release.
 - **No window** — Quit and reopen once. Check free space and the restricted events log. Preserve the whole local support folder on the Mac. Do not delete the app data, import an unrelated backup or run a second copy of the server.
 
-The updater checks GitHub once at startup with a short timeout. It sends no case content, user ID or settings. Downloads and checks necessarily expose ordinary connection metadata such as the IP address. Release updates may fetch the source archive, locked packages, runtime and a changed reader. Inference and database work stay local. The only feedback uploads are the two encrypted paths below.
+The updater checks GitHub once at startup with a short timeout. It sends no case content, user ID or settings. Downloads and checks necessarily expose ordinary connection metadata such as the IP address. Release updates may fetch the source archive, locked packages, runtime and a changed reader. Inference and database work stay local. The three encrypted delivery options are described below.
 
 ## Encrypted feedback
 
-Case sharing starts off. **Send to Asad** only sends the problem ZIP she requests. Before using either path, check what the hospital permits and keep patient information out. The identifier check can miss names or other details. Keep the app’s folder, the receiving checkout and backups off cloud drives.
+Case sharing starts off. She can send a message or a one-time technical report with case sharing off. Before using any option, check what the hospital permits and keep patient information out. The identifier check can miss names or other details. Keep the app’s folder, the receiving checkout and backups off cloud drives.
+
+### Give feedback
+
+Choose **Give feedback** on any installed screen. Describe a problem or suggestion in up to 2,000 characters. GI Log includes the screen name, version, time of the message and a random message ID. It leaves out the address and any filters. The technical report remains separate and still accepts only its limited support vocabulary.
+
+Remove any record numbers, long numbers or full dates the app highlights. If ordinary words were mistaken for a name, check the box for each occurrence. Editing the message clears those confirmations. GI Log keeps the text in the form while you correct it and saves nothing until the checks pass.
+
+On an open Review card, **Give feedback on this case** offers **Attach this case**. Leave it unchecked to send just the message. Checking it adds that case’s original text, first reading, second reading if available and random reference. Service date, site, private note, duration, codes and financial values stay out. Any identifier warning on the case blocks the attachment, even if you cleared it during intake. You can still send your message alone.
+
+**More → Settings → Help → My feedback** lists the newest messages first. **Sent** means the encrypted upload succeeded. **Waiting** means the message is on the Mac. Use **Send now** to retry or **Delete** to remove a waiting message. If sending needs setup, follow the link to **This Mac → Sharing** and save the token as described below. You can leave sharing off. GI Log retries waiting messages when it opens, when a token is saved and when you send another message. The demo requires you to leave first. The temporary preview lets you try the form without saving or sending.
 
 ### Set up once, in order
 
@@ -82,6 +92,15 @@ uv run --locked giwrvu feedback pull
 ```
 
 The command reads the private branch through GitHub CLI, fetches unseen encrypted files and decrypts locally. It keeps a deduplicated SQLite inbox in `private/feedback/feedback.sqlite3` and unopened technical ZIPs in `private/feedback/problem-*.zip`. The database stores each distinct case version once. Counts are for new versions, so a correction received later counts as a new version. “First” and “second” compare the displayed Done sets with the final written actions. Check the holdout flag on cases and saved phrases before using anything for development.
+
+For messages, `pull` prints only the new count. Duplicate message IDs are ignored. In a private terminal, read the local messages with the first command. Use the second only when you need to see the attached cases.
+
+```sh
+uv run --locked giwrvu feedback messages
+uv run --locked giwrvu feedback messages --case
+```
+
+Each entry shows its date, screen, app version, message and whether it has an attachment. The receiver checks the message format and identifiers again, allowing possible names only in the message she cleared. Attachments stay with their messages and never enter the confirmed case table.
 
 Each delivery uses a fresh [libsodium sealed box](https://doc.libsodium.org/public-key_cryptography/sealed_boxes) via PyNaCl. The private key never goes on the sending Mac. The repository sees encrypted contents, a random filename, upload time, account and file size. Access to the repository matters because anyone with the public key can construct a sealed message. Keep its writers restricted. The receiver never executes incoming files or extracts ZIP contents.
 
