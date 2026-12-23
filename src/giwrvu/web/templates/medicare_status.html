@@ -1,9 +1,12 @@
-{% set ms = desktop.medicare.status() %}
-{% if desktop.medicare.lock.locked() %}
+{% if ms is not defined %}{% set ms = desktop.medicare.status() %}{% endif %}
+{% if ms.checking %}
   <p role="status" class="subtle" hx-get="/desktop/medicare/status" hx-trigger="load delay:2s" hx-swap="outerHTML">Checking Medicare files…</p>
 {% else %}
-  {% if ms.updated %}
-    <p role="status">Medicare files updated for {{ ms.period }}{% if ms.release and ms.selected != ms.release %} · {{ ms.release }} loaded. Totals still use {{ ms.selected }}. <a href="/settings#contract">Choose release</a>{% endif %}</p>
+  {% if ms.notice and title != "Settings" %}
+    <p role="status">Medicare files updated for {{ ms.period }}</p>
+  {% endif %}
+  {% if ms.release and ms.selected != ms.release %}
+    <p role="status">{{ ms.release }} loaded. Totals still use {{ ms.selected }}. <a href="/settings#contract">Choose release</a></p>
   {% endif %}
   {% if ms.unavailable %}
     <p role="status">Medicare has already replaced the files for {{ ms.unavailable }}. Checks for that quarter are unavailable from the site.</p>

@@ -42,7 +42,10 @@
       </section>
     {% endif %}
     {% if desktop and desktop.message %}<p class="panel" role="status">{{ desktop.message }}</p>{% endif %}
-    {% if desktop and desktop.medicare and not desktop.available and title!="Medicare files" %}{% include "medicare_status.html" %}{% endif %}
+    {% if desktop and desktop.medicare and not desktop.available and title!="Medicare files" %}
+      {% set ms = desktop.medicare.status(opened=request.method=="GET" and "hx-request" not in request.headers and "x-gi-probe" not in request.headers) %}
+      {% include "medicare_status.html" %}
+    {% endif %}
     {% if desktop and demo %}<form method="post" action="/desktop/demo"><button>Leave demo</button></form>{% endif %}
     {% block content %}{% endblock %}</main>
 </body>

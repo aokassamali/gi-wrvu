@@ -233,6 +233,10 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
     tasks.add_parser("keygen")
     tasks.add_parser("pull")
     tasks.add_parser(
+        "check",
+        help="Pull feedback and send a counts-only Windows notification if needed.",
+    )
+    tasks.add_parser(
         "usage", help="Summarize received usage without showing individual events."
     )
     messages = tasks.add_parser(

@@ -26,7 +26,9 @@ The folder route also works offline. Choose **Open reference folder**. Place the
 
 **Validation.** GI Log checks archive paths, expansion, table names, columns, periods and row counts before replacing tables. Counts must fall between 75% and 125% of the preceding quarter, or the existing quarter for a revision with no prior quarter available. The first set has to pass all structural checks and contain data. You can keep working during the load. GI Log checks that earlier tables carried forward match row for row. It refreshes the safety backup and case checks if the log changes before the switch. A failed load keeps the previous tables. Automatic downloads are temporary. Files you selected remain yours.
 
-**After loading.** Check **My setup → Contract → Fee schedule release** against the hospital's choice. Each case uses its service quarter for checks. A new release leaves the existing fee selection in place. Changing the release rechecks all drafts and set-aside cases. Changing just the credit mode rechecks affected drafts and set-aside cases. The Medicare section shows the impact of revisions on confirmed work. Keep all, apply selected changes or apply all. Changed pair or unit checks reopen selected cases for review.
+**After loading.** The next page shows which quarter was updated. You can read it again under **Settings → This Mac → Medicare files**. Messages about missing files, choosing a release and reviewing changes stay visible while they apply.
+
+Check **My setup → Contract → Fee schedule release** against the hospital's choice. Each case uses its service quarter for checks. A new release leaves the existing fee selection in place. Changing the release rechecks all drafts and set-aside cases. Changing just the credit mode rechecks affected drafts and set-aside cases. The Medicare section shows the impact of revisions on confirmed work. Keep all, apply selected changes or apply all. Changed pair or unit checks reopen selected cases for review.
 
 **Past months.** A change to the selected release leaves saved visits and confirmed case amounts alone. Reopening a case from Review or the Medicare revisions screen uses the current settings. To change saved prices without recoding, use **My setup → Recalculate past months**. Choose a release and credit months, including both months of a split case. Check the old and new totals and the difference before confirming. To undo, use **This Mac → Restore from a backup** and choose the corresponding `before-` copy. Restoring replaces the whole log, including any later edits.
 
@@ -151,6 +153,57 @@ Each delivery uses a fresh [libsodium sealed box](https://doc.libsodium.org/publ
 If Review says **No cases shared in 14 days**, choose **Check Sharing**. This appears only with sharing on and eligible confirmed cases waiting. The 14 days start at the most recent opt-in or successful case receipt, whichever came later. A retry or a separate feedback message does not restart the count. The demo and preview never show the reminder.
 
 If **Sharing is paused** appears, confirm the network, repository name, visibility, token scope and expiry. GI Log checks for a private repo before every upload and refuses redirects. **Try again** retries now. Opening the app again also retries unacknowledged confirmed versions. A sender that lost the response may upload a duplicate, which the receiver discards. A report is only sent on demand. Use **Save problem ZIP** if a report cannot be delivered.
+
+### Daily check on the maintainer's Windows PC
+
+Use the existing WSL2 checkout with the receiving key in `private/feedback/`. Keep the key there. The check runs locally and uses the same authenticated GitHub CLI as `feedback pull`. There is no cloud job. You can run it by hand at any time. A simultaneous pull or check waits its turn.
+
+1. In that checkout in WSL, verify the GitHub login and [Windows interoperability](https://learn.microsoft.com/en-us/windows/wsl/filesystems#run-windows-tools-from-linux). Check that Windows notifications are on for Windows PowerShell. Use the existing environment or run `uv sync --locked` to prepare it. Run the following commands. The check needs network access to the private inbox.
+
+   ```sh
+   gh auth status
+   command -v powershell.exe
+   .venv/bin/giwrvu feedback check
+   ```
+
+2. Still at the checkout root in WSL, generate the **Add arguments** field for this Windows account. Copy the single line it prints. This supplies the actual [distribution, Linux user and directory](https://learn.microsoft.com/en-us/windows/wsl/basic-commands) and invokes the installed command directly. It needs no interactive shell setup. If you move the checkout, regenerate the line.
+
+   ```sh
+   python3 - <<'PY'
+   import os, pwd
+   from pathlib import Path
+   def quote(value):
+       return "'" + str(value).replace("'", "''") + "'"
+   distro = quote(os.environ["WSL_DISTRO_NAME"])
+   user = quote(pwd.getpwuid(os.getuid()).pw_name)
+   root = Path.cwd()
+   exe = quote(root / ".venv/bin/giwrvu")
+   print(f'-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -Command "& wsl.exe --distribution {distro} --user {user} --cd {quote(root)} --exec {exe} feedback check; exit $LASTEXITCODE"')
+   PY
+   ```
+
+3. In Windows **Task Scheduler → Create Task**, enter these values.
+
+   | Tab | Values |
+   | --- | --- |
+   | General | Name **GI Log feedback check**. Use the Windows account that owns this WSL installation. Select **Run only when user is logged on** so the notification goes to the desktop. Leave **Run with highest privileges** off. |
+   | Triggers → New | **On a schedule**, **Daily**, start today at **09:00** local time, recur every **1** day, **Enabled**. |
+   | Actions → New | **Start a program**. Program/script `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`. **Add arguments** is the line from step 2. **Start in** is `C:\Windows\System32`. |
+   | Conditions | Clear **Start the task only if the computer is on AC power** and **Start the task only if the computer is idle**. |
+   | Settings | Check **Allow task to be run on demand** and **Run task as soon as possible after a scheduled start is missed**. For an already running task choose **Do not start a new instance**. |
+
+4. Save, right-click the task and select **Run**. Refresh and check **Last Run Result** for `0x0`. [PowerShell](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_powershell_exe?view=powershell-5.1) runs hidden and exits with the check's result. No console stays open. If the PC was off, the [missed run](https://learn.microsoft.com/en-us/windows/win32/taskschd/tasksettings-startwhenavailable) can run once the PC is back on and the user has signed in. Allow a short delay.
+5. With a new practice feedback message waiting, run twice. Expect one GI Log notification with counts. A quiet check needs no notification. If the task fails, run step 1 by hand. Check WSL's access to GitHub CLI and Windows PowerShell and the Windows notification settings. A failed notification returns an error and the check retries pending alerts on the next run.
+
+**What triggers a notification.** The terminal, the Windows notification and the local `private/feedback/check.jsonl` run log report counts only. Use the separate private reading commands above for details. A manual pull also records arrivals and pull outcomes for the next check.
+
+- A new message or technical report. A repeat delivery of the same message or ZIP adds no alert.
+- The same unread phrase or wrong reading corrected in three distinct eligible gold cases. The check compares recorded readings with written actions. It uses saved phrases or, for an empty reading without a saved phrase, the whole normalized entry. Holdouts and cases influenced by a holdout phrase stay out of this comparison.
+- Fourteen local days since the last delivery, once per quiet period. The clock starts with the first delivery. An older inbox without receipt dates starts counting on the first upgraded pull.
+- Failed pulls on two consecutive local dates. A successful pull clears the streak.
+- At least 200 new eligible gold cases and 50 new held-out gold cases. Each case counts once from its first gold receipt. This is a reminder to review the [retraining plan](notes/retrain-plan.md). Nothing trains automatically.
+
+To customize these thresholds, use the `[feedback_check]` section of [the example settings](../sample/settings.example.toml) in the receiver's `private/data/settings.toml`. If creating the file, start with the whole example. Leave `last_retrain` empty until the first retrain. Then set it to the last full local receipt date included, in quotes as `"YYYY-MM-DD"`. Only later first receipts count toward the next reminder. Older undated gold cases count only when the cutoff is empty.
 
 ## Preview the Mac screens on Linux
 

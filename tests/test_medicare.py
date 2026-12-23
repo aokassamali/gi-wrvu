@@ -418,7 +418,11 @@ def test_manual_picker_and_deadlines_without_permission(site, store, monkeypatch
             for name, content in bundle(1).items()
         ]
         result = web.post("/desktop/reference", files=files)
-        assert "Medicare tables loaded" in result.text and not site.pairs()
+        assert "Medicare files updated for January to March 2027" in result.text
+        assert not site.pairs()
+        later = web.get("/add").text
+        assert "Medicare tables loaded" not in later
+        assert "Medicare files updated for" not in later
         assert len(dump(store)["ptp_edits"]) == 4
         assert not list((store.home / "refdata").iterdir())
         assert "Medicare files are missing for 2027Q2" in result.text
@@ -860,3 +864,54 @@ def test_first_install_finishes_as_case_is_submitted(store, monkeypatch):
         assert result.status_code == 303
     with connect(store.db) as db:
         assert db.execute("SELECT release FROM cases").fetchone()[0] == "RVU27A"
+
+
+def test_update_notice_is_only_for_next_page_and_remains_in_settings(
+    site, store, monkeypatch
+):
+    monkeypatch.setenv("GI_LOG_FIXTURES", "offline")
+    state = installed(store)
+    notice = "Medicare files updated for April to June 2027"
+    with TestClient(create_app(store.db, desktop=state)) as web:
+        job = state.medicare
+        accept(job)
+        for url, headers in (
+            ("/desktop/medicare/status", {}),
+            ("/add", {"x-gi-probe": "1"}),
+            ("/add", {"HX-Request": "true"}),
+        ):
+            assert notice not in web.get(url, headers=headers).text
+        assert web.get("/add").text.count(notice) == 1
+        job._save(missing=["2026Q4"])
+        for url in ("/review", "/month", "/add"):
+            page = web.get(url).text
+            assert notice not in page
+            assert "Choose release" in page and "missing for 2026Q4" in page
+        settings = web.get("/settings").text
+        assert settings.count(notice) == 1
+        assert notice in settings.split('id="medicare-files"')[1]
+        job.check(date(2027, 3, 3))
+        assert notice not in web.get("/add").text
+        assert notice in web.get("/settings").text
+    with TestClient(create_app(store.db, desktop=installed(store))) as web:
+        assert notice not in web.get("/add").text
+        assert notice in web.get("/settings").text
+
+
+def test_manual_update_notice_rearms_for_same_period_and_survives_restart(
+    store, monkeypatch
+):
+    monkeypatch.setenv("GI_LOG_FIXTURES", "offline")
+    notice = "Medicare files updated for January to March 2027"
+    for name, data in bundle(1).items():
+        (store.home / "refdata" / name).write_bytes(data)
+    state = installed(store)
+    with TestClient(create_app(store.db, desktop=state)) as web:
+        state.medicare.manual()
+        assert notice in web.get("/settings").text
+        assert notice not in web.get("/add").text
+        state.medicare.manual()
+    state = installed(store)
+    with TestClient(create_app(store.db, desktop=state)) as web:
+        assert notice in web.get("/review").text
+        assert notice not in web.get("/review").text
