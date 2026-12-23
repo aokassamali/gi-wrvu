@@ -86,7 +86,9 @@ One SQLite file holds everything, and no table has a field for a patient name, r
 | `action_codes` | action\_id, conditions, code, units\_rule, includes, note, source, reviewed\_at | The reviewed action-to-code table |
 | `sites` | site\_id, name, setting | Setting is facility or non-facility |
 | `cases` | case\_id, service\_date, site\_id, family, raw\_text, indication, screening, dx\_code, details (JSON), status | Date precision is a setting: day, month or year |
-| `case_lines` | case\_id, code, modifiers, units, wrvu\_full, wrvu\_credited, reasons (JSON), origin | Origin is suggested or edited |
+| `case_lines` | case\_id, code, modifiers, units, wrvu\_full, wrvu\_adjusted, wrvu\_credited, agreed\_wrvu, reasons (JSON), origin | The line keeps its own hospital value per unit |
+| `hospital_values` | code, modifier, work\_rvu | Optional rules for future matches |
+| `feedback_receipts` | case\_id, reference, sent\_version, sent\_at | A successful case upload records its version and UTC time |
 | `corrections` | case\_id, before, after, created\_at | Her edits, reused as test cases |
 | `case_readings` | case_id, first_reading, second_reading, matcher_version, model_version, final_actions, removed, outcome, tier, holdout, audit, audit_skipped, alias_from_holdout | Both original readings and the reviewed result stay in local SQLite |
 | `personal_aliases` | context, phrase, action_id, from_holdout | Local phrases she explicitly chose to remember |
@@ -128,7 +130,7 @@ The 18 December catalog adds four actions. `esophageal_manometry` is the pressur
  
 13. **Unlisted codes.** An unlisted code carries no modifiers, appears once per site per session, and stores a comparison code and a one-line description of the procedure.
 14. **Temporary codes first.** Where a Category III code describes the service, it is used before any unlisted code.
-15. **Reduced or discontinued exam.** For a colonoscopy that does not reach the cecum, the extent decides: past the splenic flexure it is the colonoscopy code with modifier 53; short of the splenic flexure it is reported with the matching flexible sigmoidoscopy code and no modifier. This follows her hospital's coding tips. For any other procedure she chooses modifier 52 (reduced) or 53 (discontinued). In every case she records how far the exam got. Modifier 52 triggers no automatic change in credit.
+15. **Reduced or discontinued exam.** For a colonoscopy that does not reach the cecum, the extent decides: past the splenic flexure it is the colonoscopy code with modifier 53; short of the splenic flexure it is reported with the matching flexible sigmoidoscopy code and no modifier. This follows her hospital's coding tips. For any other procedure she chooses modifier 52 (reduced) or 53 (discontinued). In every case she records how far the exam got. Modifier 52 requires a hospital value for adjusted credit.
 16. **Removal plus placement.** A stent removed and another placed in the same duct is flagged as a possible exchange.
 17. **Sweep with nothing removed.** Stone removal is reported only when stones, sludge or debris came out. A bare "sweep" is flagged for her to confirm.
 18. **Sedation.** Sedation codes are added only when she ticks "sedation by me" and enters the minutes. Cases with an anesthesia team get none.
@@ -220,6 +222,7 @@ These are payment rules. Whether her employer also applies them to wRVU credit i
  
 - **Modifier 26:** the fee schedule has its own row for the code with 26; that row's work value is used.
 - **Modifier 53:** the file has values for discontinued colonoscopy only. Other discontinued procedures are flagged for a manual value.
+- **Modifiers 52, 62, 80, 82 and AS.** Full credit and its reasons stay the same. For adjusted credit, flag a missing hospital value and ask for the final wRVUs per unit before confirmation. Multiply the answer by units without any further reduction. She can save a rule for that code and modifier and remove it in Settings. Two or more of these modifiers, or one with 26, TC or 53, require a separate answer for that line. Each line keeps its own value even if the rule changes. Older automatic amounts do not count as hospital answers. Reopen an older confirmation to enter one.
 - **Unlisted codes:** no value in the file. The case stores a comparison code and the value the hospital assigns.
 - **Release:** the setting `fee_schedule_release` picks which year's values count. It defaults to the current release.
  
@@ -299,6 +302,8 @@ For diagnosis alone show “Only a diagnosis here. Add anything you did.” Keep
 **Her own notes.** Each case has a private notes field for her comments on technique, devices or anything to remember. Notes never affect coding and get the same identifier check as case text.
  
 **Reopening.** A confirmed case can be reopened and changed at any time. Each change is kept in `corrections` with its before and after, and the month totals update.
+
+**Deleting a case.** For a draft or a case set aside, **More → Delete case** shows her words again and asks for permanent deletion. Reopen a confirmed case first. The form checks the current revision and rejects later edits. A single transaction removes the case, its answers, note, lines, corrections, readings and sharing receipt. It clears local case attachments while keeping feedback messages. SQLite overwrites freed space and clears the write-ahead log. While a Medicare load holds a temporary copy of the log, deletion leaves the case intact and asks her to try again in a minute. A pending Undo skips the deleted case. Earlier backups, copies already sent to Asad and entries under **My saved phrases** remain. To correct the date, site or words, delete the case and add it again.
  
 **Pending work stays visible.** The Month screen lists unconfirmed and parked cases separately with their provisional wRVUs, so a total is never mistaken for final.
  
@@ -370,14 +375,19 @@ The 37 notes are now development data. The sealed synthetic set stays closed. Fr
  
 ### Support from a distance
  
-The installed app offers two separate choices. A report shares technical details once. Confirmed-case sharing requires explicit consent and starts off. Both paths encrypt locally to Asad’s pinned public key before upload.
+The installed app offers three independent choices. She can send a feedback message, send a one-time technical report or opt in to sharing confirmed cases and future usage. Sharing starts off. All three encrypt locally to Asad’s pinned public key before upload.
  
 - **Rehearsal.** Every release is installed first on a spare Mac from a clean user account, and the test suite runs on a Mac build machine on every change.
 - **Self-check.** A command and a Settings button check the database, migrations, reference data, model file, backup and disk encryption, and say in plain words what is wrong.
 - **Problem report.** Save problem ZIP and Send to Asad use the same archive of version information, technical checks, aggregate counts, recent events and an optional restricted comment. It excludes case text, personal phrases, amounts and file names. Logs are written that way from the start.
+- **Give feedback.** She can send up to 2,000 characters with the screen name, app version, message time and a random ID. Each line break counts as one character. The server normalizes line breaks before checking and saving the message. Record numbers, long numbers and full dates block sending. She must clear each possible name for the exact text she submits. Only a Review card offers to attach its case. This starts unchecked and includes only the case text, original readings and random reference. Any identifier warning blocks attachment. An attachment never counts as a confirmed example.
+- **Feedback history.** The Mac stores accepted messages in `feedback_messages` before delivery. Settings shows sent and waiting messages and lets her retry or delete waiting ones. GI Log retries in the background on open, after token setup and when she sends another message. Feedback works with case sharing off. Message text stays out of technical logs and reports.
 - **Delivery.** The token lives in the Mac Keychain. GI Log checks the pinned private repository before creating each encrypted file. The receiver decrypts locally under `private/feedback/`. Only the public recipient is part of the release.
 - **Updates.** Opening the installed app checks for a newer stable GitHub release. She chooses Update now or Later before editing. Automatic installation is opt-in. The updater stages a fresh environment and verifies release assets, backs up the database, migrates and reopens with automatic recovery if startup fails. Update checks and downloads include no case data or personal settings.
 - **Confirmed-case sharing.** She can inspect the queue, opt in and pause. On opt-in and on open, scan the confirmed export again. Hold back any identifier warning. Encrypt eligible readings, review outcomes, saved phrase markers, holdouts and version information. Omit service dates, sites, private comments and finances. Save a receipt only on successful creation. Retry unsent versions on open. A restored log needs new consent. The local CSV export remains a separate choice.
+- **Usage on the Mac.** Keep 90 days in `logs/usage.sqlite3`, separate from technical events, backups and problem ZIPs. Remove older entries at most once a day. Record UTC time, app version and a fixed event type. Record full page opens (including Recalculate past months), review steps, question types, AI outcomes and agreement, spot checks and operation results with a fixed error category. Each reopened case counts as one edit after the change is saved. Record automatic and manual Medicare load attempts. A daily check that finds no new files records nothing. Time AI checks and the interval from first display to confirmation in seconds. Mark confirmation times capped at 30 minutes. Case events use the existing random reference. Deletion removes it from unsent entries. No free text, procedure types, codes, actions, counts, service dates, sites, settings or searches enter the log. Demo and preview record nothing.
+- **Usage sharing.** New consent covers cases and future usage together. Ask existing case sharers once. Until she agrees, keep usage local and continue sharing cases. Show eligible entries in plain language alongside cases. Send only entries recorded during the current agreement, with cases or by themselves. A usage-only delivery leaves the case reminder unchanged. Count new entries on receipt and report only aggregates, with a minimum of five distinct cases for the median.
+- **Sharing reminder.** While sharing is on and eligible confirmed cases are waiting, Review shows one line linking to Sharing after 14 days without a successful case upload. Count from the later of the current opt-in and the last success recorded in the receipts. Retries, messages and technical reports do not reset the clock. The demo and preview omit the reminder.
  
  
 ## Privacy rules
@@ -387,7 +397,7 @@ Keep all patient identifiers out of GI Log. Case sharing is off until she choose
 1. **No identifier fields.** No table has a name, record number or birth date column.
 2. **Imports drop identifiers.** Any imported column that looks like an ID or account number is discarded before the data is stored.
 3. **Free text is checked.** Possible names, record numbers, long digit runs and full dates trigger a warning before saving. Detection is a precaution and can miss identifiers.
-4. **Local by default.** The database and model stay on the computer. Keep the data folder out of cloud sync. Network use is limited to GitHub release checks and updates, the pinned model download, encrypted case sharing, encrypted feedback and problem reports to the private repository, and Medicare licence, listing and file requests over HTTPS to cms.gov. Only opt-in sharing may include the encrypted usage log. CMS requests carry no cookies, personal identifiers, settings or case information.
+4. **Local by default.** The database and model stay on the computer. Keep the data folder out of cloud sync. Network use is limited to GitHub release checks and updates, the pinned model download, Medicare licence, listing and file requests over HTTPS to cms.gov, and encrypted deliveries to the private repository. CMS requests carry no cookies, personal identifiers, settings or case information. She chooses whether to send confirmed cases, feedback and problem reports to Asad. Usage entries, including screen names, can leave the Mac only while case sharing is on and after she agrees to share future usage. There is no other telemetry.
 5. **Date precision is a setting.** Day, month or year, changeable later without losing data already stored at a coarser level.
 6. **Synthetic test data.** The repository has only synthetic examples. A developer checkout uses a git-ignored `private/` folder. The installed app keeps its data under `~/Library/Application Support/GI Log/` and uses a separate database for practice.
  
@@ -418,7 +428,8 @@ gi-wrvu/
  
 Four things stay out of the repository:
  
-- **Medicare files.** The installed app shows the current CMS licence as plain text. Only the user's acceptance of that text enables automatic practitioner pair downloads. A changed licence requires a fresh decision. Manual import remains available. The service date determines the quarter for pair and unit checks. The selected fee release applies to new and unconfirmed work. Confirmed cases and saved visits keep their values by release until an explicit recalculation or a new review. See [Medicare files](docs/SUPPORT.md#medicare-files).
+- **Medicare files.** The installed app shows the current CMS licence as plain text. Only the user's acceptance of that text enables automatic practitioner pair downloads. A changed licence requires a fresh decision. Manual import remains available. The service date determines the quarter for pair and unit checks. If CMS replaces the current unit table early, keep using local checks. Show an availability warning only if the log has a case in that quarter and lacks its checks. A load verifies all carried rows before switching the tables together.
+- **Saved credit.** A change of fee release refreshes all drafts, including cases set aside. A change of credit mode alone refreshes affected drafts. Reopening always uses the current settings. Confirmed lines and saved visits keep their release until she applies a revision, recalculates or reopens the case. Monthly totals, hospital comparisons, Review and previews all use the line’s own hospital answer for adjusted credit where one is required. See [Medicare files](docs/SUPPORT.md#medicare-files).
 - **Coding sheets and descriptor text.** The code descriptions belong to the AMA; the README links to the sources.
 - **Her data.** The log, contract values, credentials and receipts.
 - **Personal details.** No names, employer or site names in code, tests or this document.

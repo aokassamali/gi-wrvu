@@ -6,6 +6,9 @@
     <strong class="level clear">Sharing is on</strong>
     {% if desktop.sharing.busy %}<span>Sending in the background…</span>{% endif %}
   {% else %}<strong class="pill">Sharing is off</strong>{% endif %}
+  {% if desktop.sharing.enabled %}
+    <p>{% if desktop.sharing.usage_choice and desktop.sharing.usage_choice != "no" %}Future usage sharing is on.{% else %}Usage stays on this Mac.{% endif %}</p>
+  {% endif %}
   <dl class="sharing-counts">
     <div><dt>Ready to send</dt><dd>{{ support.waiting }}</dd></div>
     <div><dt>Held back by identifier check</dt><dd>{{ support.held }}</dd></div>

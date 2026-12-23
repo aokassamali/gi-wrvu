@@ -12,13 +12,15 @@
       </div>
     {% endfor %}
     {% for item in card.questions %}
+      {% set _ = card.update(question_key=item.key) %}
       <div class="ask"{% if not loop.first %} hidden{% endif %}>
         {% if card.questions|length + card.answers|length > 1 %}<div class="q-number">Question {{ loop.index + card.answers|length }} of {{ card.questions|length + card.answers|length }}</div>{% endif %}
         {% include "decision.html" %}
       </div>
     {% endfor %}
     {% for item in card.notices %}
-      <details class="look">
+      {% set _ = card.update(question_key=item.key) %}
+      <details class="look" data-question="{{ item.key }}">
         <summary>
           <span>
             {% if item.kind=="gap" or item.kind=="history" %}“{{ item.part.text }}” ·
@@ -35,6 +37,7 @@
         {% include "decision.html" %}
       </details>
     {% endfor %}
+    {% set _ = card.update(question_key=none) %}
   {% else %}
     {% for flag in card.flags %}<p class="subtle">{{ flag.message }}</p>{% endfor %}
   {% endif %}
@@ -72,6 +75,9 @@
     {% endif %}
   {% endfor %}
   {% if editable %}{% include "edit.html" %}{% endif %}
+  {% if desktop and card.reference %}
+    <a class="text-link" href="/feedback?page=Review&amp;case={{ card.reference }}">Give feedback on this case</a>
+  {% endif %}
   <div id="more-{{ card.id }}" class="case-more" hidden>
     <button type="button" data-copy-codes="{{ card.copy_codes }}"{% if not card.copy_codes %} disabled{% endif %}>Copy codes</button>
     <span class="copy-status subtle" role="status"></span>
@@ -87,6 +93,9 @@
     <dl class="reading">{% for title,names in card.reading.items() if names %}<div><dt>{{ title }}</dt><dd>{{ names|join(" · ") }}</dd></div>{% endfor %}</dl>
     {% endif %}
     <small>{{ card.release }}</small>
+    {% if editable %}
+      <p><a class="danger" href="/review/{{ card.id }}/delete">Delete case</a></p>
+    {% endif %}
   </div>
 </div>
 <div class="case-actions">

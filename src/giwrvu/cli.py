@@ -228,7 +228,19 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
     feedback = commands.add_parser(
         "feedback", help="Manage private feedback on Asad's machine."
     )
-    feedback.add_argument("task", choices=("keygen", "pull"))
+    feedback.set_defaults(show_case=False)
+    tasks = feedback.add_subparsers(dest="task", required=True)
+    tasks.add_parser("keygen")
+    tasks.add_parser("pull")
+    tasks.add_parser(
+        "usage", help="Summarize received usage without showing individual events."
+    )
+    messages = tasks.add_parser(
+        "messages", help="Read local feedback in a private terminal."
+    )
+    messages.add_argument(
+        "--case", dest="show_case", action="store_true", help="Show attached cases."
+    )
     preview = commands.add_parser(
         "preview-mac",
         help="Try the installed Mac screens with temporary, made-up data.",
@@ -302,7 +314,7 @@ def main(argv=None, *, root: Path = PROJECT_ROOT) -> int:
     if args.command == "feedback":
         from giwrvu.feedback import command
 
-        return command(root, args.task)
+        return command(root, args.task, show_case=args.show_case)
     if args.command == "bench":
         return run_bench(args, root)
     if args.command == "export-labels":

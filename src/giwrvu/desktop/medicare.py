@@ -2,6 +2,7 @@
 
 import json
 import os
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -109,7 +110,9 @@ class Medicare:
                 return
             try:
                 if not resume:
-                    self._save(day=day.isoformat(), updated="", failed=True)
+                    self._save(
+                        day=day.isoformat(), updated="", replaced="", failed=True
+                    )
                 accepted = self._accepted()
                 self._look(day, accepted)
             except Exception:  # noqa: BLE001 - leave a manual recovery route on any failure
@@ -141,14 +144,22 @@ class Medicare:
             for page in (cms.LISTING, cms.PTP_PAGE, cms.MUE_PAGE)
         }
         failed = False
+        replaced = ""
         links = {}
         for period in sorted(wanted):
             if self._cancelled():
                 return
+            if period == current and cms.unit_table_replaced(
+                current, quarter(following), listings[cms.MUE_PAGE]
+            ):
+                replaced = current
+                continue
             try:
                 files = cms.discover(period, listings)
-            except ValueError:
+            except ValueError as exc:
                 # Archived quarters may have rolled off the current listings.
+                if isinstance(exc, cms.NotListed) and period in complete:
+                    continue
                 if period >= current and (period == current or days <= 7):
                     failed = True
                 continue
@@ -164,7 +175,23 @@ class Medicare:
         due = {current}
         if days <= 7:
             due.add(quarter(following))
-        self._save(failed=failed, missing=sorted(due - complete), links=links)
+        self._save(
+            failed=failed,
+            missing=sorted(due - complete - {replaced}),
+            replaced=replaced,
+            links=links,
+        )
+
+    def _attempt(self, load, *args):
+        try:
+            result = load(*args)
+        except Exception as exc:
+            self.desktop.usage.outcome("medicare_load", exc)
+            raise
+        # Changed headers can still lead to byte-for-byte identical files.
+        if result:
+            self.desktop.usage.outcome("medicare_load")
+        return result
 
     def _download(self, period, files):
         name = "medicare.files." + period
@@ -183,6 +210,9 @@ class Medicare:
         ]
         if not changed:
             return False
+        return self._attempt(self._fetch, period, files, name, old, info, changed)
+
+    def _fetch(self, period, files, name, old, info, changed):
         with TemporaryDirectory(dir=self.store.home, prefix=WORK_PREFIX) as tmp:
             root = Path(tmp)
 
@@ -221,11 +251,15 @@ class Medicare:
             )
             return True
 
-    def manual(self, root=None):
+    def manual(self, root=None, *, selected=None):
+        def load():
+            with selected or nullcontext(root) as folder:
+                return load_local(
+                    self.store, self.reviewer, root=folder, cancelled=self._cancelled
+                )
+
         with self.lock:
-            periods = load_local(
-                self.store, self.reviewer, root=root, cancelled=self._cancelled
-            )
+            periods = self._attempt(load)
             self._save(
                 updated=periods[-1],
                 failed=False,
@@ -235,8 +269,20 @@ class Medicare:
     def status(self):
         state = self.state.copy()
         updated = state.get("updated")
+        state["unavailable"] = ""
         with connect(self.store.db, read_only=True) as db:
             db.execute("BEGIN")
+            if replaced := state.get("replaced"):
+                start = LoadedEdits(replaced).first_day
+                if (
+                    not practitioner_checks_loaded(db, start.isoformat())
+                    and db.execute(
+                        """SELECT 1 FROM cases WHERE length(service_date)>=7
+                       AND service_date>=? AND service_date<? LIMIT 1""",
+                        (start.strftime("%Y-%m"), shift(start, 3).strftime("%Y-%m")),
+                    ).fetchone()
+                ):
+                    state["unavailable"] = period_name(replaced)
             state["changed"] = db.execute(
                 "SELECT 1 FROM medicare_changes JOIN cases USING(case_id,revision) WHERE status='confirmed' LIMIT 1"
             ).fetchone()

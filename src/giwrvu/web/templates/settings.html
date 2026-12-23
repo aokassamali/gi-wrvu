@@ -104,6 +104,17 @@
     </div>
   </form>
   {% include "agreements.html" %}
+  <h2 class="group" id="hospital-values">Saved hospital values</h2>
+  <p>These rules apply to future matching lines in modifier-adjusted mode. Removing one keeps the values already on your cases.</p>
+  <div class="panel">
+    {% for rule in hospital_values %}
+      <form class="alias-row" method="post" action="/settings/hospital-values/{{ rule.rule_id }}/delete">
+        <strong>{{ rule.code }}-{{ rule.modifier }}</strong>
+        <span>{{ rule.work_rvu }} wRVUs per unit</span>
+        <button class="small" aria-label="Remove rule for {{ rule.code }}-{{ rule.modifier }}">Remove</button>
+      </form>
+    {% else %}No saved hospital values yet.{% endfor %}
+  </div>
   <h2 class="group" id="aliases">My saved phrases</h2>
   <p>Review or delete the phrases you taught GI Log to recognize.</p>
   <div class="panel">

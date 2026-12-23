@@ -159,6 +159,10 @@ def page_links(page):
     return parser.links
 
 
+class NotListed(ValueError):
+    """An absent quarter is different from ambiguous or conflicting files."""
+
+
 def find_link(page, release, *, download=False, links=None):
     found = set()
     for label, href in page_links(page) if links is None else links:
@@ -178,6 +182,8 @@ def find_link(page, release, *, download=False, links=None):
         ):
             continue
         found.add(cms_url(urljoin(page, href)))
+    if not found and not download:
+        raise NotListed("Fee release not listed.")
     if len(found) != 1:
         raise ValueError(f"Expected one CMS link for {release}.")
     return found.pop()
@@ -249,9 +255,26 @@ def practitioner_links(page, quarter, links):
             raise ValueError("Ambiguous practitioner files.")
         parts[part] = file
     required = [1, 2, 3, 4] if page == PTP_PAGE else [0]
+    if not parts:
+        raise NotListed("Practitioner files not listed.")
     if len(versions) != 1 or sorted(parts) != required:
         raise ValueError("Incomplete or mixed practitioner files.")
     return [parts[k] for k in required]
+
+
+def unit_table_replaced(current, following, links):
+    """Only infer a rollover from a valid successor on the same listing."""
+    try:
+        practitioner_links(MUE_PAGE, current, links)
+    except NotListed:
+        try:
+            practitioner_links(MUE_PAGE, following, links)
+        except ValueError:
+            return False
+        return True
+    except ValueError:
+        pass
+    return False
 
 
 def discover(quarter, listings=None):

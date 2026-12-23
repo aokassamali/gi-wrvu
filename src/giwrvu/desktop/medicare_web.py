@@ -3,7 +3,7 @@
 import os
 import subprocess
 import sys
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated
@@ -65,6 +65,7 @@ def _links(job):
     return found or {"CMS listings": [cms.LISTING, cms.PTP_PAGE, cms.MUE_PAGE]}
 
 
+@contextmanager
 def _selected(job, files):
     with TemporaryDirectory(dir=job.store.home, prefix=WORK_PREFIX) as tmp:
         for item in files:
@@ -80,7 +81,7 @@ def _selected(job, files):
                     if out.tell() + len(block) > cms.MAX_ARCHIVE:
                         raise ValueError("Large archive.")
                     out.write(block)
-        job.manual(Path(tmp))
+        yield Path(tmp)
 
 
 def register(app, render, reviewer, desktop):
@@ -144,10 +145,7 @@ def register(app, render, reviewer, desktop):
     @router.post("/desktop/reference")
     def manual(files: list[UploadFile] | None = None):
         try:
-            if files:
-                _selected(job, files)
-            else:
-                job.manual()
+            job.manual(selected=_selected(job, files) if files else None)
             desktop.message = "Medicare tables loaded."
         except Exception as exc:  # noqa: BLE001 - show no filenames or file contents
             desktop.error(exc)
@@ -158,6 +156,7 @@ def register(app, render, reviewer, desktop):
     def revisions(action: str = Form("keep"), cases: Annotated[list[int], Form()] = ()):
         if action not in ("keep", "apply", "all"):
             return PlainTextResponse("Choose which cases to change.", 400)
+        reopened = []
         with job.lock, connect(job.store.db) as db:
             db.execute("BEGIN IMMEDIATE")
             pending = _pending(db)
@@ -176,9 +175,13 @@ def register(app, render, reviewer, desktop):
                 if key in selected:
                     if row["checks_changed"]:
                         reviewer.reopen(db, row)
+                        reopened.append(key)
                     else:
                         apply_case(db, row, row["release"])
             db.execute("DELETE FROM medicare_changes")
+        if reviewer.usage_log:
+            for key in reopened:
+                reviewer.usage_log.case(key, "case_edited")
         desktop.message = (
             "Your choices were saved. Other confirmed cases kept their original credit."
         )

@@ -355,10 +355,11 @@ def test_preview_isolated_setup_and_sharing_no_network(tmp_path, monkeypatch):
         assert "Practice values" in demo.text
         assert demo.text.count('name="open-case" open') == 1
         page = web.post("/desktop/setup", data={"step": 7})
-        assert "Share my confirmed cases with Asad so the app can improve" in page.text
+        assert "Share my confirmed cases and future usage log with Asad" in page.text
+        assert 'name="usage" value="yes"' in page.text
         assert 'value="on" checked' not in page.text
         assert web.post(
-            "/sharing/consent", data={"choice": "on", "setup": "yes"}
+            "/sharing/consent", data={"choice": "on", "usage": "yes", "setup": "yes"}
         ).is_success
         page = web.get("/settings").text
         for label in (
@@ -385,8 +386,10 @@ def test_preview_isolated_setup_and_sharing_no_network(tmp_path, monkeypatch):
 def test_restore_does_not_enable_or_inherit_consent(appdir):
     archive = appdir.backup("move")
     (appdir.home / "sharing-enabled").write_text("yes")
+    (appdir.home / "sharing-usage").write_text("2026-01-01T00:00:00.000000+00:00")
     appdir.restore(archive, move=True)
     assert not (appdir.home / "sharing-enabled").exists()
+    assert not (appdir.home / "sharing-usage").exists()
 
 
 def test_installed_practice_can_finish_every_card_using_review_controls(appdir):

@@ -6,15 +6,18 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import Form, Request, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
-from giwrvu.desktop import sharing
+from giwrvu.desktop import messages, sharing
 from giwrvu.desktop.storage import atomic
 from giwrvu.desktop.support import checks, log, report
+from giwrvu.desktop.usage import UsageLog
 from giwrvu.intake import connect
+from giwrvu.privacy import identifiers
 
 
 def export_file(path, *, repository=None):
@@ -62,15 +65,22 @@ def export_file(path, *, repository=None):
 
 
 class Desktop:
+    feedback_page = staticmethod(messages.page_name)
+
     def __init__(self, store, release, options, quit_request):
         self.store = store
         self.release = release
         self.demo = options.get("demo", False)
         self.preview = options.get("preview", False)
-        self.sharing = sharing.Sharing(store, self.preview or self.demo)
+        self.info = json.loads((release / "release.json").read_text())
+        self.usage = UsageLog(
+            store, self.info["version"], disabled=self.preview or self.demo
+        )
+        store.usage = self.usage
+        self.sharing = sharing.Sharing(store, self.preview or self.demo, self.usage)
+        self.messages = messages.Outbox(store.db, disabled=self.preview or self.demo)
         self.available = options.get("available")
         self.message = options.get("message", "")
-        self.info = json.loads((release / "release.json").read_text())
         self.quitting = False
         self.quit_request = quit_request
         self.reader = None
@@ -114,7 +124,8 @@ class Desktop:
         if (
             self.available
             and not path.startswith("/static/")
-            and path not in {"/", "/update", "/desktop/later", "/desktop/update"}
+            and path
+            not in {"/", "/update", "/desktop/later", "/desktop/update", "/feedback"}
         ):
             return (
                 RedirectResponse("/update", 303)
@@ -123,8 +134,9 @@ class Desktop:
             )
         if (
             self.demo
-            and path.startswith(("/desktop/", "/reader/", "/sharing/"))
+            and path.startswith(("/desktop/", "/reader/", "/sharing/", "/feedback"))
             and path != "/desktop/demo"
+            and not (path == "/feedback" and request.method == "GET")
         ):
             return PlainTextResponse("Leave the demo first.", 403)
         if (
@@ -216,8 +228,16 @@ class Desktop:
 
         @app.get("/sharing/preview")
         def outgoing(request: Request):
+            from giwrvu.usage import describe
+
             return render(
-                request, "outgoing.html", "Sharing", batch=self.sharing.pending()
+                request,
+                "outgoing.html",
+                "Sharing",
+                batch=self.sharing.pending(),
+                entries=[
+                    (item, describe(item)) for item in self.sharing.pending_usage()
+                ],
             )
 
         @app.get("/sharing/status")
@@ -227,17 +247,26 @@ class Desktop:
             )
 
         @app.post("/sharing/consent")
-        def consent(choice: str = Form(""), setup: str = Form("")):
+        def consent(
+            choice: str = Form(""), setup: str = Form(""), usage: str = Form("")
+        ):
             if setup == "yes" and not choice:
                 choice = "pause"
             if choice not in {"on", "pause"}:
                 return invalid()
             self.message = ""
-            self.sharing.choose(choice == "on")
+            self.sharing.choose(choice == "on", include_usage=usage == "yes")
             if setup == "yes":
                 self.step = 8
                 self.save("step", self.step)
                 return redirect("/")
+            return redirect("/settings#sharing")
+
+        @app.post("/sharing/usage")
+        def usage_choice(choice: str = Form("")):
+            if choice not in {"yes", "no"} or not self.sharing.needs_usage_choice:
+                return invalid()
+            self.sharing.choose_usage(choice == "yes")
             return redirect("/settings#sharing")
 
         @app.post("/sharing/token")
@@ -248,10 +277,109 @@ class Desktop:
                 try:
                     sharing.configure()
                     self.message = "Saved in the Mac Keychain."
+                    self.messages.start()
                     self.sharing.start()
                 except Exception:  # noqa: BLE001 - Keep provider and Keychain errors private.
                     self.message = "Token not saved. Try again or ask Asad for help."
             return redirect("/settings#sharing")
+
+        def feedback_form(request, page, case, **fields):
+            if (
+                self.demo
+                or self.available
+                or page != "Review"
+                or not messages.REFERENCE.fullmatch(case)
+            ):
+                case = ""
+            elif case:
+                with connect(self.store.db, read_only=True) as db:
+                    if not db.execute(
+                        "SELECT 1 FROM feedback_receipts WHERE reference=?", (case,)
+                    ).fetchone():
+                        case = ""
+            return render(
+                request,
+                "feedback.html",
+                "Give feedback",
+                page=messages.page_name(page),
+                case=case,
+                limit=messages.MAX_TEXT,
+                **fields,
+            )
+
+        @app.get("/feedback")
+        def feedback(
+            request: Request, page: str = "", case: str = "", receipt: str = ""
+        ):
+            result = None
+            if not self.messages.disabled and messages.REFERENCE.fullmatch(receipt):
+                result = self.messages.receipt(receipt)
+            return feedback_form(request, page, case, result=result)
+
+        @app.post("/feedback")
+        def submit_feedback(
+            request: Request,
+            page: str = Form(""),
+            text: str = Form(""),
+            case: str = Form(""),
+            attach: str = Form(""),
+            accepted: Annotated[list[str] | None, Form()] = None,
+        ):
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
+            accepted = accepted or []
+            fields = {"text": text, "attach": attach == "yes", "accepted": accepted}
+            if not messages.valid_text(text, messages.MAX_TEXT):
+                return feedback_form(
+                    request,
+                    page,
+                    case,
+                    **fields,
+                    error="Enter a message of up to 2,000 characters.",
+                )
+            findings = identifiers(text)
+            if any(
+                hit.kind != "Possible name" or hit.token not in accepted
+                for hit in findings
+            ):
+                return feedback_form(request, page, case, **fields, findings=findings)
+            try:
+                snapshot = None
+                if attach == "yes":
+                    if (
+                        self.available
+                        or page != "Review"
+                        or not messages.REFERENCE.fullmatch(case)
+                    ):
+                        raise ValueError
+                    snapshot = messages.attachment(self.store.db, case)
+                if self.preview:
+                    return feedback_form(request, page, case, result="preview")
+                key = self.messages.submit(
+                    messages.page_name(page), self.info["version"], text, snapshot
+                )
+            except ValueError:
+                return feedback_form(
+                    request,
+                    page,
+                    "",
+                    text=text,
+                    accepted=accepted,
+                    findings=findings,
+                    error="The case could not be attached. Check for identifiers or send without the case.",
+                )
+            return redirect(f"/feedback?receipt={key}")
+
+        @app.post("/feedback/send")
+        def retry_feedback():
+            self.messages.start()
+            return redirect("/settings#feedback")
+
+        @app.post("/feedback/{key}/delete")
+        def delete_feedback(key: str):
+            if self.messages.disabled or not messages.REFERENCE.fullmatch(key):
+                return invalid()
+            self.messages.delete(key)
+            return redirect("/settings#feedback")
 
         @app.post("/desktop/report")
         def problem(comment: str = Form(""), send: str = Form("")):

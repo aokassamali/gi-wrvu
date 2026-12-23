@@ -1,15 +1,17 @@
 """Local desktop data, consistent snapshots and reversible replacements."""
 
+import fcntl
 import json
 import re
 import shutil
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from giwrvu.engine.choices import ReviewError
 from giwrvu.extract.local_reader import fingerprint
 from giwrvu.intake import MIGRATION, connect, initialize
 from giwrvu.refdata.ncci import history_index
@@ -20,6 +22,19 @@ ATTACHMENT = re.compile(r"files/[0-9a-f]{32}\.(?:jpg|jpeg|pdf|png)")
 BACKUP = re.compile(r"(?:daily|manual|before|update)-[0-9T-]+\.zip")
 REFERENCE_TABLES = ("fee_schedule", "ptp_edits", "unit_limits")
 WORK_PREFIX = "medicare-work-"
+
+
+@contextmanager
+def case_copy_lock(database, *, deleting=False):
+    """Exclude deletion until all temporary copies of the case log are gone."""
+    # Keep this separate from SQLite locks. Ordinary saves and pages never
+    # need it, and the OS releases it if the app exits unexpectedly.
+    with Path(database).with_suffix(".lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if deleting else 0))
+        except BlockingIOError as exc:
+            raise ReviewError("The log is busy. Try again in a minute.") from exc
+        yield
 
 
 def atomic(path, data):
@@ -104,6 +119,7 @@ class Store:
         self.data = self.home / "data"
         self.db = self.data / DATABASE
         self.spare = self.home / "previous-data"
+        self.usage = None
 
     def prepare(self):
         self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -139,6 +155,17 @@ class Store:
         return path
 
     def backup(self, kind="manual", day=None, *, prepared=None):
+        try:
+            path = self._backup(kind, day, prepared=prepared)
+        except Exception as exc:
+            if self.usage:
+                self.usage.outcome("backup", exc)
+            raise
+        if self.usage:
+            self.usage.outcome("backup")
+        return path
+
+    def _backup(self, kind, day, *, prepared=None):
         if kind not in ("daily", "manual", "move", "before", "update"):
             raise ValueError("Unknown snapshot type.")
         stamp = (
@@ -226,6 +253,7 @@ class Store:
                 shutil.rmtree(self.spare)
             # A replacement log requires fresh consent, even on the same Mac.
             (self.home / "sharing-enabled").unlink(missing_ok=True)
+            (self.home / "sharing-usage").unlink(missing_ok=True)
             self.data.rename(self.spare)
             try:
                 stage.rename(self.data)

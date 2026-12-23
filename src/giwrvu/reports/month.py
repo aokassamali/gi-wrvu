@@ -232,7 +232,7 @@ def _record_lines(
     for row, amount in zip(lines, selected, strict=True):
         code = row["code"]
         confirmed = row["status"] == "confirmed"
-        using_agreed = row["agreed_wrvu"] is not None
+        using_agreed = row["agreed_on"] is not None
         if confirmed:
             _record_code(codes, code, row["units"], amount)
             if using_agreed:
@@ -280,7 +280,7 @@ def _dated_cases(db, bounds, basis):
         """SELECT c.case_id,c.service_date,c.family,c.status,c.duration_minutes,c.details,
                   c.complex,c.complex_reason,c.reasons AS case_reasons,l.line_id,l.code,l.units,l.action_id,
                   l.release,l.modifiers,l.reasons,l.comparator_code,l.wrvu_full,l.wrvu_adjusted,
-                  l.review_key,l.agreed_wrvu
+                  l.review_key,l.agreed_wrvu,l.agreed_on
            FROM cases c LEFT JOIN case_lines l ON l.case_id=c.case_id AND NOT l.dropped
            WHERE length(c.service_date)>=7
              AND ((c.service_date>=? AND c.service_date<?) OR (? AND c.status='confirmed'))

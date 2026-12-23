@@ -13,6 +13,7 @@
   <main class="wrap">
     <div class="bar screen-only">
       <a href="/month?month={{ month }}">Back to Month</a><span class="spacer"></span>
+      {% if desktop %}<a class="text-link" href="/feedback?page=Month">Give feedback</a>{% endif %}
       {% if report.pay and report.hospital.ytd %}
         <input id="print-month" type="hidden" name="month" value="{{ month }}">
         <label><input type="checkbox" name="include_pay" value="1" autocomplete="off"

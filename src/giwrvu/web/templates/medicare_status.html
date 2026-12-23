@@ -5,6 +5,9 @@
   {% if ms.updated %}
     <p role="status">Medicare files updated for {{ ms.period }}{% if ms.release and ms.selected != ms.release %} · {{ ms.release }} loaded. Totals still use {{ ms.selected }}. <a href="/settings#contract">Choose release</a>{% endif %}</p>
   {% endif %}
+  {% if ms.unavailable %}
+    <p role="status">Medicare has already replaced the files for {{ ms.unavailable }}. Checks for that quarter are unavailable from the site.</p>
+  {% endif %}
   {% if ms.failed or ms.missing %}
     <form class="panel bar" method="post" action="/desktop/medicare/downloads">
       <span>{% if ms.failed %}Medicare files could not be updated. GI Log will try again on the next day you open it.{% else %}Medicare files are missing for {{ ms.missing|join(", ") }}.{% endif %}</span>

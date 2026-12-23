@@ -16,19 +16,33 @@ Start with the [installation walkthrough](INSTALL.md). On a support call, ask fo
 
 GI Log ships without Medicare tables. In setup or **More → Settings → This Mac → Medicare files**, read the licence from CMS. Choose **Accept** to enable automatic downloads or **Don't accept** to use manual import. The choice, date and text hash stay on this installation. A new licence needs a new decision. Moving a log to another Mac leaves this choice behind.
 
-**Automatic checks.** On open, the installed app checks in the background at most once per local day. It checks the current quarter, starts looking for the next one 30 days before it begins and looks for revisions to loaded quarters still listed by CMS. A failure or a missing quarter within seven days of its start brings up a manual import button. The next automatic attempt is on a later day. Demo and preview skip these checks.
+**Automatic checks.** On open, the installed app checks in the background at most once per local day. It checks the current quarter, starts looking for the next one 30 days before it begins and looks for revisions to loaded quarters still listed by CMS. A failed check or a missing quarter within seven days of its start brings up a manual import button. The next automatic attempt is on a later day. Demo and preview skip these checks.
+
+**When CMS changes quarters early.** CMS may replace the current unit file before the quarter ends. GI Log keeps using checks you already loaded. If you have a case in that quarter and lack the checks, it explains that the files are no longer available from the site. You can still load a complete set you saved earlier. The next quarter loads as usual.
 
 **Manual import.** Choose **Open CMS links and import from Downloads**. Review the licence on CMS, keep the original ZIP names and choose the downloaded files. If links are unavailable, start at the [CMS fee schedules](https://www.cms.gov/medicare/payment/fee-schedules/physician/pfs-relative-value-files) and [NCCI listings](https://www.cms.gov/medicare/coding-billing/national-correct-coding-initiative-ncci-edits). For one quarter choose the fee schedule, all four practitioner PTP parts of the same version and the practitioner services MUE table. Skip hospital and change-only files. Keep ZIPs intact in Safari.
 
 The folder route also works offline. Choose **Open reference folder**. Place the original ZIPs there, or use a release name such as `RVU27B.zip` and put `ptp-1.zip` through `ptp-4.zip` and `mue.zip` under `ncci/2027Q2/` for that quarter. Use the corresponding names for other quarters. You can add older practitioner sets alongside a fee schedule. Choose **Load local Medicare files**. Remove duplicate copies of the same part before retrying.
 
-**Validation.** GI Log checks archive paths, expansion, table names, columns, periods and row counts before replacing tables. Counts must fall between 75% and 125% of the preceding quarter, or the existing quarter for a revision with no prior quarter available. The first set has to pass all structural checks and contain data. A safety backup precedes the transaction. A failed load keeps the previous tables. Automatic downloads are temporary. Files you selected remain yours.
+**Validation.** GI Log checks archive paths, expansion, table names, columns, periods and row counts before replacing tables. Counts must fall between 75% and 125% of the preceding quarter, or the existing quarter for a revision with no prior quarter available. The first set has to pass all structural checks and contain data. You can keep working during the load. GI Log checks that earlier tables carried forward match row for row. It refreshes the safety backup and case checks if the log changes before the switch. A failed load keeps the previous tables. Automatic downloads are temporary. Files you selected remain yours.
 
-**After loading.** Check **My setup → Contract → Fee schedule release** against the hospital's choice. Each case uses its service quarter for checks. A new release leaves the existing fee selection in place. Drafts and set-aside cases are rechecked. The Medicare section shows the impact of revisions on confirmed work. Keep all, apply selected changes or apply all. Changed pair or unit checks reopen selected cases for review.
+**After loading.** Check **My setup → Contract → Fee schedule release** against the hospital's choice. Each case uses its service quarter for checks. A new release leaves the existing fee selection in place. Changing the release rechecks all drafts and set-aside cases. Changing just the credit mode rechecks affected drafts and set-aside cases. The Medicare section shows the impact of revisions on confirmed work. Keep all, apply selected changes or apply all. Changed pair or unit checks reopen selected cases for review.
 
-**Past months.** A change to the selected release leaves saved visits and confirmed case amounts alone. Reopening a case uses the current selection. To change saved prices without recoding, use **My setup → Recalculate past months**. Choose a release and credit months, including both months of a split case. Check the old and new totals and the difference before confirming. To undo, use **This Mac → Restore from a backup** and choose the corresponding `before-` copy. Restoring replaces the whole log, including any later edits.
+**Past months.** A change to the selected release leaves saved visits and confirmed case amounts alone. Reopening a case from Review or the Medicare revisions screen uses the current settings. To change saved prices without recoding, use **My setup → Recalculate past months**. Choose a release and credit months, including both months of a split case. Check the old and new totals and the difference before confirming. To undo, use **This Mac → Restore from a backup** and choose the corresponding `before-` copy. Restoring replaces the whole log, including any later edits.
 
-**Network use.** GI Log uses the network only for GitHub release checks and updates, the pinned model download, encrypted case sharing, encrypted feedback and problem reports to the private repository, and the Medicare licence, listings and downloads from cms.gov. The encrypted usage log requires opt-in sharing. The app sends CMS no cookies, identifiers, settings or case data.
+**Network use.** GI Log uses the network only for GitHub release checks and updates, the pinned model download, encrypted case sharing, encrypted feedback and problem reports to the private repository, and the Medicare licence, listings and downloads from cms.gov. Usage entries can leave the Mac only while case sharing is on and after consent to share future usage. The app sends CMS no cookies, identifiers, settings or case data.
+
+## Reviewing hospital credit
+
+Check **More → Settings → My setup → Contract → Credit mode**. In **Modifier-adjusted** mode, Review asks for the hospital’s final wRVUs per unit for a line with 52, 62, 80, 82 or AS. If the amount is unknown, set the case aside. Full mode keeps its usual credit.
+
+Use **Save for future** to remember a code and modifier together. To change the rule, change the amount in Review and save it for future cases again. Remove a rule under **My setup → Saved hospital values**. Cases that already have an answer keep it. Combinations of these modifiers with each other or with 26, TC or 53 always need their own answer. An older automatic amount does not count as a hospital answer. If a confirmed line lacks that answer, reopen it to enter one. Recalculating a month uses the saved answer times units, with no further reduction.
+
+## Deleting a case
+
+Open the draft or set-aside case in **Review → More → Delete case**. For a confirmed case, choose **Reopen** first. Check the original words and choose **Cancel** or **Delete case permanently**. If the case changed in another tab, open it again and check the latest version. To correct the date, site or text, add the case again after deleting it.
+
+There is no Undo. The app removes the case, its lines, answers, note, readings, edit history and sharing receipt together. It clears the case from local feedback attachments and keeps the messages. If a Medicare load is using a working copy, the case stays intact. Try again in a minute. The first deletion after an upgrade can take longer while SQLite clears old free space. Let it finish. Earlier backups still contain the case, and a copy already sent to Asad cannot be recalled. Phrases saved separately remain under **Settings → My setup → My saved phrases**.
 
 ## Where to look
 
@@ -44,6 +58,8 @@ In Finder press **Command–Shift–G** and paste `~/Library/Application Support
 | `models/` | Optional verified reader and unfinished downloads. Each managed version has a hash folder. |
 | `refdata/` | Locally obtained reference archives |
 | `logs/events.jsonl` | Restricted technical events. The previous log rotates at 128 KiB. |
+| `logs/usage.sqlite3` | The last 90 days of activity, kept separately from problem ZIPs and backups |
+| `sharing-enabled` and `sharing-usage` | Case sharing choice and the start of the current usage agreement or a saved refusal |
 | `releases/`, `current`, `launch` | Separate installs, selected version and launch script |
 
 ## Read a problem ZIP
@@ -63,11 +79,21 @@ The first opening each day saves a consistent local snapshot. GI Log keeps 14 da
 - **A working update introduced a problem** — Finish edits and save a manual backup. Under **More → Settings → This Mac** choose **Return to the previous version → Restore previous app and log**. Entries since the update will be in the safety backup only. Verify the version and data before resuming. Disable automatic updates to avoid reinstalling the same release.
 - **No window** — Quit and reopen once. Check free space and the restricted events log. Preserve the whole local support folder on the Mac. Do not delete the app data, import an unrelated backup or run a second copy of the server.
 
-The updater checks GitHub once at startup with a short timeout. It sends no case content, user ID or settings. Downloads and checks necessarily expose ordinary connection metadata such as the IP address. Release updates may fetch the source archive, locked packages, runtime and a changed reader. Inference and database work stay local. The only feedback uploads are the two encrypted paths below.
+The updater checks GitHub once at startup with a short timeout. It sends no case content, user ID or settings. Downloads and checks necessarily expose ordinary connection metadata such as the IP address. Release updates may fetch the source archive, locked packages, runtime and a changed reader. Inference and database work stay local. The three encrypted delivery options are described below.
 
 ## Encrypted feedback
 
-Case sharing starts off. **Send to Asad** only sends the problem ZIP she requests. Before using either path, check what the hospital permits and keep patient information out. The identifier check can miss names or other details. Keep the app’s folder, the receiving checkout and backups off cloud drives.
+Case sharing starts off. She can send a message or a one-time technical report with case sharing off. Before using any option, check what the hospital permits and keep patient information out. The identifier check can miss names or other details. Keep the app’s folder, the receiving checkout and backups off cloud drives.
+
+### Give feedback
+
+Choose **Give feedback** on any installed screen. Describe a problem or suggestion in up to 2,000 characters. Each line break counts once. GI Log includes the screen name, version, time of the message and a random message ID. It leaves out the address and any filters. The technical report remains separate and still accepts only its limited support vocabulary.
+
+Remove any record numbers, long numbers or full dates the app highlights. If ordinary words were mistaken for a name, check the box for each occurrence. Editing the message clears those confirmations. GI Log keeps the text in the form while you correct it and saves nothing until the checks pass.
+
+On an open Review card, **Give feedback on this case** offers **Attach this case**. Leave it unchecked to send just the message. Checking it adds that case’s original text, first reading, second reading if available and random reference. Service date, site, private note, duration, codes and financial values stay out. Any identifier warning on the case blocks the attachment, even if you cleared it during intake. You can still send your message alone.
+
+**More → Settings → Help → My feedback** lists the newest messages first. **Sent** means the encrypted upload succeeded. **Waiting** means the message is on the Mac. Use **Send now** to retry or **Delete** to remove a waiting message. If sending needs setup, follow the link to **This Mac → Sharing** and save the token as described below. You can leave sharing off. GI Log retries waiting messages when it opens, when a token is saved and when you send another message. The demo requires you to leave first. The temporary preview lets you try the form without saving or sending.
 
 ### Set up once, in order
 
@@ -76,7 +102,22 @@ Case sharing starts off. **Send to Asad** only sends the problem ZIP she request
 3. **Make a [fine-grained token](https://github.com/settings/personal-access-tokens/new).** Set the resource owner to `aokassamali`, choose **Only select repositories** and select only **gi-wrvu-feedback**. Grant only **Contents → Read and write** and the automatic **Metadata → Read**. Choose an expiry and calendar a renewal. [GitHub includes read in write access](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens). This is the smallest scope for [creating an ordinary file](https://docs.github.com/en/rest/repos/contents#create-or-update-file-contents). The token can read or change encrypted files there. It cannot decrypt them.
 4. **On her Mac**, open **More → Settings → This Mac → Sharing → Set or replace sharing token**. Enter the token once in the hidden macOS dialog. Keep it out of chat, terminal commands, files and reports. GI Log uses the [macOS Keychain backend](https://github.com/jaraco/keyring/blob/v25.7.0/keyring/backends/macOS/__init__.py) with service `GI Log encrypted feedback`. Revoke a lost token on GitHub. Use the same button to replace it. For permanent removal, delete that item in Keychain Access as well.
 5. **Check delivery without sharing cases.** Leave sharing off. In **More → Settings → Help** send one blank practice problem report. Check that GitHub contains only an opaque file under `incoming/` for that delivery. On Asad’s machine, run the command below and check the ZIP. A second pull should find nothing new. Keep the report private.
-6. **Let her choose.** She can use **Show what will be sent** first and leave the box unchecked. If she opts in, the first send includes eligible existing cases. Check the time and counts in Sharing. **Pause** stops future sends. It cannot erase copies already delivered. Restoring a backup or moving to another Mac switches sharing off. Enter a token on a new Mac only if needed.
+6. **Let her choose.** She can use **Show what will be sent** first and leave the box unchecked. Opting in covers eligible existing and future confirmed cases and future usage. Check the case counts and time in Sharing. **Pause** stops future sends. It cannot erase copies already delivered. Restoring a backup or moving to another Mac switches sharing off. Enter a token on a new Mac only if needed.
+
+### Usage and consent
+
+Someone already sharing cases on v0.11.3 gets a separate choice once. Until she says yes, only cases continue to go. Saying no keeps that arrangement. A new opt-in after a pause starts fresh. GI Log never sends activity from before the current agreement.
+
+The installed app keeps up to 90 days of activity locally even when offline or sharing is off. It clears older entries once a day when in use. Demo and preview record nothing. Each entry has a UTC time and app version. Only these details can be added.
+
+- Opening a full screen records its name, including **Recalculate past months**. Background refreshes and searches stay out.
+- Review records cases added, edited, set aside, confirmed or undone, question types shown, answered or changed, and spot checks answered or skipped. Reopening a case counts as one edit once saved. Confirmation time starts when the case first appears. Times above 30 minutes are marked and counted as 1,800 seconds.
+- The AI check records elapsed seconds, whether it finished, timed out or was unavailable, and whether completed readings agreed.
+- Sharing, updates, backups and automatic or manual Medicare loads can report success or a failure category. A daily check that finds nothing new records nothing. Exception messages stay out.
+
+Case activity uses the same random reference as the confirmed case. Deleting the case removes the reference from unsent entries. Usage excludes case text, codes, procedure types, actions, counts, phrases, answers, service dates, sites, settings and search words.
+
+**Show what will be sent** lists waiting usage in plain words. GI Log includes it in the encrypted case delivery or sends it alone if no cases are ready. Only a successful upload marks entries sent. Sending usage alone leaves the case reminder and case totals unchanged.
 
 ### Receive on Asad’s machine
 
@@ -88,7 +129,26 @@ uv run --locked giwrvu feedback pull
 
 The command reads the private branch through GitHub CLI, fetches unseen encrypted files and decrypts locally. It keeps a deduplicated SQLite inbox in `private/feedback/feedback.sqlite3` and unopened technical ZIPs in `private/feedback/problem-*.zip`. The database stores each distinct case version once. Counts are for new versions, so a correction received later counts as a new version. “First” and “second” compare the displayed Done sets with the final written actions. Check the holdout flag on cases and saved phrases before using anything for development.
 
+The receiver still accepts earlier case lists. It checks each usage entry, ignores duplicates and prints only the number of new usage entries during `pull`. To see the local summary, run the following command.
+
+```sh
+uv run --offline --locked giwrvu feedback usage
+```
+
+The summary groups new cases by UTC week and shows the median first confirmation time for at least five distinct cases with references. With fewer, it says “not enough data yet”. It also shows the most frequent question types, disagreement rate among completed AI checks, timeout count, failures by operation and category, and UTC days since the last recorded screen opening. It prints no references or individual events.
+
+For messages, `pull` prints only the new count. Duplicate message IDs are ignored. In a private terminal, read the local messages with the first command. Use the second only when you need to see the attached cases.
+
+```sh
+uv run --locked giwrvu feedback messages
+uv run --locked giwrvu feedback messages --case
+```
+
+Each entry shows its date, screen, app version, message and whether it has an attachment. The receiver checks the message format and identifiers again, allowing possible names only in the message she cleared. Attachments stay with their messages and never enter the confirmed case table.
+
 Each delivery uses a fresh [libsodium sealed box](https://doc.libsodium.org/public-key_cryptography/sealed_boxes) via PyNaCl. The private key never goes on the sending Mac. The repository sees encrypted contents, a random filename, upload time, account and file size. Access to the repository matters because anyone with the public key can construct a sealed message. Keep its writers restricted. The receiver never executes incoming files or extracts ZIP contents.
+
+If Review says **No cases shared in 14 days**, choose **Check Sharing**. This appears only with sharing on and eligible confirmed cases waiting. The 14 days start at the most recent opt-in or successful case receipt, whichever came later. A retry or a separate feedback message does not restart the count. The demo and preview never show the reminder.
 
 If **Sharing is paused** appears, confirm the network, repository name, visibility, token scope and expiry. GI Log checks for a private repo before every upload and refuses redirects. **Try again** retries now. Opening the app again also retries unacknowledged confirmed versions. A sender that lost the response may upload a duplicate, which the receiver discards. A report is only sent on demand. Use **Save problem ZIP** if a report cannot be delivered.
 
