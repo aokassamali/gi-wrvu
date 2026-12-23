@@ -675,6 +675,14 @@ def create_app(
     def ask(request: Request, question: str = Form("")):
         return help_page(request, question.strip()[:2000])
 
+    if not desktop:
+        # Only the installed app has a feedback sender.
+        @app.post("/help/feedback")
+        def question_draft(request: Request, question: str = Form("")):
+            return render(
+                request, "feedback.html", "Give feedback", text=question[:2000]
+            )
+
     def help_page(request, question=None):
         example = example_card(root)
         results = help_index.search(question) if question else []
@@ -685,6 +693,7 @@ def create_app(
             groups=help_index.groups,
             asked_text=question,
             matches=[help_index.pages[key] for key in results],
+            guide_match=help_index.guide_match(question) if question else None,
             cards=[example],
             card=example,
             example=True,

@@ -3,10 +3,11 @@
 <section class="panel welcome">
   <div class="bar">
     <h1>Give feedback</h1>
-    {% if not result and not desktop.demo %}<span class="pill">{{ page }}</span>{% endif %}
+    {% if desktop and not result and not desktop.demo %}<span class="pill">{{ page }}</span>{% endif %}
   </div>
-  {% if desktop.demo %}
-    <p>Leave the demo first to give feedback.</p>
+  {% if not desktop or desktop.demo %}
+    {% if desktop %}<p>Leave the demo first to give feedback.</p>
+    {% else %}<p>You can send this through Give feedback on the installed Mac.</p>{% endif %}
     {% if text %}<label>Your question<textarea readonly rows="4">{{ text }}</textarea></label>{% endif %}
   {% elif result %}
     <p role="status">

@@ -1,0 +1,194 @@
+question,pages
+how do i put in today's cases,add-day
+where do i paste my list from today,add-day
+can i upload a spreadsheet of my cases,add-file
+i want to test a case without it counting,try-without-saving
+what shouldn't i type in here,leave-out
+what does take a look mean,card-kinds
+why is this card yellow,card-kinds
+which part of my note made it pick this code,see-words
+i picked the wrong answer,change-answer
+the code is wrong,fix-code
+change the cpt code,fix-code
+it missed the biopsy i did,add-procedure
+i put in 2 stents not 1,change-count
+add a 59,modifiers
+take off a modifier,modifiers
+couldn't reach the cecum,unfinished-exam
+this ercp took forever and was really hard,more-complex
+skip this one for now,set-aside
+i confirmed by accident,confirm-undo|reopen
+edit a case i already confirmed,reopen
+get rid of a duplicate case,delete-case
+i pasted a patient name by mistake,delete-case
+teach it my abbreviation,teach-phrase
+stop it using a phrase i saved,teach-phrase
+write a note to myself on a case,private-note
+copy codes for the biller,copy-codes
+how am i doing this month,read-month
+whats the difference between full and adjusted,credit-modes
+the hospital says i have fewer rvus than this,compare-hospital
+i was on call last week,call-weeks
+pdf of my month,print-month
+log a clinic consult,log-visit
+remind me when my dea expires,add-credential
+i paid for my board renewal,record-payment
+track cme hours,log-education
+put in my salary and rate,contract
+restore yesterday's backup,backup-restore
+moving to my new macbook,new-mac
+is there a newer version,update-app
+stop sharing my cases,sharing
+home late with a whole list from today's scopes where do i put it,add-day
+can i paste yesterday's cases in one go or do i need to do each separately,add-day
+got another batch from the second site this afternoon,add-day
+the list they gave me is in excel,add-file
+ive got all my procedures in a text file on my desktop,add-file
+the csv has other columns can i just bring in my notes,add-file
+curious what the credit would be but this wasn't my case so don't save it,try-without-saving
+just playing with a made up note can i see the codes without adding it,try-without-saving
+can i look one up and keep it out of this month's numbers,try-without-saving
+little warning about identifiers when all i typed was a procedure,leave-out
+what bits should i strip out before i paste my notes tonight,leave-out
+can the text include initials or birthdays,leave-out
+the confirm button is grey and nothing happens,card-kinds
+why are there yellow boxes on some of these and the others are ready,card-kinds
+everything else went through except the ones that say take a look,card-kinds
+where on earth did it get this code from in what i wrote,see-words
+what made it choose that line in the first place,see-words
+bits of the note turn blue when my mouse goes over the numbers,see-words
+oops tapped same when i meant different,change-answer
+i answered the last question backwards and it moved on,change-answer
+can i go back to my earlier choice on this card,change-answer
+the number it picked is wrong and i know which code i want,fix-code
+take out one of those lines and type the right one myself,fix-code
+can i go back to what it originally suggested after i messed up the codes,fix-code
+91234,fix-code
+CPT 87654,fix-code
+i was given 99213 where do i type it,fix-code
+it got the scope but left the biopsy off,add-procedure
+there's no line for something i definitely did,add-procedure
+i mentioned the clip and it never came up,add-procedure
+it skipped right over the last part of my note this morning,add-procedure
+i also did a dilation where did that go,add-procedure
+the second procedure is nowhere on here,add-procedure
+only picked up the first thing i did,add-procedure
+the readout doesn't include one of my procedures from last friday,add-procedure
+did the biopsy too but it's not showing anywhere,add-procedure
+i actually used 4 balloons this afternoon,change-count
+one drain showing and there were three,change-count
+it has two of those but i only put one in,change-count
+six bands not two,change-count
+it should say 3 baskets instead of 1,change-count
+did the same thing twice on that case,change-count
+i used 2 snares on tuesday and it says one,change-count
+there were four samples not just the one it counted,change-count
+need to bump up the number on one line,change-count
+the little suffix after the code shouldn't be there,modifiers
+how do i get XS onto the end of this line,modifiers
+where am i supposed to type a modifier on today's card,modifiers
+26,modifiers
+52,modifiers
+59,modifiers
+they told me the wrvus for that modifier today where does that go,hospital-value
+it's asking what the hospital agreed to pay in work units,hospital-value
+use the same value the hospital gave us last time instead of asking again,hospital-value
+had to stop halfway through the colonoscopy today,unfinished-exam
+couldn't get all the way through this morning,unfinished-exam
+we didn't finish the scope,unfinished-exam
+got part way then called it off,unfinished-exam
+we had to abandon the exam before the end,unfinished-exam
+didn't make it to the cecum yesterday,unfinished-exam
+had to cut the procedure short,unfinished-exam
+where do i put how far i got before stopping,unfinished-exam
+i started the egd but couldn't complete it,unfinished-exam
+this one took forever and i want that to show up,more-complex
+two hours on a single ercp where can i record that,more-complex
+much harder than usual and i want to say why,more-complex
+still waiting on an answer can i park this for the weekend,set-aside
+not sure about this one let me deal with it tomorrow,set-aside
+i set one aside last week now i want it back,set-aside
+everything marked ready looks fine can i do the lot at once,confirm-undo
+i just hit confirm by accident can i take it back,confirm-undo
+how do i make these drafts count toward this month,confirm-undo
+that case was signed off on monday now i need to fix it,reopen
+where did my finished cases go,reopen
+i already approved the card and now nothing is editable,reopen
+the case is closed but i found a mistake,reopen
+it's already counted and i need to go back in,reopen
+cant edit one i was done with yesterday,reopen
+i marked that one as complete and now i need to change something,reopen
+i was through with it last night how do i unlock it,reopen
+the card is in confirmed and there's no edit button,reopen
+same case in here twice after pasting the list again,delete-case
+i accidentally put the wrong site on yesterday's entry,delete-case
+need to get rid of a draft with a typo in the text,delete-case
+it never understands the abbreviation i always use,teach-phrase
+i keep adding the same thing can it learn my wording,teach-phrase
+it remembered a phrase i don't want it to use anymore,teach-phrase
+just want to jot down a reminder to myself on that case,private-note
+where can i leave a comment that won't go to asad,private-note
+can i write a little note for my eyes only,private-note
+want those numbers on my clipboard,copy-codes
+how can i paste the codes from this card into my own document,copy-codes
+need the list of codes for the biller without retyping it,copy-codes
+how close am i to breaking even this year,read-month
+where are my wrvus so far this month,read-month
+pay looks low can i see which types of work went into the total,read-month
+why are there two different totals for the same month,credit-modes
+my contract gives me full credit how do i switch it over,credit-modes
+the adjusted column is smaller even though it's the same procedures,credit-modes
+my employer's numbers don't match mine for june,compare-hospital
+got the hospital spreadsheet and they show fewer cases,compare-hospital
+can i see the gap between what i did and what the hospital reported,compare-hospital
+i covered call all last week where do i put that,call-weeks
+my week on call started at the end of the month,call-weeks
+where's my extra credit for covering call,call-weeks
+meeting with the hospital tomorrow need a paper copy of the month,print-month
+can i put the summary in a pdf without showing my pay,print-month
+how do i get this month's totals onto one printed page,print-month
+new fee table just came in can i redo last fall's totals,past-months
+i want to rerun february with the newer release first,past-months
+will recalculating old months change my contract,past-months
+saw a consult on the floor this morning,log-visit
+what do i do with office visits from yesterday,log-visit
+where can i enter the time for an inpatient visit,log-visit
+my licence runs out in june remind me beforehand,add-credential
+need a heads up next time my board certification is due,add-credential
+i want to put my renewal deadlines on the calendar,add-credential
+got the receipt for my board dues where do i keep it,record-payment
+the hospital finally paid me back for my license,record-payment
+i submitted that fee how much reimbursement is still outstanding,record-payment
+went to a course over the weekend where do my cme credits go,log-education
+can i attach the certificate for my education hours,log-education
+how far am i from the continuing ed requirement,log-education
+my base salary just went up,contract
+where do i change the dollars i get per wrvu,contract
+our contract year starts in july and i have a new incentive,contract
+every time i do an ercp it adds a sweep i don't want,coding-defaults
+it should assume one unless i say otherwise,coding-defaults
+how do i change what it puts in automatically for new procedures,coding-defaults
+messed up today can i go back to yesterday's copy,backup-restore
+just want a safety copy of the log before i do anything else,backup-restore
+where are the backups i made last week,backup-restore
+replacing this laptop how do i take my log with me,new-mac
+everything is on the old mac and i need it over here,new-mac
+i have the move file now what,new-mac
+i hit later on the new version this morning how do i get it back,update-app
+want the app to install updates on its own,update-app
+how do i know if i'm running the latest release,update-app
+the work values say unavailable for this quarter,medicare-files
+got the cms zip files in downloads now what,medicare-files
+i didn't accept the medicare licence can i bring the files in myself,medicare-files
+the second reader takes forever how can i test the speed,ai-check
+i skipped the ai download during setup,ai-check
+why are there two readings for this note and they disagree,ai-check
+i changed my mind about letting asad see confirmed cases,sharing
+how can i see exactly what's about to go out from this mac,sharing
+stop sending my activity along with the cases,sharing
+i have an idea for asad next time he changes this screen,give-feedback
+did my feedback go through or is it still waiting,give-feedback
+can i send him an example of the card it got wrong,give-feedback
+the app crashed on me this afternoon how do i report it,report-problem
+asad asked for the problem zip where is that,report-problem
+the screen went blank and i need to send the technical stuff,report-problem
