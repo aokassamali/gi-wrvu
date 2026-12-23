@@ -711,6 +711,7 @@ details summary { color: var(--accent); cursor:pointer; }
 .review-sub { margin-top: 6px; min-height: 44px; }
 .month-credit:hover { color: var(--accent); text-decoration: underline; }
 .undo { color: var(--clear); justify-content: start; gap: 0 10px; }
+#undo-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #queue h2 { font-size: 20px; margin: 0; }
 #queue > h2, .ready-group, .confirmed-group { margin: 30px 0 10px; }
 .ready-group button { border-color: var(--accent); color: var(--accent); font-weight: 600; }
@@ -861,7 +862,7 @@ details summary { color: var(--accent); cursor:pointer; }
 .tour .tour-controls button, .tour .tour-progress button { min-height: 38px; font-size: 14px; padding: 6px 10px; }
 .tour .tour-progress button { background: transparent; border: 0; color: var(--accent); text-decoration: underline; }
 .tour .tour-controls button:last-child { color: var(--accent); }
-.tour + #queue :is(.review-top, .case-actions) { position: static; }
+.tour + #queue .case-actions { position: static; }
 .tour + #queue .look summary span:last-child { flex-shrink: 0; }
 @media (max-width: 760px) {
   nav.wrap:has(.help-link) .brand { order: -2; flex: 1 0 42%; margin: 0; width: auto; }

@@ -3,6 +3,7 @@
 import hmac
 import json
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
@@ -40,6 +41,7 @@ from giwrvu.preferences import (
 )
 from giwrvu.privacy import identifiers
 from giwrvu.refdata.ncci import practitioner_checks_loaded
+from giwrvu.review_undo import Case, History
 from giwrvu.settings import Settings
 
 
@@ -57,45 +59,6 @@ def _lines(db, row):
     return review_lines(row, lines)
 
 
-def _snapshot(row, lines):
-    # Keep decisions and code evidence, without duplicating free text or private notes.
-    return json.dumps(
-        {
-            "status": row["status"],
-            "family": row["family"],
-            "screening": row["screening"],
-            "extent_reached": row["extent_reached"],
-            "sedation_minutes": row["sedation_minutes"],
-            "release": row["release"],
-            "choices": json.loads(row["review_state"]),
-            "reasons": json.loads(row["reasons"]),
-            "spans": json.loads(row["spans"]),
-            "lines": [
-                {k: v for k, v in line.items() if k != "line_id"} for line in lines
-            ],
-        }
-    )
-
-
-@dataclass(frozen=True)
-class Confirmation:
-    token: str
-    # Prior status and revision, kept only while this page is in use.
-    previous: dict[int, tuple[int, str, str]]
-    skipped: bool = False
-
-    @classmethod
-    def capture(cls, rows, *, skipped=False):
-        return cls(
-            secrets.token_urlsafe(24),
-            {
-                r["case_id"]: (r["revision"], r["status"], r["later_reason"])
-                for r in rows
-            },
-            skipped,
-        )
-
-
 def _day(value):
     # Quarter edits are effective at the start of a month. Do not manufacture
     # a quarter for a year-only entry.
@@ -109,11 +72,16 @@ class Review:
     database: Path
     catalog: Catalog
     settings: Settings
-    last_confirmation: Confirmation | None = None
     usage_log: UsageLog | None = None
+    describe: Callable | None = None
+    history: History = field(default_factory=History, init=False, repr=False)
     _delete_key: bytes = field(
         default_factory=lambda: secrets.token_bytes(32), repr=False
     )
+
+    @property
+    def last_step(self):
+        return self.history.last
 
     def _deletion(self, db, case_id):
         row = _case(db, case_id)
@@ -146,7 +114,11 @@ class Review:
             ):
                 raise ReviewError("This case changed. Review it again before deleting.")
 
-        with case_copy_lock(self.database, deleting=True), connect(self.database) as db:
+        with (
+            case_copy_lock(self.database, deleting=True),
+            self.history.lock,
+            connect(self.database) as db,
+        ):
             db.execute("PRAGMA journal_size_limit=0")
             wal = db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
             # Do not start a deletion while an older snapshot pins the log.
@@ -184,9 +156,7 @@ class Review:
             db.commit()
             if self.usage_log:
                 self.usage_log.forget(case_id)
-            batch = self.last_confirmation
-            if batch:
-                batch.previous.pop(case_id, None)
+            self.history.forget(case_id)
             if wal:
                 # Give reads that started during the write time to release
                 # their snapshots. Each checkpoint waits up to five seconds.
@@ -215,48 +185,12 @@ class Review:
             return "check"
         return verdict.group
 
-    def undo(self, token):
-        """Restore the whole last batch or none of it, with a correction per row."""
-        with connect(self.database) as db:
-            db.execute("BEGIN IMMEDIATE")
-            batch = self.last_confirmation
-            if (
-                not batch
-                or not token.isascii()
-                or not secrets.compare_digest(batch.token, token)
-            ):
-                raise ReviewError("That confirmation is no longer available.")
-            restored = []
-            for key, (revision, status, reason) in batch.previous.items():
-                row = db.execute(
-                    "SELECT * FROM cases WHERE case_id=?", (key,)
-                ).fetchone()
-                if not row:
-                    continue
-                restored.append(key)
-                if row["status"] != "confirmed" or row["revision"] != revision + 1:
-                    raise ReviewError(
-                        "A confirmed case changed. Reopen it individually."
-                    )
-                before = _snapshot(row, _lines(db, row))
-                db.execute(
-                    """UPDATE cases SET status=?, later_reason=?, revision=revision+1
-                              WHERE case_id=?""",
-                    (status, reason, key),
-                )
-                if batch.skipped:
-                    state = json.loads(row["review_state"])
-                    change_answer(state, str(len(state["answers"]) - 1))
-                    self._recalculate(db, row, state)
-                current = _case(db, key)
-                db.execute(
-                    "INSERT INTO corrections(case_id,before,after) VALUES (?,?,?)",
-                    (key, before, _snapshot(current, _lines(db, current))),
-                )
-            self.last_confirmation = None
+    def undo(self, token, case_id=None):
+        restored = self.history.undo(self.database, token, case_id)
         if self.usage_log:
-            for key in restored:
-                self.usage_log.case(key, "case_undone")
+            for key, case in restored.items():
+                if case.row["status"] == "confirmed":
+                    self.usage_log.case(key, "case_undone")
         return next(iter(restored), None)
 
     def refresh_references(self, db, quarters=None, releases=()):
@@ -404,8 +338,7 @@ class Review:
 
     def confirm_clear(self, case_id, expected=None):
         """Bulk confirmation is scoped to exactly the displayed site and date."""
-        with connect(self.database) as db:
-            db.execute("BEGIN IMMEDIATE")
+        with self.history.record(self, "confirm_clear", {}) as (db, step):
             current = _case(db, case_id)
             available = practitioner_checks_loaded(db, current["service_date"])
             rows = db.execute(
@@ -418,9 +351,12 @@ class Review:
             clear = []
             if available:
                 for row in rows.fetchall():
+                    step.capture(db, row)
                     row = self._current(db, row)
                     if self._guard(db, row, _lines(db, row)) == "clear":
                         clear.append(row)
+                    else:
+                        step.before.pop(row["case_id"])
             if expected is not None and len(clear) != expected:
                 raise ReviewError(
                     "The ready count changed. Review the new count before confirming."
@@ -429,8 +365,6 @@ class Review:
                 "UPDATE cases SET status='confirmed', revision=revision+1 WHERE case_id=?",
                 [(r["case_id"],) for r in clear],
             )
-            if clear:
-                self.last_confirmation = Confirmation.capture(clear)
         if self.usage_log:
             for row in clear:
                 self.usage_log.case(row["case_id"], "case_confirmed")
@@ -446,18 +380,19 @@ class Review:
                 operation == "reader_audit" and fields.get("decision") == "skip",
                 confirmed,
             )
+        return confirmed
 
     def _change(self, case_id, operation, revision, fields):
         question = None
-        with connect(self.database) as db:
-            db.execute("BEGIN IMMEDIATE")
+        with self.history.record(self, operation, fields) as (db, step):
             row = _case(db, case_id)
             if revision is not None and revision != row["revision"]:
                 raise ReviewError("This case changed. Reload it before editing.")
+            step.capture(db, row)
             if operation == "reopen":
                 if row["status"] != "confirmed":
                     raise ReviewError("Only confirmed cases can be reopened.")
-                self.reopen(db, row)
+                self._reopen(db, row)
                 return None, False
             if operation == "confirm" and row["status"] != "confirmed":
                 row = self._current(db, row)
@@ -489,16 +424,16 @@ class Review:
                     "UPDATE cases SET status='review_later', later_reason=? WHERE case_id=?",
                     (reason, case_id),
                 )
-            elif operation == "resume":
-                if row["status"] != "review_later":
-                    raise ReviewError("Only parked cases can be resumed.")
-                db.execute(
-                    "UPDATE cases SET status='draft', later_reason='' WHERE case_id=?",
-                    (case_id,),
-                )
             else:
-                before = _snapshot(row, lines)
-                question = self._rerun(db, row, lines, operation, fields)
+                if row["status"] == "review_later":
+                    db.execute(
+                        "UPDATE cases SET status='draft', later_reason='' WHERE case_id=?",
+                        (case_id,),
+                    )
+                elif operation == "resume":
+                    raise ReviewError("Only parked cases can be resumed.")
+                if operation != "resume":
+                    question = self._rerun(db, row, lines, operation, fields, step)
                 if operation == "reader_audit" and fields.get("decision") == "skip":
                     current = _case(db, case_id)
                     # Skipping the audit cannot resolve another required choice.
@@ -507,44 +442,27 @@ class Review:
                             "UPDATE cases SET status='confirmed',later_reason='' WHERE case_id=?",
                             (case_id,),
                         )
-                updated = _case(db, case_id)
-                after = _snapshot(updated, _lines(db, updated))
-                if before != after:
-                    db.execute(
-                        "INSERT INTO corrections(case_id,before,after) VALUES (?,?,?)",
-                        (case_id, before, after),
-                    )
             db.execute(
                 "UPDATE cases SET revision=revision+1 WHERE case_id=?", (case_id,)
             )
 
-            confirmed = operation == "confirm" or (
-                operation == "reader_audit" and updated["status"] == "confirmed"
-            )
-            if confirmed:
-                self.last_confirmation = Confirmation.capture(
-                    [row], skipped=operation == "reader_audit"
-                )
-        return question, confirmed
+        return question, step.after[case_id].row["status"] == "confirmed"
 
     def reopen(self, db, row):
+        """Medicare revisions share the caller's transaction, outside Review Undo."""
+        before = Case.capture(db, row)
+        self._reopen(db, row)
+        before.record(db, Case.capture(db, _case(db, row["case_id"])))
+
+    def _reopen(self, db, row):
         """Apply current settings and service-date checks to a new draft."""
-        key = row["case_id"]
-        # Undo checks the status and revision of every remaining member.
-        # Keep the batch so a subsequent deletion can remove just this case.
-        before = _snapshot(row, _lines(db, row))
         db.execute(
             "UPDATE cases SET status='draft',revision=revision+1 WHERE case_id=?",
-            (key,),
+            (row["case_id"],),
         )
         self._recalculate(db, row, json.loads(row["review_state"]))
-        current = _case(db, key)
-        db.execute(
-            "INSERT INTO corrections(case_id,before,after) VALUES (?,?,?)",
-            (key, before, _snapshot(current, _lines(db, current))),
-        )
 
-    def _rerun(self, db, row, lines, operation, fields):
+    def _rerun(self, db, row, lines, operation, fields, step):
         state = json.loads(row["review_state"])
         state["asked"] = controls(row, lines, self.catalog)["asked"]
         old = json.loads(row["review_state"])
@@ -632,6 +550,7 @@ class Review:
                 (row["case_id"], saved_action),
             ).fetchall()
             for other in others:
+                step.capture(db, other)
                 self._recalculate(db, other, json.loads(other["review_state"]))
                 db.execute(
                     "UPDATE cases SET revision=revision+1 WHERE case_id=?",
@@ -699,6 +618,7 @@ class Review:
             match,
             case,
             settings,
+            database=self.database,
             case_id=row["case_id"],
             state=state,
         )

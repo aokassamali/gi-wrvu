@@ -127,7 +127,7 @@ def test_label_capture_in_edit_and_saved_phrase(work, browser, tmp_path):
     )
 
 
-def test_undo_is_atomic_scoped_to_latest_confirm_and_preserves_parked_reason(
+def test_undo_is_atomic_scoped_to_latest_step_and_preserves_parked_reason(
     work, browser
 ):
     a, b, c = [add(work) for _ in range(3)]
@@ -141,7 +141,12 @@ def test_undo_is_atomic_scoped_to_latest_confirm_and_preserves_parked_reason(
     assert "0.00 wRVU confirmed this month" in result.text
     assert all(row(work, i)["status"] == "draft" for i in (a, b))
     with connect(work.database) as db:
-        assert db.execute("SELECT count(*) FROM corrections").fetchone()[0] == 2
+        assert (
+            db.execute(
+                "SELECT count(*) FROM corrections WHERE case_id IN (?,?)", (a, b)
+            ).fetchone()[0]
+            == 4
+        )
     result = browser.post(f"/review/{c}/confirm")
     token = result.context["undo"]["token"]
     assert browser.post(f"/review/{c}/undo", data={"undo": token}).is_success
@@ -154,14 +159,14 @@ def test_undo_is_atomic_scoped_to_latest_confirm_and_preserves_parked_reason(
     assert first != second
     assert browser.post(f"/review/{a}/undo", data={"undo": first}).status_code == 409
     browser.get("/month")
-    assert not browser.get("/review").context.get("undo")
-    assert browser.post(f"/review/{b}/undo", data={"undo": second}).status_code == 409
+    assert browser.get("/review").context["undo"]["token"] == second
+    assert browser.post(f"/review/{b}/undo", data={"undo": second}).is_success
 
 
 def test_undo_after_reopening_one_of_a_bulk_group_cannot_partially_undo(work):
     one, two = add(work), add(work)
     work.confirm_clear(one, expected=2)
-    token = work.last_confirmation.token
+    token = work.last_step.token
     work.change(two, "reopen")
     with pytest.raises(ReviewError):
         work.undo(token)
@@ -302,7 +307,7 @@ def test_undo_audit_skip_returns_the_audit_and_label(work):
         add(work)
     deliver(work, key, "colon_diagnostic")
     work.change(key, "reader_audit", decision="skip")
-    work.undo(work.last_confirmation.token)
+    work.undo(work.last_step.token)
     saved = row(work, key)
     assert saved["status"] == "draft" and not saved["audit_skipped"]
     assert page(work, key)["cards"][0]["audit"]
@@ -320,7 +325,7 @@ def test_remember_applies_to_existing_drafts_in_same_batch(work, browser):
     after = browser.post(
         f"/review/{first['id']}/always", data={"line_id": shape["line_id"]}
     )
-    assert "Yes, every time" not in after.text
+    assert ">Yes, every time</button>" not in after.text
     assert row(work, 2)["revision"] > 0
 
 

@@ -319,7 +319,6 @@ class Desktop:
             if not self.demo or not tour.active:
                 return PlainTextResponse("Start the practice tour first.", 403)
             if action == "reset":
-                reviewer.last_confirmation = None
                 tour.begin("start", tour.return_to)
             elif action == "end" or (tour.step, action) in {(1, "back"), (8, "skip")}:
                 tour.end(skip=action == "skip")

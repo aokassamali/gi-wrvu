@@ -278,7 +278,7 @@ def test_review_htmx_choices_and_conflicts(client, project):
     assert "0.00 wRVU confirmed this month" in client.post("/review/1/reopen").text
     later = client.post("/review/1/later", data={"reason": "<script>ask</script>"})
     assert "Set aside" in later.text and "&lt;script&gt;ask" in later.text
-    assert "Resume" in later.text
+    assert ">Resume</button>" not in later.text
     with connect(project[1]) as db:
         assert db.execute("SELECT status FROM cases").fetchone()[0] == "review_later"
 
@@ -412,8 +412,8 @@ def test_review_remember_and_undo(client, project):
             "SELECT line_id FROM case_lines WHERE action_id='shape'"
         ).fetchone()[0]
     saved = client.post("/review/1/always", data={"line_id": key})
-    assert saved.status_code == 200 and "Yes, every time" not in saved.text
-    assert "Yes, every time" not in client.post("/add", data=data).text
+    assert saved.status_code == 200 and ">Yes, every time</button>" not in saved.text
+    assert ">Yes, every time</button>" not in client.post("/add", data=data).text
     settings = client.get("/settings").text
     assert "Shape" in settings and "Undo" in settings and "Z0007" in settings
     assert 'hx-post="/settings/reviews/1/undo"' in settings

@@ -306,13 +306,23 @@ document.addEventListener("htmx:beforeRequest", event => {
   }
 });
 
+let announcedUndo;
 function activateQueue() {
   const queue = document.getElementById("queue");
   if (!queue) return;
+  // The live region stays outside the swapped queue. Reader polling can
+  // replace the entire form without causing another announcement.
+  const undo = queue.querySelector(".undo");
+  const token = undo?.elements.undo.value;
+  if (token !== announcedUndo) {
+    announcedUndo = token;
+    document.getElementById("undo-status").textContent =
+      undo ? undo.querySelector("span").textContent + " Undo." : "";
+  }
   queue.querySelectorAll(".card").forEach(lightQuestion);
   if (document.getElementById("tour")) {
-    const editor = queue.querySelector("[data-tour-reset]");
-    if (editor) showPanel(editor.closest(".card"), "edit", false, false);
+    const more = queue.querySelector("[data-tour-reset]");
+    if (more) showPanel(more.closest(".card"), "more", false, false);
     return;
   }
   if (queue.querySelector("[role=alert]")) return;

@@ -154,13 +154,22 @@ def receive(db, case_id, answer, model_version, catalog):
         ),
     )
     if not same or audit:
-        flags = json.loads(case["reasons"])
-        flags.append(AUDIT if audit else DISAGREE)
-        level = "check" if audit and case["flag_level"] != "needs" else "needs"
         db.execute(
-            "UPDATE cases SET reasons=?,flag_level=?,revision=revision+1 WHERE case_id=?",
-            (json.dumps(flags), level, case_id),
+            """UPDATE cases SET reasons=:reasons,flag_level=:flag_level,revision=:revision
+               WHERE case_id=:case_id""",
+            dict(reading_flags(case, audit), case_id=case_id),
         )
+
+
+def reading_flags(case, audit):
+    flags = json.loads(case["reasons"])
+    flags.append(AUDIT if audit else DISAGREE)
+    level = "check" if audit and case["flag_level"] != "needs" else "needs"
+    return {
+        "reasons": json.dumps(flags),
+        "flag_level": level,
+        "revision": case["revision"] + 1,
+    }
 
 
 def apply_second(match, record):

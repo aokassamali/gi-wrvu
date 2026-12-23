@@ -82,6 +82,7 @@ def test_preview_tour_uses_review_and_doing_the_wrong_thing_does_not_advance(tmp
         page = submit(web, page, "inclusion", decision="different")
         stage(page, 3)
         page = submit(web, page, "inclusion", decision="same")
+        assert "Same lesion" in page.context["undo"]["message"]
         comparison = stage(page, 3)
         assert "changed" in comparison.lower()
         assert page.context["practice_card"]["total"] in comparison
@@ -92,9 +93,9 @@ def test_preview_tour_uses_review_and_doing_the_wrong_thing_does_not_advance(tmp
         assert page.context["opened"] == 11 and 'id="case-7"' not in page.text
         assert "Edit" in page.text
         page = submit(web, page, "units", units="1")
-        assert "Reset to suggestion" not in stage(page, 4)
+        assert "Start this case over" not in stage(page, 4)
         page = submit(web, page, "units", units="2")
-        assert "Reset to suggestion" in stage(page, 4)
+        assert "Start this case over" in stage(page, 4) and "More" in stage(page, 4)
         page = submit(web, page, "reset")
         stage(page, 5)
         page = submit(web, page, "confirm")
@@ -188,3 +189,17 @@ def test_installed_start_and_end_use_demo_restart_and_never_write_real_log(appdi
         assert web.get("/").url.query == b""
     with connect(home / "demo/demo.sqlite3") as db:
         assert not db.execute("SELECT 1 FROM cases WHERE status!='draft'").fetchone()
+
+
+def test_new_practice_log_clears_undo_without_resetting_the_other_log(tmp_path):
+    with TestClient(preview(tmp_path)) as web:
+        web.post("/desktop/later")
+        original = web.post("/review/1/reopen").context["undo"]
+        start(web)
+        page = web.post("/tour/skip")
+        assert not page.context["undo"]
+        assert web.post("/review/1/confirm").context["undo"]
+        web.post("/tour/end")
+        assert web.get("/review").context["undo"] == original
+        start(web)
+        assert not web.post("/tour/skip").context["undo"]

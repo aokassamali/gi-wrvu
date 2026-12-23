@@ -78,7 +78,7 @@
   {% if desktop and card.reference %}
     <a class="text-link" href="/feedback?page=Review&amp;case={{ card.reference }}">Give feedback on this case</a>
   {% endif %}
-  <div id="more-{{ card.id }}" class="case-more" hidden>
+  <div id="more-{{ card.id }}" class="case-more" hidden{% if tour and tour.phase=="reset" and card.id==tour.target %} data-tour-reset{% endif %}>
     <button type="button" data-copy-codes="{{ card.copy_codes }}"{% if not card.copy_codes %} disabled{% endif %}>Copy codes</button>
     <span class="copy-status subtle" role="status"></span>
     <details><summary>{{ 'Edit' if card.note else 'Add' }} a private note</summary>
@@ -94,6 +94,7 @@
     {% endif %}
     <small>{{ card.release }}</small>
     {% if editable %}
+      {% call post(card, "reset") %}<button class="link">Start this case over</button>{% endcall %}
       <p><a class="danger" href="/review/{{ card.id }}/delete">Delete case</a></p>
     {% endif %}
   </div>
@@ -101,7 +102,6 @@
 <div class="case-actions">
   {% if card.shared_family and guidebook.family %}<a class="total" href="/guide#{{ guidebook.family }}">{{ card.total }}</a>{% else %}<span class="total">{{ card.total }}</span>{% endif %}
   {% if editable %}
-    {% if card.status=="review_later" %}{% call post(card,"resume") %}<button>Resume</button>{% endcall %}{% endif %}
     <button type="button" data-toggle="later" aria-controls="later-{{ card.id }}" aria-expanded="false">Later</button>
     <button type="button" data-toggle="edit" aria-controls="edit-{{ card.id }}" aria-expanded="false">Edit</button>
   {% endif %}
