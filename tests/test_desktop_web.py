@@ -468,7 +468,8 @@ def test_demo_has_separate_data_and_cannot_restore_or_export_real_data(appdir):
         assert start.url.path == "/review" and "Made-up cases" in start.text
         assert start.text.count('name="open-case"') == 10
         assert start.text.count('name="open-case" open') == 1
-        assert "Take a look" in start.text and "Confirm all 3" in start.text
+        assert "Take a look" in start.text and start.context["ready"] == 2
+        assert "Confirm all 2" in start.text
         assert web.post("/desktop/backup").status_code == 403
         assert web.post("/desktop/export").status_code == 403
     with connect(appdir.db) as db:
@@ -757,10 +758,12 @@ def test_installed_practice_can_finish_every_card_using_review_controls(appdir):
 
     state = Desktop(appdir, appdir.home, {"demo": True}, lambda: None)
     with TestClient(session(state)) as web:
-        page = web.get("/review").text
+        review = web.get("/review")
+        page = review.text
         assert "Practice values" in page and "manual work value" not in page
-        assert web.post("/review/8/confirm").status_code == 409
-        assert web.post("/review/7/confirm").status_code == 409
+        cards = review.context["cards"]
+        assert len(cards) == 10
+        assert sum(len(c["questions"]) for c in cards) == 4
 
         def submit(case, operation, **choice):
             nonlocal page
@@ -777,13 +780,16 @@ def test_installed_practice_can_finish_every_card_using_review_controls(appdir):
             assert response.status_code == 200
             page = response.text
 
-        for case in range(1, 11):
-            if case == 7:
-                submit(case, "inclusion", decision="same")
-            if case in (7, 9):
-                submit(case, "inclusion", decision="same")
-            if case == 8:
-                submit(case, "details", count="2")
+        for card in cards:
+            case = card["id"]
+            if card["questions"]:
+                assert web.post(f"/review/{case}/confirm").status_code == 409
+            for question in card["questions"]:
+                if question["kind"] == "inclusion":
+                    submit(case, "inclusion", decision="same")
+                else:
+                    assert question["kind"] == "count"
+                    submit(case, "details", count="1")
             submit(case, "confirm")
         assert 'class="level confirmed"' in page
         assert 'class="level check"' not in page
@@ -806,9 +812,7 @@ def test_installed_practice_can_finish_every_card_using_review_controls(appdir):
         assert not db.execute("SELECT 1 FROM fee_schedule").fetchone()
 
 
-def test_existing_installed_demo_reprices_drafts_without_resetting_edits(
-    appdir, monkeypatch
-):
+def test_unversioned_practice_log_is_replaced_with_priced_samples(appdir, monkeypatch):
     from giwrvu import demo
 
     path = appdir.home / "demo/demo.sqlite3"
@@ -830,7 +834,7 @@ def test_existing_installed_demo_reprices_drafts_without_resetting_edits(
         assert db.execute("SELECT count(*) FROM cases").fetchone()[0] == 10
         assert (
             db.execute("SELECT status FROM cases WHERE case_id=1").fetchone()[0]
-            == "review_later"
+            == "draft"
         )
         assert not db.execute(
             "SELECT 1 FROM case_lines WHERE reasons LIKE '%needs:manual_value%'"

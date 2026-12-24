@@ -1,6 +1,6 @@
-"""Seed the local review demo from the golden texts, never from expected codes."""
+"""Seed the practice log from the same made-up cases as the browser demo."""
 
-import json
+import csv
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -82,18 +82,26 @@ def _reference_data(root: Path, database: Path, *, synthetic_only=False) -> str:
     return release
 
 
-def demo_settings(root: Path, database: Path):
-    golden = json.loads(
-        (root / "tests/golden/golden_cases.json").read_text(encoding="utf-8")
-    )
-    release = DEFAULT_RELEASE if release_loaded(database, DEFAULT_RELEASE) else "SAMPLE"
-    settings = replace(
+def examples(root, use):
+    with (root / "sample/demo_cases.csv").open(encoding="utf-8", newline="") as source:
+        return [row for row in csv.DictReader(source) if row["use"] == use]
+
+
+def practice_settings(root, release="SAMPLE"):
+    return replace(
         load_settings(root, example=True),
         fee_schedule_release=release,
         date_precision="day",
-        **golden["settings"],
+        separate_service_modifier="59",
+        modifier_51="off",
+        default_eus_extent="complete",
+        ercp_image_interpretation_default=True,
     )
-    return golden["cases"], settings
+
+
+def demo_settings(root: Path, database: Path):
+    release = DEFAULT_RELEASE if release_loaded(database, DEFAULT_RELEASE) else "SAMPLE"
+    return examples(root, "review"), practice_settings(root, release)
 
 
 def practice_day(release):
@@ -108,7 +116,7 @@ def seed(
         database.exists() and default.exists() and database.samefile(default)
     ):
         raise ValueError("Use a separate demo database.")
-    new_log = initialize(database, DEMO_SITE, use_golden_settings=True)
+    new_log = initialize(database, DEMO_SITE, use_demo_settings=True)
     with connect(database) as db:
         site = db.execute(
             "SELECT site_id FROM sites WHERE name=?", (DEMO_SITE,)
@@ -116,24 +124,29 @@ def seed(
         if not site:
             raise ValueError("Choose a separate demo database.")
     release = _reference_data(root, database, synthetic_only=synthetic_only)
-    examples, settings = demo_settings(root, database)
-    return add_examples(database, root, site[0], new_log, examples, settings, release)
+    rows, settings = demo_settings(root, database)
+    catalog = prepare_examples(database, root, new_log, settings)
+    add_examples(database, site[0], rows, catalog, settings)
+    return len(rows), release
 
 
-def add_examples(
-    database, root, site_id, new_log, examples, settings, release, *, visit_codes=()
-):
-    """Populate a separate demo from the caller's examples and coding choices."""
-    day = practice_day(release)
+def prepare_examples(database, root, new_log, settings, *, visit_codes=()):
     catalog = load_catalog(root / "catalog")
-    if release == "SAMPLE":
+    if settings.fee_schedule_release == "SAMPLE":
         _practice_values(database, catalog, settings, visit_codes)
-    with connect(database) as db:
-        if new_log:
+    if new_log:
+        with connect(database) as db:
             db.execute(
                 "INSERT INTO app_settings VALUES ('desktop.precision', ?)",
                 (settings.date_precision,),
             )
+    return catalog
+
+
+def add_examples(database, site_id, rows, catalog, settings):
+    """Populate Review without duplicating an existing practice day."""
+    day = practice_day(settings.fee_schedule_release)
+    with connect(database) as db:
         existing = {
             row[0]
             for row in db.execute(
@@ -141,7 +154,7 @@ def add_examples(
                 (site_id, day.isoformat()),
             )
         }
-    for item in examples:
+    for item in rows:
         if item["text"] in existing:
             continue
         result = intake(
@@ -155,7 +168,6 @@ def add_examples(
         )
         if result.findings:
             raise ValueError("A demo case requires an identifier check.")
-    return len(examples), release
 
 
 def practice(store, *, reset=False):
@@ -168,25 +180,26 @@ def practice(store, *, reset=False):
         or (database.exists() and database.stat().st_nlink > 1)
     ):
         raise ValueError("Use a separate demo database.")
-    if database.exists() and not reset:
+    if database.exists():
         with connect(database, read_only=True) as db:
-            if db.execute(
-                "SELECT 1 FROM app_settings WHERE name='demo.practice'"
+            if not db.execute(
+                "SELECT 1 FROM sites WHERE name=?", (DEMO_SITE,)
             ).fetchone():
+                raise ValueError("Use a separate demo database.")
+            if (
+                not reset
+                and db.execute(
+                    "SELECT 1 FROM app_settings WHERE name='demo.practice' AND value='2'"
+                ).fetchone()
+            ):
                 return database
-    if reset:
-        # Seed a replacement first so a failed reset preserves the old demo.
-        folder.mkdir(parents=True, mode=0o700, exist_ok=True)
-        with TemporaryDirectory(dir=folder) as tmp:
-            fresh = Path(tmp) / "demo.sqlite3"
-            _install_practice(fresh)
-            fresh.replace(database)
-    else:
-        _install_practice(database)
+    # Seed a replacement first so a failed upgrade preserves the old demo.
+    folder.mkdir(parents=True, mode=0o700, exist_ok=True)
+    with TemporaryDirectory(dir=folder) as tmp:
+        fresh = Path(tmp) / "demo.sqlite3"
+        seed(fresh, synthetic_only=True)
+        with connect(fresh) as db:
+            db.execute("INSERT INTO app_settings VALUES ('demo.practice','2')")
+        fresh.replace(database)
+    (folder / "tour.json").unlink(missing_ok=True)
     return database
-
-
-def _install_practice(database):
-    seed(database, synthetic_only=True)
-    with connect(database) as db:
-        db.execute("INSERT OR REPLACE INTO app_settings VALUES ('demo.practice','yes')")

@@ -23,7 +23,7 @@ from giwrvu import second_reader as readers
 from giwrvu.catalog import load_catalog
 from giwrvu.contract import read_contract, save_contract
 from giwrvu.credentials.ledger import due_count
-from giwrvu.demo import DEMO_SITE, demo_settings, practice_day
+from giwrvu.demo import DEMO_SITE, demo_settings, practice_day, practice_settings
 from giwrvu.intake import connect, initialize, intake
 from giwrvu.preferences import save_coding_defaults
 from giwrvu.refdata.fee_schedule import DATABASE_PATH
@@ -98,8 +98,9 @@ def create_app(
     usage_log = desktop.usage if desktop and not desktop.usage.disabled else None
     tour = desktop.tour if desktop and desktop.demo and demo else None
     in_browser = bool(desktop and desktop.in_browser)
+    browser_day = desktop.today if in_browser else None
     if in_browser:
-        settings = load_settings(root, example=True)
+        settings = practice_settings(root)
     elif demo:
         settings = demo_settings(root, database)[1]
     else:
@@ -350,7 +351,7 @@ def create_app(
             cards=cards,
             site_id=site_id,
             service_date=service_date
-            or datetime.now(UTC).astimezone().date().isoformat(),
+            or (browser_day or datetime.now(UTC).astimezone().date()).isoformat(),
             precision=settings.date_precision,
             context=context,
             text=text,
@@ -485,7 +486,11 @@ def create_app(
         with reviewer.history.lock, connect(database) as db:
             db.execute("BEGIN")
             snapshot = review_page(
-                db, case_id, catalog, contract=read_contract(db, settings)
+                db,
+                case_id,
+                catalog,
+                contract=read_contract(db, settings),
+                today=browser_day,
             )
             step = reviewer.history.available(db)
             undo = undo_info(step)
@@ -561,7 +566,11 @@ def create_app(
             ).fetchone():
                 return Response(status_code=204)
             snapshot = review_page(
-                db, case_id, catalog, contract=read_contract(db, settings)
+                db,
+                case_id,
+                catalog,
+                contract=read_contract(db, settings),
+                today=browser_day,
             )
         requested = set(waiting)
         finished = [
@@ -1097,7 +1106,9 @@ def create_app(
     practice = None
     if not in_browser and (demo or (desktop and desktop.preview)):
         practice = practice_day(settings.fee_schedule_release if demo else "SAMPLE")
-    summary = register_month(app, reviewer, render, edit_fields, save_dates, practice)
+    summary = register_month(
+        app, reviewer, render, edit_fields, save_dates, practice, browser_day
+    )
     register_hospital(app, database, lambda: settings, render)
     register_visits(
         app,

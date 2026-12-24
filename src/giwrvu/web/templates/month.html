@@ -125,7 +125,11 @@
           {% endfor %}
           </tbody>
         </table>
-        <p class="subtle">Positive means above the line. Full year compares credit to date with the annual target.</p>
+        {% if in_browser and pay.year_line == 0 %}
+          <p class="subtle">This contract has no base salary, so the break-even line is zero.{% if summary and contract.yearly_target %} Summary tracks a yearly target of {{ number(contract.yearly_target) }} wRVUs.{% endif %}</p>
+        {% else %}
+          <p class="subtle">Positive means above the line. Full year compares credit to date with the annual target.</p>
+        {% endif %}
       </div>
       <div class="ledger">
         <h2>Performance pay</h2>

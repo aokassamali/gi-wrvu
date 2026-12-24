@@ -58,7 +58,7 @@
       {% endif %}
     </section>
   {% endif %}
-  {% if desktop and not in_browser and not (desktop.available or tour or update_offer or update_finished or ask_usage or (ms and ms.ask_licence)) %}
+  {% if desktop and not (desktop.available or tour or update_offer or update_finished or ask_usage or (ms and ms.ask_licence)) %}
     {% include "tour_offer.html" %}
   {% endif %}
   <h2>Find a task</h2>

@@ -38,6 +38,9 @@
   <main class="wrap">
     {% block page_header %}{% endblock %}
     {% if tour %}{% include "tour.html" %}{% endif %}
+    {% if in_browser and title == "Review" and not tour and not desktop.tour.dismissed.exists() %}
+      {% include "tour_offer.html" %}
+    {% endif %}
     {% if desktop and not demo and not desktop.demo and not desktop.available %}
       {% set ask_usage = desktop.sharing.needs_usage_choice or desktop.sharing.needs_error_choice %}
       {% if desktop.medicare and title != "Medicare files" %}

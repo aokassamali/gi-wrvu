@@ -113,6 +113,7 @@ class Desktop:
     def __init__(self, store, release, options, quit_request, *, in_browser=False):
         self.release = release
         self.in_browser = in_browser
+        self.today = options.get("today")
         self.demo = options.get("demo", False)
         # Keep the database and usage writer bound to a single app.
         if self.demo:
@@ -315,7 +316,6 @@ class Desktop:
                 "/sharing",
                 "/feedback",
                 "/help/feedback",
-                "/tour/",
             )
         ):
             return RedirectResponse("/settings", 303)
@@ -372,6 +372,17 @@ class Desktop:
         return None
 
     def register(self, app, render, worker, reviewer, save_dates):
+        if self.in_browser:
+            # The tab serves one request at a time and closes SQLite between calls.
+            original = self.store.home / "prepared.sqlite3"
+            shutil.copyfile(self.store.db, original)
+
+            def restore_practice():
+                shutil.copyfile(original, self.store.db)
+                save_dates("day")  # Also restore the in-memory intake preference.
+
+            self.tour.restore = restore_practice
+
         if not self.demo and not self.preview:
             from giwrvu.desktop.server import DemoServer
 
@@ -560,7 +571,7 @@ class Desktop:
         ):
             tour = self.tour
             origin = app_path(return_to)
-            if action == "dismiss" and not self.demo:
+            if action == "dismiss" and (self.in_browser or not self.demo):
                 tour.dismiss()
                 return redirect(origin)
             if action in {"start", "resume"} and not tour.active:

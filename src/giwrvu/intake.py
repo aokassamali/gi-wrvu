@@ -41,7 +41,7 @@ def connect(database: Path, *, read_only=False):
 
 
 def initialize(
-    database: Path, site_name: str = "Local site", *, use_golden_settings=False
+    database: Path, site_name: str = "Local site", *, use_demo_settings=False
 ) -> bool:
     """Return whether this call created the case log, even in a preloaded fee database."""
     database.parent.mkdir(parents=True, exist_ok=True)
@@ -108,7 +108,7 @@ def initialize(
             db.executescript(
                 MIGRATION.with_name("013_agreed_values.sql").read_text(encoding="utf-8")
             )
-        if new_log and not use_golden_settings:
+        if new_log and not use_demo_settings:
             db.execute(
                 "INSERT OR IGNORE INTO app_settings VALUES ('coding.separate_service_modifier','by_situation')"
             )

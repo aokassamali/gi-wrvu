@@ -1,6 +1,7 @@
 """The Review inventory in docs/notes/M12.md, including ordinary form posts."""
 
 import csv
+import json
 import re
 
 import pytest
@@ -14,7 +15,7 @@ from test_web import SAMPLE, project  # noqa: F401
 
 from giwrvu.catalog import load_catalog
 from giwrvu.demo import demo_settings, seed
-from giwrvu.intake import connect
+from giwrvu.intake import connect, intake
 from giwrvu.refdata.fee_schedule import load_fee_schedule
 from giwrvu.review import Review
 from giwrvu.settings import PROJECT_ROOT
@@ -401,9 +402,27 @@ def test_screening_follows_the_counted_line_and_risk_has_its_own_answer(work):
 def test_demo_notices_and_the_four_code_editor(tmp_path):
     db = tmp_path / "demo.db"
     seed(db, synthetic_only=True)
+    # Exercise these regressions independently of the demo inventory.
+    fixture = PROJECT_ROOT / "tests/golden/golden_cases.json"
+    cases = json.loads(fixture.read_text())["cases"]
+    catalog = load_catalog()
+    _, settings = demo_settings(PROJECT_ROOT, db)
+
+    def insert(example):
+        return intake(
+            example["text"],
+            1,
+            "2099-01-12",
+            example["context"],
+            database=db,
+            catalog=catalog,
+            settings=settings,
+        ).case_ids[0]
+
+    key, diagnosis = insert(cases[8]), insert(cases[4])
     with TestClient(create_app(db)) as client:
         page = client.get("/review")
-        card, editor = sections(page, 9)
+        card, editor = sections(page, key)
         assert "We added 59" in card and 'name="flag" value="separate_service"' in card
         assert 'data-question="check:separate_service"' not in card
         assert 'data-question="check:unreviewed"' not in card
@@ -420,7 +439,7 @@ def test_demo_notices_and_the_four_code_editor(tmp_path):
         assert 'class="included" open' not in editor
         assert "22 · unusually complex" in editor
         assert "From your words" in editor and "From the code" in editor
-        assert "data-edit>Add a procedure" in sections(page, 5)[0]
+        assert "data-edit>Add a procedure" in sections(page, diagnosis)[0]
 
 
 @pytest.mark.parametrize("detail", ["site", "lesion"])

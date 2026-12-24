@@ -29,7 +29,9 @@ def local_today():
     return datetime.now(UTC).astimezone().date()
 
 
-def register_month(app, reviewer, render, edit_fields, save_dates, practice):
+def register_month(
+    app, reviewer, render, edit_fields, save_dates, practice, browser_day=None
+):
     database, catalog = reviewer.database, reviewer.catalog
 
     @app.get("/summary")
@@ -58,7 +60,7 @@ def register_month(app, reviewer, render, edit_fields, save_dates, practice):
     ):
         args = request.query_params
         options = state(args)
-        today = local_today()
+        today = browser_day or local_today()
         if practice:
             today = max(today, practice)
         fragment = not section and request.headers.get("HX-Request") == "true"
@@ -148,7 +150,7 @@ def register_month(app, reviewer, render, edit_fields, save_dates, practice):
 
     def display(request, month, *, error="", fields=None):
         printing = request.url.path.endswith("/print")
-        today = local_today()
+        today = browser_day or local_today()
         with connect(database) as db:
             db.execute("BEGIN")
             available = releases(db)

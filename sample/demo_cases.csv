@@ -3,7 +3,7 @@ review,colon,Colonoscopy with cold snare removal of two polyps in the ascending 
 review,egd,EGD for trouble swallowing with balloon dilation of a narrowing in the lower esophagus
 review,ercp,"ERCP with biliary sphincterotomy, balloon sweep of two stones and a plastic stent in the bile duct"
 review,eus,EUS with FNA of a cyst in the tail of the pancreas
-review,colon,"Colonoscopy with EMR of a large flat polyp in the cecum, lift injection and clips"
+review,colon,"Colonoscopy with EMR of a large flat polyp in the cecum, lift injection, hot avulsion, APC and clips"
 review,egd,EGD with banding of esophageal varices
 review,sig,Flexible sigmoidoscopy with biopsies for ongoing diarrhea
 review,egd,EGD with removal of a food bolus from the esophagus
@@ -25,7 +25,7 @@ history,eus,"EUS of the pancreas, no sampling"
 history,eus,EUS with FNB of a lymph node near the stomach
 history,eus,EUS with celiac plexus block
 history,ercp,ERCP with biliary sphincterotomy and stone extraction
-history,ercp,ERCP with biliary stent removal and balloon sweep
-history,ercp,ERCP with a metal stent in the common bile duct
+history,ercp,ERCP with biliary sphincterotomy and sludge removal
+history,ercp,ERCP with brushings of a bile duct stricture
 history,sig,Flexible sigmoidoscopy with snare removal of a rectal polyp
 history,sig,"Flexible sigmoidoscopy, normal"
