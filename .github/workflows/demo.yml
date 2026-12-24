@@ -19,6 +19,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      DEMO_CHECK_SECONDS: "240"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,11 +37,15 @@ jobs:
         run: |
           set -euo pipefail
           node -e 'if (parseInt(process.versions.node, 10) < 22) throw Error("Node 22 or newer required")'
+          node tests/webdemo.test.mjs
           python3 -m http.server 8000 --bind 127.0.0.1 --directory dist/web-demo > "$RUNNER_TEMP/demo-http.log" 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           url=http://127.0.0.1:8000/gi-wrvu/
-          curl --fail --silent --show-error --retry-connrefused --retry 10 --retry-delay 1 --output /dev/null "$url"
+          if ! curl --fail --silent --retry-connrefused --retry 10 --retry-delay 1 --output /dev/null "$url"; then
+            echo "::error::The local demo server did not respond at $url"
+            exit 1
+          fi
           for part in core summary tour; do
             node scripts/web_demo_check.mjs "$url" build/web-demo-shots "$part"
           done
@@ -74,7 +80,9 @@ jobs:
   live:
     needs: deploy
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
+    env:
+      DEMO_CHECK_SECONDS: "150"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
