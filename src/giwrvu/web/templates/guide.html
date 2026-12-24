@@ -14,8 +14,10 @@
   <p>Open <strong>Summary</strong> and choose a period. Use the arrows for earlier periods. Check your pace and the bars, then sort, filter or edit cases below them. Choose <strong>Pay</strong>, <strong>Hospital check</strong>, <strong>Call weeks</strong> or <strong>More detail</strong> for the same period.</p>
   <h2>Change a setting</h2>
   <p>In <strong>More → Settings</strong>, open <strong>My contract</strong> for your rate, credit and yearly target. Open <strong>Coding choices</strong> for defaults and saved phrases.</p>
+  {% if not in_browser %}
   <p>New logs save the full date. Existing logs keep their setting. In <strong>Coding choices</strong> or setup, choose day, month or year for future entries. Dates stay on this Mac and in its backups and are never in shared cases.</p>
   <p>Use <strong>Sharing</strong> for consent and feedback, <strong>Backups</strong> to save or move your log and <strong>Medicare files and AI reader</strong> to set up the files. <strong>Advanced</strong> has saved answers, updates, checks and setup.</p>
+  {% endif %}
   {% if can_quit %}
     <p>Save your work, then choose <strong>Quit</strong> beside More and confirm. Closing the tab alone leaves GI Log running.{% if desktop %} Open GI Log from Applications to start again. For your version and <strong>Check for updates</strong>, open <strong>More → Settings</strong>.{% endif %}</p>
   {% endif %}

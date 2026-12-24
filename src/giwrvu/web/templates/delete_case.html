@@ -3,7 +3,7 @@
   <input type="hidden" name="revision" value="{{ card.deletion.revision }}">
   <input type="hidden" name="confirmation" value="{{ card.deletion.confirmation }}">
   <strong id="delete-{{ card.id }}">Delete this case? This can't be undone.</strong>
-  <p>Earlier backups, copies already sent to Asad and saved phrases will remain.</p>
+  {% if not in_browser %}<p>Earlier backups, copies already sent to Asad and saved phrases will remain.</p>{% endif %}
   <div class="bar">
     <button type="submit" class="danger">Delete case</button>
     <button form="keep-{{ card.id }}">Keep it</button>

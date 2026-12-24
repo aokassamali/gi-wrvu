@@ -18,8 +18,6 @@ from tempfile import NamedTemporaryFile
 from giwrvu.catalog import CONTEXTS
 from giwrvu.extract.clinical_phrases import DEVICE_ACTIONS
 from giwrvu.extract.phrases import AliasIndex, split_phrases
-from giwrvu.ml.language import FIELDS, Prompts, parse_answer
-from giwrvu.reports.v2_metrics import suppression
 
 MODEL = "giwrvu-qwen35-4b-v21-q4_k_m.gguf"
 HOST = "127.0.0.1"
@@ -41,6 +39,9 @@ class Protocol:
     """Match the frozen non-thinking chat template and the training field order."""
 
     def __init__(self, catalog, root):
+        from giwrvu.ml.language import Prompts
+        from giwrvu.reports.v2_metrics import suppression
+
         self.prompts = Prompts(catalog, root / "bench/action_sets.csv")
         self.normalize = suppression(self.prompts.lists)
         self.allowed = {
@@ -71,6 +72,8 @@ class Protocol:
         return allowed
 
     def request(self, text, context):
+        from giwrvu.ml.language import FIELDS
+
         allowed = self.vocabulary_for(text, context)
         if not allowed:
             raise ValueError("No actions for this procedure type.")
@@ -102,6 +105,8 @@ class Protocol:
         }
 
     def decode(self, raw, context, text=""):
+        from giwrvu.ml.language import parse_answer
+
         if not isinstance(raw, str):
             return None
         reading, invalid = parse_answer(raw, self.vocabulary_for(text, context))

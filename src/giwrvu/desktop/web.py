@@ -110,8 +110,9 @@ def export_file(path, *, repository=None, anchor="support"):
 class Desktop:
     feedback_page = staticmethod(messages.page_name)
 
-    def __init__(self, store, release, options, quit_request):
+    def __init__(self, store, release, options, quit_request, *, in_browser=False):
         self.release = release
+        self.in_browser = in_browser
         self.demo = options.get("demo", False)
         # Keep the database and usage writer bound to a single app.
         if self.demo:
@@ -305,6 +306,19 @@ class Desktop:
         path = request.url.path
         if path.startswith("/static/"):
             return None
+        if self.in_browser and path.startswith(
+            (
+                "/desktop/",
+                "/reader/",
+                "/settings/reader",
+                "/settings/export-labels",
+                "/sharing",
+                "/feedback",
+                "/help/feedback",
+                "/tour/",
+            )
+        ):
+            return RedirectResponse("/settings", 303)
         if path == "/open" and (self.demo or self.preview or self.quitting):
             return RedirectResponse("/", 303)
         if self.quitting:

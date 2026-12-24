@@ -1,4 +1,5 @@
 {% macro topic(page, match=false) %}
+{% if not in_browser or page.id not in ("give-feedback", "report-problem", "sharing", "backup-restore", "new-mac", "update-app", "ai-check", "medicare-files", "past-months") %}
 <details class="howto"{% if not match %} id="{{ page.id }}"{% endif %}>
   <summary>{{ page.title }}{% if page.kind == "Guide" %} <small>Guide</small>{% endif %}</summary>
   <div>
@@ -27,12 +28,13 @@
     {% endif %}
   </div>
 </details>
+{% endif %}
 {% endmacro %}
 <div class="help-center">
   <div class="bar"><h1>Help</h1><span class="spacer"></span><a href="#billing-guide">Go to the Guide</a></div>
   <form action="/help" method="post" class="panel ask-how" autocomplete="off">
     <label for="ask-how">What do you want to do?</label>
-    <p class="subtle" id="ask-hint">Search on this Mac. Leave out patient information.</p>
+    <p class="subtle" id="ask-hint">Search {{ "in this tab" if in_browser else "on this Mac" }}. Leave out patient information.</p>
     <div><input type="search" name="question" id="ask-how" placeholder="Try “change a count”" maxlength="2000"
         value="{{ asked_text or '' }}" spellcheck="false" autocorrect="off" aria-describedby="ask-hint" required>
       <button class="primary">Ask how to</button></div>
@@ -43,18 +45,20 @@
         <h2 id="results-heading">Closest pages</h2>
         {% for page in matches %}{{ topic(page, true) }}{% endfor %}
         {% if guide_match %}{{ topic(guide_match, true) }}{% endif %}
+        {% if not in_browser %}
         <h2>Not what you need?</h2>
         <form action="/help/feedback" method="post">
           <input type="hidden" name="question" value="{{ asked_text }}">
           <button>Use this question in feedback</button>
           <p class="subtle">Opens a draft. Only Save feedback shares it.</p>
         </form>
+        {% endif %}
       {% else %}
         <h2 id="results-heading">Enter a question.</h2>
       {% endif %}
     </section>
   {% endif %}
-  {% if desktop and not (desktop.available or tour or update_offer or update_finished or ask_usage or (ms and ms.ask_licence)) %}
+  {% if desktop and not in_browser and not (desktop.available or tour or update_offer or update_finished or ask_usage or (ms and ms.ask_licence)) %}
     {% include "tour_offer.html" %}
   {% endif %}
   <h2>Find a task</h2>

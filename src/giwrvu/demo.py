@@ -13,6 +13,7 @@ from giwrvu.refdata.fee_schedule import (
     DATABASE_PATH,
     DEFAULT_RELEASE,
     MODIFIERS,
+    VISIT_MODIFIERS,
     find_source,
     load_fee_schedule,
     release_loaded,
@@ -26,23 +27,26 @@ from giwrvu.refdata.ncci import (
 from giwrvu.settings import PROJECT_ROOT, load_settings
 
 DEMO_SITE = "Demo site"
+PRACTICE_VALUE = "1.00"
 
 
-def _practice_values(database, catalog, settings):
+def _practice_values(database, catalog, settings, visit_codes=()):
     """Fill missing demo codes only, including the pricing variants used in Edit."""
     from giwrvu.review import Review
 
     codes = {
         item.code for rows in catalog.actions.values() for item in rows if item.code
     }
+    prices = {(code, modifier) for code in codes for modifier in MODIFIERS}
+    prices.update((code, mod) for code in visit_codes for mod in ("", *VISIT_MODIFIERS))
     with connect(database) as db:
         if not db.execute("SELECT 1 FROM sites WHERE name=?", (DEMO_SITE,)).fetchone():
             raise ValueError("Practice values require a separate demo.")
         db.executemany(
             """INSERT OR IGNORE INTO fee_schedule
                (release,code,modifier,status,work_rvu,global,mult_proc,endo_base)
-               VALUES ('SAMPLE',?,?,'SYN','1.00','','','')""",
-            [(code, modifier) for code in codes for modifier in MODIFIERS],
+               VALUES ('SAMPLE',?,?,'SYN',?,'','','')""",
+            [(code, mod, PRACTICE_VALUE) for code, mod in sorted(prices)],
         )
     Review(database, catalog, settings).refresh_missing_checks(practice=True)
 
@@ -112,11 +116,18 @@ def seed(
         if not site:
             raise ValueError("Choose a separate demo database.")
     release = _reference_data(root, database, synthetic_only=synthetic_only)
-    day = practice_day(release)
     examples, settings = demo_settings(root, database)
+    return add_examples(database, root, site[0], new_log, examples, settings, release)
+
+
+def add_examples(
+    database, root, site_id, new_log, examples, settings, release, *, visit_codes=()
+):
+    """Populate a separate demo from the caller's examples and coding choices."""
+    day = practice_day(release)
     catalog = load_catalog(root / "catalog")
     if release == "SAMPLE":
-        _practice_values(database, catalog, settings)
+        _practice_values(database, catalog, settings, visit_codes)
     with connect(database) as db:
         if new_log:
             db.execute(
@@ -127,7 +138,7 @@ def seed(
             row[0]
             for row in db.execute(
                 "SELECT raw_text FROM cases WHERE site_id=? AND service_date=?",
-                (site[0], day.isoformat()),
+                (site_id, day.isoformat()),
             )
         }
     for item in examples:
@@ -135,7 +146,7 @@ def seed(
             continue
         result = intake(
             item["text"],
-            site[0],
+            site_id,
             day,
             item["context"],
             database=database,

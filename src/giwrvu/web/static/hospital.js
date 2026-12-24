@@ -67,7 +67,7 @@ mapping.addEventListener("submit", async event => {
       results.innerHTML = html;
       results.focus();
       const period = results.querySelector("[name=period]").value;
-      history.replaceState(null, "", "/month/lines?period=" + encodeURIComponent(period));
+      history.replaceState(null, "", "?period=" + encodeURIComponent(period));
     }
   } catch {
     showError();
