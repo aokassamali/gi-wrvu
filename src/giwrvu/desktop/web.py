@@ -216,7 +216,7 @@ class Desktop:
     def quit(self):
         self.quitting = True
         self.delivery.stop()
-        if sys.platform != "darwin" or os.environ.get("GI_LOG_FIXTURES"):
+        if sys.platform != "darwin":
             self.quit_request()
             return
 
