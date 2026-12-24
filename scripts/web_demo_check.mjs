@@ -29,12 +29,20 @@ const chrome = spawn(process.env.CHROME, [
 ], {stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"]});
 
 const waiting = new Map();
+const detachedSessions = new Set();
+const closingTabSessions = new Set();
+let screenshotQueue = Promise.resolve();
 let sequence = 0;
 let phase = "starting Chromium";
 let buffer = "";
 let fail;
 const failure = new Promise((_, reject) => { fail = message => reject(new Error(message)); });
-const deadline = limit.start(fail);
+const deadline = limit.start(message => {
+  const now = performance.now();
+  const pending = Array.from(waiting.values(), ({method, started}) =>
+    `${method} (${Math.round(now - started)} ms)`);
+  fail(`${message}. Pending Chromium calls: ${pending.join(", ") || "none"}`);
+});
 chrome.on("error", error => fail("Could not start CHROME (" + error.code + ")"));
 chrome.on("exit", () => fail("Chromium exited early. Check CHROME and its system libraries."));
 chrome.stderr.resume();
@@ -43,27 +51,35 @@ chrome.stdio[3].on("error", () => fail("Chromium closed its debugging pipe"));
 function send(method, params = {}, sessionId) {
   return new Promise((resolve, reject) => {
     const id = ++sequence;
-    waiting.set(id, {resolve, reject});
+    waiting.set(id, {resolve, reject, method, started: performance.now()});
     chrome.stdio[3].write(JSON.stringify({id, method, params, sessionId}) + "\0");
   });
 }
 
-function monitor(id, paused = false) {
+function monitor(id, worker) {
   // A paused worker may withhold the enable replies until it resumes.
   const commands = ["Network", "Runtime", "Log"].map(domain => send(domain + ".enable", {}, id));
-  if (paused) commands.push(send("Runtime.runIfWaitingForDebugger", {}, id));
-  return Promise.all(commands);
+  if (!worker) return Promise.all(commands);
+  commands.push(send("Runtime.runIfWaitingForDebugger", {}, id));
+  // Handle each reply separately so a vanished worker cannot mask another error.
+  return Promise.all(commands.map(command => command.catch(error => {
+    if (error.message === "Session with given id not found" &&
+        (detachedSessions.has(id) || closingTabSessions.has(worker.parentSessionId))) return;
+    throw error;
+  })));
 }
 
-function receive({id, result, error, method, params}) {
+function receive({id, result, error, method, params, sessionId}) {
   if (id) {
     const job = waiting.get(id);
     waiting.delete(id);
     if (error) job.reject(new Error(error.message));
     else job.resolve(result);
+  } else if (method === "Target.detachedFromTarget") {
+    detachedSessions.add(params.sessionId);
   } else if (method === "Target.attachedToTarget" && params.waitingForDebugger) {
     // See downloads and exceptions inside both kinds of worker from the start.
-    monitor(params.sessionId, true).catch(error => fail(error.message));
+    monitor(params.sessionId, {parentSessionId: sessionId}).catch(error => fail(error.message));
   } else if (method === "Network.requestWillBeSent" || method === "Network.webSocketCreated") {
     const url = new URL(params.request?.url ?? params.url);
     if (url.protocol === "data:" || url.protocol === "blob:") return;
@@ -131,9 +147,14 @@ async function tab(width) {
     }
     throw new Error("Timed out waiting for " + label);
   }
-  async function shot(name) {
-    const {data} = await call("Page.captureScreenshot", {format: "png"});
-    writeFileSync(join(output, name + "-" + width + ".png"), Buffer.from(data, "base64"));
+  function shot(name) {
+    // Chromium can stall a background capture. Keep activation and capture together.
+    screenshotQueue = screenshotQueue.then(async () => {
+      await send("Target.activateTarget", {targetId});
+      const {data} = await call("Page.captureScreenshot", {format: "png"});
+      writeFileSync(join(output, name + "-" + width + ".png"), Buffer.from(data, "base64"));
+    });
+    return screenshotQueue;
   }
   async function click(selector) {
     const control = `find(${JSON.stringify(selector)})`;
@@ -177,20 +198,24 @@ async function tab(width) {
   }
 
   const open = () => call("Page.navigate", {url: site.href});
-  return {js, until, click, shot, go, load, open, call, targetId, width};
+  function close() {
+    closingTabSessions.add(sessionId);
+    return send("Target.closeTarget", {targetId});
+  }
+  return {js, until, click, shot, go, load, open, close, call, targetId, width};
 }
 
 async function checkStartup() {
   phase = "starting eight tabs in a fresh profile";
   // Attach to blank tabs first so debugger setup won't change the spacing.
   const tabs = await Promise.all(Array.from({length: 8}, () => tab(1280)));
-  await Promise.all(tabs.map(async ({open, until, targetId}, index) => {
+  await Promise.all(tabs.map(async ({open, until, close}, index) => {
     await delay(index * 15);
     await open();
     await until(`document.querySelector("#status") &&
       document.querySelector("#status").textContent !== "Opening the demo…"`,
       "tab " + (index + 1) + " to start loading", 8000);
-    await send("Target.closeTarget", {targetId});
+    await close();
   }));
   console.log("Eight overlapping launches passed");
 }
@@ -368,7 +393,7 @@ async function run() {
     await checkTour(a);
   }
   phase = "opening an address from a closed tab";
-  await send("Target.closeTarget", {targetId: b.targetId});
+  await b.close();
   await a.call("Page.navigate", {url: new URL(refreshed + "/review", site).href});
   await a.until(`document.title === "GI Log demo closed" && document.body.innerText.includes("Start again")`,
     "the closed-tab message");
