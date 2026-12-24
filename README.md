@@ -1,11 +1,30 @@
 # GI Log
 
-This local project is for reviewing GI procedure codes and tracking work relative
-value units (wRVUs) against pay. It stores no patient data and does not provide
-billing advice. You can look up Medicare fee schedule rows, check practitioner
-pair edits and unit limits, and calculate wRVUs for an already-coded case.
+**Turn GI case notes into procedure codes and work RVUs, on your own Mac.**
 
-## GI Log for Mac
+GI Log reads short case notes, asks when something is unclear, and tracks your work RVUs (wRVUs) against your contract target. Your log stays on your Mac unless you choose to share cases, and GI Log never asks for patient names, record numbers or birth dates.
+
+### [▶ Try GI Log in your browser](https://aokassamali.github.io/gi-wrvu/)
+
+Made-up cases, nothing to install. Works best on a computer.
+
+**[Get GI Log for Mac](docs/INSTALL.md)** · free, Apple silicon or Intel
+
+![GI Log's year-to-date Summary shows 393 confirmed practice cases and 467 wRVUs, 20.22 ahead of target, with a chart of progress and a monthly breakdown by procedure type.](docs/images/demo-summary.png)
+
+- **Review:** check the codes for each case and answer questions such as "same lesion or different lesions?"
+- **Summary:** see your wRVUs by month, quarter or contract, and whether you are ahead of your target.
+- **Your contract:** enter your own rate, target and dates.
+
+GI Log is a tracking tool, not billing advice. Check codes with your coding team.
+
+## How it works and how to build it
+
+GI Log tracks work relative value units (wRVUs) against pay. You can look up
+Medicare fee schedule rows, check practitioner pair edits and unit limits,
+and calculate wRVUs for an already-coded case.
+
+### GI Log for Mac
 
 Use the [one-line installation and first-run guide](docs/INSTALL.md) on Intel
 or Apple silicon. It includes a practice log and instructions for moving to
@@ -13,13 +32,14 @@ a new Mac. The [support guide](docs/SUPPORT.md) covers local Medicare files,
 backup, recovery and privacy-safe diagnostics. Installations keep the log in
 the user's Library, outside the app and its replaceable releases.
 
+Keep patient information out of free text. The identifier check can miss it.
 Sharing confirmed cases starts off. The [feedback guide](docs/SUPPORT.md#encrypted-feedback)
 explains saved messages, optional technical reports and encrypted delivery to Asad.
 On Linux, try the installed Mac screens with `uv run --locked giwrvu preview-mac`.
 Open [the disposable preview](http://127.0.0.1:8011/). It uses synthetic data,
 never sends anything and removes its temporary log on Ctrl+C.
 
-## Reader evaluation
+### Reader evaluation
 
 The matcher read the most physician notes correctly. Qwen3.5-4B led on
 synthetic notes and caught three disagreements the matcher missed. The
@@ -41,7 +61,7 @@ SHA-256. Inference stays on the computer. See the [Linux and Mac instructions](d
 The [M6c walkthrough](docs/notes/M6c.md) shows review choices, spot audits,
 the Accuracy page and the confirmed-label export.
 
-## Install and test from source
+### Install and test from source
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then run
 these commands from the repository root. The project uses Python 3.12.
@@ -56,14 +76,21 @@ The tests work on a clean clone. Tests marked `refdata` skip automatically
 when `private/refdata/` has no Medicare data files. GitHub Actions runs the
 checks on every push.
 
-## Review demo
+### Review demo
+
+The [browser demo](https://aokassamali.github.io/gi-wrvu/) opens Review with ten
+made-up drafts. Choose **Start tour** to follow a case through to Summary, or
+open **Summary** to explore earlier confirmed cases and a sample contract.
+Use made-up entries only. Reloading the tab resets the demo. See the
+[browser demo build and checks](docs/notes/M13.md) to run it locally.
 
 On the Mac, choose **Try demo** during setup or under **More → Settings → Advanced → Checks, setup and demo**.
+The separate practice log starts with the same ten drafts. Choose **Help → Start tour**
+for a guided practice session. Both demos label the flat 1.00 wRVU per unit **Practice values**.
+
 From source, run `uv run --locked giwrvu preview-mac` and open
-[the preview](http://127.0.0.1:8011/). Choose **Later → Try demo** to see
-the same ten practice cases, including two already confirmed in the preview.
-The demo uses a separate log and labels its flat 1.00 wRVUs per unit **Practice values**.
-Stop the temporary preview with Ctrl+C.
+[the preview](http://127.0.0.1:8011/). Choose **Later → Try demo** to see the
+ten cases with two already confirmed in this temporary preview. Stop it with Ctrl+C.
 
 Open one case at a time. Answer the yellow
 questions, check suggestions under **Take a look** and confirm ready cases
@@ -83,7 +110,7 @@ This version uses local Medicare files when available and practice values
 otherwise. Open **More → Guide** for help and use **Ask me again** under
 **More → Settings → Advanced** to bring a question back for future cases.
 
-## Load and look up a fee schedule
+### Load and look up a fee schedule
 
 ```sh
 uv run python scripts/fetch_refdata.py --release RVU27A
@@ -100,7 +127,7 @@ Lookup uses the exact modifier you supply. Omit it for the blank modifier.
 The release defaults to RVU27A unless you select a release in local settings
 or pass `--release`. See the [M1 checks](docs/notes/M1.md) for more examples.
 
-## Check pairs and units
+### Check pairs and units
 
 ```sh
 uv run python scripts/fetch_refdata.py --ncci
@@ -120,7 +147,7 @@ configured quarter. An explicit date selects its own quarter, which must be
 loaded. M2 checks modifier presence on column two and flags excess units per
 line. Clinical justification and totals across repeated lines require review.
 
-## Calculate work RVUs
+### Calculate work RVUs
 
 After loading the fee schedule, enter the coded lines using the same syntax as `check`.
 
@@ -135,7 +162,7 @@ unless you override them. Without local settings it defaults to `full` and
 `RVU27A`. Missing prices flag the line for manual review and leave the affected
 totals incomplete. See the [worked M3 example](docs/notes/M3.md) for the arithmetic.
 
-## Settings for a source checkout
+### Settings for a source checkout
 
 The loader uses `private/data/settings.toml` when present. Otherwise it reads
 [the example](sample/settings.example.toml), which contains placeholder values.
@@ -149,7 +176,7 @@ To check that the settings load without displaying any values, run
 uv run python -c "from giwrvu.settings import load_settings; load_settings(); print('Settings loaded')"
 ```
 
-## Data sources
+### Data sources
 
 All files in `sample/` are synthetic. The public Medicare references are the
 [CMS Physician Fee Schedule](https://www.cms.gov/medicare/payment/fee-schedules/physician),
