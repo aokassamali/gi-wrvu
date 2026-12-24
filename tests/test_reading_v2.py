@@ -164,6 +164,256 @@ def coded(text, context="ercp", **options):
 
 
 @pytest.mark.parametrize(
+    "technique", ["savary", "bougie", "savary bougie", "wire guided savary"]
+)
+def test_one_named_dilation_covers_the_whole_phrase(technique):
+    phrase = f"{technique} dilation"
+    text = f"EGD with {phrase}"
+    raw, reading = read(None, text)
+    assert reading.actions == {"upper_dilation_wire"}
+    (wire,) = [a for a in raw.actions if a.action_id == "upper_dilation_wire"]
+    assert text[slice(*wire.span)] == phrase
+    assert not raw.extra and not wire.flags
+    assert len(coded(text, "egd").lines) == 1
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        "savary dilation of a ring and balloon dilation of the pylorus",
+        "balloon dilation after savary dilation",
+    ],
+)
+def test_separate_dilations_both_survive(steps):
+    raw, reading = read("egd", steps)
+    assert reading.actions == {"upper_dilation_wire", "upper_dilation_balloon"}
+    assert sum(a.action_id in reading.actions for a in raw.actions) == 2
+    assert read("egd", "dilation")[1].actions == {"upper_dilation_balloon"}
+
+
+@pytest.mark.parametrize(
+    "phrase,duct",
+    [
+        ("biliary stent removal", "biliary"),
+        ("plastic stent removal", None),
+        ("pancreatic stent removal", "pancreatic"),
+        ("removal of biliary stent", "biliary"),
+        ("removal of plastic stent", None),
+        ("stents removed", None),
+        ("removal of a pancreatic duct stent", "pancreatic"),
+        ("removal of a bile duct stent", "biliary"),
+        ("removal of a prophylactic PD stent", "pancreatic"),
+        ("FCSEMS stent removed", None),
+    ],
+)
+def test_stent_removal_is_one_action_with_its_duct(phrase, duct):
+    text = f"ERCP with {phrase}"
+    raw, reading = read(None, text)
+    assert reading.actions == {"ercp_stent_removal"}
+    (removal,) = [a for a in raw.actions if a.action_id == "ercp_stent_removal"]
+    assert removal.attrs.get("duct") == duct
+    assert text[slice(*removal.span)] == phrase
+    assert "check:count_and_duct" not in raw.flags
+
+
+@pytest.mark.parametrize(
+    "text,removed,placed",
+    [
+        ("ERCP with biliary stent removal and metal stent placement", "biliary", None),
+        (
+            "ERCP, old plastic stent removed, new metal stent placed in the bile duct",
+            None,
+            "biliary",
+        ),
+        (
+            "ERCP with pancreatic stent removal and biliary stent placement",
+            "pancreatic",
+            "biliary",
+        ),
+        (
+            "ERCP with biliary stent removal and biliary stent placement",
+            "biliary",
+            "biliary",
+        ),
+    ],
+)
+def test_stent_removal_keeps_a_separate_placement_and_exchange_check(
+    text, removed, placed
+):
+    raw, reading = read(None, text)
+    assert not raw.extra
+    assert [
+        (a.action_id, a.attrs.get("duct"))
+        for a in raw.actions
+        if a.action_id in reading.actions
+    ] == [
+        ("ercp_stent_removal", removed),
+        ("ercp_stent_place", placed),
+    ]
+    case = coded(text, ercp_sweep_default=False)
+    assert [line.action_ids[0] for line in case.lines] == [
+        "ercp_stent_removal",
+        "ercp_stent_place",
+    ]
+    assert "check:removal_plus_placement" in case.flags
+    assert ("check:possible_exchange" in case.flags) == (removed == placed)
+
+
+@pytest.mark.parametrize(
+    "steps,duct",
+    [
+        ("removal of stones and placement of a biliary stent", "biliary"),
+        ("biliary stent, removal of sludge", "biliary"),
+        ("plastic stent placement after stone removal", None),
+        ("stone removal and biliary stent", "biliary"),
+    ],
+)
+def test_material_removal_does_not_take_out_a_stent(steps, duct):
+    raw, reading = read(None, f"ERCP with {steps}")
+    assert reading.actions == {"ercp_stone_removal", "ercp_stent_place"}
+    (placed,) = [a for a in raw.actions if a.action_id == "ercp_stent_place"]
+    assert placed.attrs.get("duct") == duct
+    (sweep,) = [a for a in raw.actions if a.action_id == "ercp_stone_removal"]
+    assert sweep.attrs["debris_found"] is True
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        "duodenal stent removal",
+        "removal of esophageal stent",
+        "stents removed",
+        "removal of a fully covered stent",
+        "WallFlex stent removed",
+        "removal of an Agile stent",
+        "Hanaro stent removal",
+    ],
+)
+def test_upper_stent_removal_uses_the_existing_retrieval_action(steps):
+    assert read("egd", steps)[1].actions == {"upper_foreign_body"}
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "LAMS stent removal",
+        "removal of an AXIOS stent",
+        "anastomotic LAMS stent removed",
+    ],
+)
+def test_named_device_removal_keeps_its_specific_upper_action(phrase):
+    assert read("egd", phrase)[1].actions == {"transmural_stent_removal"}
+
+
+def test_upper_stent_removal_and_new_placement_are_separate():
+    steps = "esophageal stent removal and new esophageal stent placement"
+    assert read("egd", steps)[1].actions == {"upper_foreign_body", "upper_stent"}
+    assert read("egd", "cystgastro stent removal")[1].actions == {
+        "transmural_stent_removal"
+    }
+
+
+@pytest.mark.parametrize("prefix", ["a", "an old"])
+def test_specific_removal_keeps_its_catalog_choice(prefix):
+    raw, reading = read("egd", f"removal of {prefix} biliary stent")
+    expected, original = read("egd", "biliary stent removal")
+    assert reading == original
+    assert raw.flags == expected.flags
+
+
+def test_eus_removal_keeps_the_existing_action_for_the_named_device():
+    assert (
+        read("eus", "cystgastro stent removal")[1]
+        == read("eus", "cystgastro removal")[1]
+    )
+
+
+def test_removal_stays_in_its_own_time_and_does_not_cancel_a_placement():
+    raw, reading = read("ercp", "prior plastic stent removal | metal stent placement")
+    assert reading.history == {"ercp_stent_removal"}
+    assert reading.actions == {"ercp_stent_place"}
+    assert not raw.unmapped
+    _, reading = read("ercp", "no pancreatic stent removal | biliary stent")
+    assert reading.not_done == {"ercp_stent_removal"}
+    assert reading.actions == {"ercp_stent_place"}
+
+
+@pytest.mark.parametrize(
+    "context,exam,phrase",
+    [
+        ("colon", "Colonoscopy", "colon stent removal"),
+        ("colon", "Colonoscopy", "removal of a colon stent"),
+        ("colon", "Colonoscopy", "stents removed"),
+        ("colon", "Colonoscopy", "WallFlex stent removal"),
+        ("colon", "Colonoscopy", "removal of an uncovered WallFlex stent"),
+        ("colon", "Colonoscopy", "WallFlex removed"),
+        ("sig", "Flexible sigmoidoscopy", "stent removal"),
+        ("eus", "EUS", "stent removal"),
+        ("eus", "EUS", "duodenal stent removal"),
+        ("eus", "EUS", "enteral stent removal"),
+        ("eus", "EUS", "removal of an AXIOS stent"),
+        ("eus", "EUS", "LAMS stent removed"),
+        ("eus", "EUS", "cystgastrostomy stent removal"),
+        ("eus", "EUS", "hepaticogastro stent removal"),
+        ("ercp", "ERCP", "removal of cystgastro stent"),
+        ("ercp", "ERCP", "cystgastrostomy stent removal"),
+        ("ercp", "ERCP", "LAMS removal"),
+        ("ercp", "ERCP", "AXIOS removal"),
+        ("ercp", "ERCP", "hepaticogastro stent removal"),
+        ("egd", "EGD", "hepaticogastric stent removal"),
+        ("egd", "EGD", "GJ stent removed"),
+    ],
+)
+def test_unsupported_stent_removal_needs_a_decision_even_with_an_explicit_exam(
+    context, exam, phrase
+):
+    from giwrvu.extract.phrases import BASE
+
+    case = coded(
+        f"{exam} with {phrase}",
+        context,
+        ercp_sweep_default=False,
+        ercp_sphincterotomy_default=False,
+    )
+    assert [gap.text for gap in case.unmapped] == [phrase]
+    assert "needs:unmapped" in case.flags
+    assert all(line.action_ids == [BASE[context]] for line in case.lines)
+
+
+def test_unmatched_removal_leaves_a_separate_colon_placement_alone():
+    raw, reading = read(
+        "colon", "uncovered stent removal and new colon stent placement"
+    )
+    assert [gap.text for gap in raw.unmapped] == ["uncovered stent removal"]
+    assert reading.actions == {"colon_stent"}
+    assert sum(a.action_id == "colon_stent" for a in raw.actions) == 1
+
+
+@pytest.mark.parametrize(
+    "phrase,action,status",
+    [
+        ("biopsies", "sig_biopsy", "unsourced"),
+        ("banding", "sig_banding", "sheet"),
+        ("hemorrhoid banding", "sig_banding", "sheet"),
+        ("tattoo", "sig_submucosal_injection", "unsourced"),
+    ],
+)
+def test_sig_wording_uses_existing_actions_and_review_status(phrase, action, status):
+    raw, reading = read(None, f"Flexible sigmoidoscopy with {phrase}")
+    assert reading.actions == {action}
+    assert not raw.extra and not raw.not_coded
+    assert CAT.actions[action][0].status == status
+    assert ("check:unreviewed" in coded(phrase, "sig").flags) == (status == "unsourced")
+
+
+def test_shared_banding_word_requires_context_and_is_no_longer_exclusive_to_egd():
+    assert "needs:procedure_type" in read(None, "banding")[0].flags
+    assert read(None, "hemorrhoid banding")[1].actions == {"sig_banding"}
+    assert read("egd", "banding")[1].actions == {"upper_variceal_banding"}
+    assert read("eus", "banding")[1].actions == {"eus_exam"}
+
+
+@pytest.mark.parametrize(
     "marker",
     [
         "unable to bx",

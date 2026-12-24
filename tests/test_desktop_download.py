@@ -4,6 +4,7 @@ from io import BytesIO
 import pytest
 
 from giwrvu.desktop.download import download
+from giwrvu.desktop.updates import GIT_OBJECT_ID
 
 
 def test_release_download_has_an_immutable_public_revision():
@@ -12,7 +13,7 @@ def test_release_download_has_an_immutable_public_revision():
     from giwrvu.desktop.reader import MODEL, PIN
 
     revision = PIN["revision"]
-    assert re.fullmatch("[a-f0-9]{40}", revision)
+    assert GIT_OBJECT_ID.fullmatch(revision)
     assert PIN["url"] == (
         f"https://huggingface.co/asadkass/gi-wrvu-readers/resolve/{revision}/{MODEL}"
     )

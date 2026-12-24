@@ -352,7 +352,14 @@ class Matcher:
                 and text[phrase.start : hit.start].rstrip()[-1:].isdigit()
             )
         ]
-        hits = contextual_hits(text, phrase, hits, self.catalog, diagnosis=diagnosis)
+        hits = contextual_hits(
+            text,
+            phrase,
+            hits,
+            self.catalog,
+            diagnosis=diagnosis,
+            unmapped=result.unmapped,
+        )
         hits = diagnosis_hits(text, phrase, hits, self.index, result.history)
         phrase.covered.extend((h.start, h.end) for h in hits)
         for i, hit in enumerate(hits):

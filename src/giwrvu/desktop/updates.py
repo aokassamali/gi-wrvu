@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 
 REPO = "aokassamali/gi-wrvu"
 TAG = re.compile(r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
+GIT_OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 MAX_RELEASE = 96 * 1024**2
 
 
@@ -75,7 +76,7 @@ def unpack(archive, target):
             if item.mode & 0o111:
                 dest.chmod(0o700)
         sha = package.pax_headers.get("comment", "")
-        if not re.fullmatch("[0-9a-f]{40}", sha) or not (target / "uv.lock").is_file():
+        if not GIT_OBJECT_ID.fullmatch(sha) or not (target / "uv.lock").is_file():
             raise ValueError("Missing release identity.")
         return sha
 
