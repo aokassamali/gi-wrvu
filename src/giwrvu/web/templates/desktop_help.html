@@ -1,29 +1,23 @@
-<h2 class="group" id="help">GI Log · {{ desktop.info.version }} <small class="subtle">Build {{ desktop.info.commit[:12] }}</small></h2>
-<div class="panel">
-  <p>See the checks for this Mac or try an example before working on your log.</p>
-  <div class="fields">{% for label,value in support.checks.items() %}<span>{{ label }} · <strong>{{ value }}</strong></span>{% endfor %}</div>
-  <div class="bar">
-    <form action="/desktop/setup" method="post"><button name="step" value="1">Open setup</button></form>
-    <form action="/desktop/demo" method="post">
-      <input type="hidden" name="return_to" value="{{ return_to }}">
-      <button>Try demo</button>
-    </form>
+<details class="setting" id="updates">
+  <summary>Updates</summary>
+  <div class="panel">
+    <p>Choose whether GI Log installs the latest version when it opens.</p>
+    <form method="post" class="bar" action="/desktop/auto"><label><input type="checkbox" name="auto" value="yes" {% if support.prefs.get('desktop.auto')=='yes' %}checked{% endif %}> Install updates automatically when GI Log opens</label><button>Save update choice</button></form>
+    {% if support.rollback %}<details><summary>Return to the previous version</summary><p>This restores the backup from before the update. Later entries will only be in the safety backup.</p><form method="post" action="/desktop/rollback"><button>Restore previous app and log</button></form></details>{% endif %}
   </div>
-</div>
-<h2 class="group" id="feedback">My feedback</h2>
-<section id="feedback-history" class="panel"{% if desktop.messages.busy %} hx-get="/settings" hx-select="#feedback-history" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
-  <div class="sharing-actions">
-    <a href="/feedback?page=Settings">Give feedback</a>
+</details>
+<details class="setting" id="get-help">
+  <summary>Checks, setup and demo</summary>
+  <h2 class="group" id="help">GI Log · {{ desktop.info.version }} <small class="subtle">Build {{ desktop.info.commit[:12] }}</small></h2>
+  <div class="panel">
+    <p>See the checks for this Mac or try an example before working on your log.</p>
+    <div class="fields">{% for label,value in support.checks.items() %}<span>{{ label }} · <strong>{{ value }}</strong></span>{% endfor %}</div>
+    <div class="bar">
+      <form action="/desktop/setup" method="post"><button name="step" value="1">Open setup</button></form>
+      <form action="/desktop/demo" method="post">
+        <input type="hidden" name="return_to" value="{{ return_to }}">
+        <button>Try demo</button>
+      </form>
+    </div>
   </div>
-  {% for item in messages %}
-    <article>
-      <strong>{{ item.date }} · {{ item.page }}</strong> · {{ "Case attached" if item.attached else "No case attached" }}
-      <div class="words">{{ item.text }}</div>
-      {% if not item.sent_at %}
-        <form action="/feedback/{{ item.id }}/delete" method="post">
-          <button class="small">Delete</button>
-        </form>
-      {% endif %}
-    </article>
-  {% else %}<p>No feedback yet.</p>{% endfor %}
-</section>
+</details>

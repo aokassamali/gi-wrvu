@@ -405,7 +405,7 @@ def test_settings_show_only_dates_present_and_month_uses_selected_dates(tmp_path
         with connect(database) as db:
             add_case(db, "2099-01", "Z0002", "2")
             import_lines(db, CSV, COLUMNS, "month")
-        options = browser.get("/settings").text
+        options = browser.get("/settings?section=contract").text
         assert '<option value="claim_posted">Claim posted' in options
         assert "disabled>Payment posted" in options
         assert (
@@ -432,10 +432,6 @@ def browser(tmp_path):
 
     shutil.copytree(SAMPLE, tmp_path / "sample")
     shutil.copytree(SAMPLE / "catalog", tmp_path / "catalog")
-    config = tmp_path / "sample/settings.example.toml"
-    config.write_text(
-        config.read_text().replace('date_precision = "month"', 'date_precision = "day"')
-    )
     database = tmp_path / "web.db"
     with TestClient(create_app(database, root=tmp_path)) as client:
         yield client, database

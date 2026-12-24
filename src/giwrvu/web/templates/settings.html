@@ -1,245 +1,46 @@
 {% extends "base.html" %}
 {% block page_header %}
-  <div class="bar settings-links">
-    <h1>Settings</h1>
-    <span class="spacer"></span>
-    <a href="#my-setup">My setup</a>
-    <a href="#this-mac">This Mac</a>
-    <a href="#get-help">Help</a>
-    <a href="#advanced">Advanced</a>
-  </div>
-  {% if support and not desktop.preview %}
-    <form method="post" action="/desktop/check-updates" class="bar version">
-      <strong>GI Log {{ desktop.info.version }}</strong>
-      <button>Check for updates</button>
-      {% if not (update_offer or update_finished) %}
-        {% if saved == "current" %}<span role="status">You have the newest version</span>
-        {% elif saved == "offline" %}<span role="status">Could not check. Try again when you are online.</span>{% endif %}
+  <div class="bar settings-heading">
+    {% if section %}
+      <a href="/settings#row-{{ section }}">Back</a>
+      <h1>{{ pages[section][0] }}</h1>
+    {% else %}
+      <h1>Settings</h1>
+      {% if desktop and not (demo or desktop.demo or desktop.preview) %}
+        <form method="post" action="/desktop/check-updates" class="version">
+          <strong>GI Log {{ desktop.info.version }}</strong>
+          <button class="primary">Check for updates</button>
+        </form>
+        {% if not (update_offer or update_finished) %}
+          {% if saved == "current" %}<span role="status">You have the newest version</span>
+          {% elif saved == "offline" %}<span role="status">Could not check. Try again when you are online.</span>{% endif %}
+        {% endif %}
       {% endif %}
-    </form>
-  {% endif %}
+    {% endif %}
+  </div>
 {% endblock %}
 {% block content %}
-  {% if error %}<p class="resolve" role="alert">{{ error }}</p>{% endif %}
-  <details class="settings-group" open>
-    <summary id="my-setup">My setup</summary>
-    <p>Choose how GI Log calculates credit and remembers your choices.</p>
-  <h2 class="group" id="contract">Contract</h2>
-  <p>Enter the terms GI Log uses to estimate your pay and credit.</p>
-  <form class="panel preferences" method="post" action="/settings/contract" autocomplete="off">
-    <div class="fields">
-      {% for key, label in [('rate_per_wrvu','Rate per wRVU'),('base_salary','Base salary'),('incentive','Incentive (0 to 0.05)')] %}
-      <label>{{ label }}
-        <input name="{{ key }}" type="number" step="any" min="0"{% if key == 'incentive' %} max="0.05"{% endif %}
-               value="{{ contract[key] if contract[key] is not none else '' }}">
-      </label>
-      {% endfor %}
-      <label>Credit mode
-        <select name="credit_mode">
-          <option value="full"{% if contract.credit_mode == "full" %} selected{% endif %}>Full</option>
-          <option value="modifier_adjusted"{% if contract.credit_mode == "modifier_adjusted" %} selected{% endif %}>Modifier-adjusted</option>
-        </select>
-      </label>
-      <label>Credit date basis
-        <select name="credit_date_basis">
-          {% for key, label in date_bases.items() %}
-            <option value="{{ key }}"{% if key == contract.credit_date_basis %} selected{% endif %}{% if key not in bases %} disabled{% endif %}>{{ label }}</option>
-          {% endfor %}
-        </select>
-        <small class="subtle">Other dates require hospital lines. Each case line uses its earliest matching date. A missing date falls back to service date. Visits keep their service date.</small>
-      </label>
-      <label>Fee schedule release
-        <select name="fee_schedule_release">
-          {% if contract.fee_schedule_release not in releases %}<option selected value="{{ contract.fee_schedule_release }}">{{ contract.fee_schedule_release }} · unavailable</option>{% endif %}
-          {% for item in releases %}<option value="{{ item }}"{% if contract.fee_schedule_release == item %} selected{% endif %}>{{ item }}</option>{% endfor %}
-        </select>
-      </label>
-      {% for key, label in [('hospital_weekly','Weekly average from the hospital'),('benchmark_weekly','Weekly benchmark for call weeks')] %}
-      <label>{{ label }}
-        <input type="number" min="0" step="any" name="{{ key }}" value="{{ contract[key] if contract[key] is not none else '' }}">
-      </label>
-      {% endfor %}
-      <label>Visit-complexity modifier
-        <select name="visit_modifier">
-          {% for option in ("B1","B2") %}<option value="{{ option }}"{% if contract.visit_modifier == option %} selected{% endif %}>{{ option }}</option>{% endfor %}
-        </select>
-        {% if guidebook.modifiers.get("B1") %}<small><a href="/guide#{{ guidebook.modifiers['B1'] }}">Guide to B1 and B2</a></small>{% endif %}
-      </label>
-      <label>Count the uplift toward credit
-        <select name="credit_uplift">
-          <option value="yes"{% if contract.credit_uplift %} selected{% endif %}>Yes</option>
-          <option value="no"{% if not contract.credit_uplift %} selected{% endif %}>No</option>
-        </select>
-      </label>
-      <label>Contract year starts
-        <select name="start_month">
-          {% for n in range(1,13) %}<option value="{{ n }}"{% if contract.start_month == n %} selected{% endif %}>{{ month_names[n] }}</option>{% endfor %}
-        </select>
-      </label>
-      <label>Contract start date (optional)
-        <input type="date" name="start_date" value="{{ contract.start_date or '' }}">
-        <small class="subtle">The actual first day can differ from the start of the contract year.</small>
-      </label>
-      <label>Contract length in years (optional)
-        <input type="number" min="1" max="99" name="length_years" value="{{ contract.length_years or '' }}">
-      </label>
-      <label>Yearly wRVU target (optional)
-        <input type="number" min="0" step="any" name="yearly_target" value="{{ contract.yearly_target or '' }}">
-        <small class="subtle">Use the number in your contract, or the average your hospital compares you with.</small>
-      </label>
-    </div>
-    <p class="subtle">Call credit uses the hospital average first. Leave it blank to estimate from a full prior contract year in your log or, if incomplete, the benchmark.</p>
-    <div class="form-end">
-      <span class="subtle">Saved in this local log only. Add a rate for value and a salary for break-even.</span>
-      {% if saved == "contract" %}<span role="status">Contract saved</span>{% endif %}
-      <button class="primary">Save contract</button>
-    </div>
-  </form>
-  {% if not demo and not (desktop and desktop.preview) %}
-    <p class="subtle">Changing the release affects new work and unconfirmed cases. <a href="/settings/recalculate">Recalculate past months</a></p>
-    {% if saved == "recalculated" %}<p role="status">Past months recalculated. A backup was saved first.</p>{% endif %}
-  {% endif %}
-  <h2 class="group" id="coding">Coding defaults</h2>
-  <p>Set the choices GI Log applies when you add or revise a case.</p>
-  <form class="panel preferences" method="post" action="/settings/coding">
-    <div class="fields">
-      {% set toggles = {"off":"Off","on":"On"} %}
-      {% for key, label, choices, current in [
-        ('assume_one','Assume one unless my note says more',toggles,'on' if assume_one else 'off'),
-        ('modifier_51','Modifier 51',toggles,coding.modifier_51),
-        ('separate_service_modifier','Separate-service modifier',{'by_situation':'By situation','59':'59','XS':'XS'},coding.separate_service_modifier),
-        ('default_eus_extent','Default EUS extent',extents,coding.default_eus_extent),
-        ('ercp_image_interpretation_default','ERCP image interpretation',toggles,'on' if coding.ercp_image_interpretation_default else 'off'),
-        ('ercp_sweep_default','Add a balloon sweep to every completed ERCP.',toggles,'on' if coding.ercp_sweep_default else 'off'),
-        ('ercp_sphincterotomy_default','Add a sphincterotomy to a first ERCP.',toggles,'on' if coding.ercp_sphincterotomy_default else 'off')
-      ] %}
-      <label>{{ label }}
-        <select name="{{ key }}">
-          {% for key, text in choices.items() %}<option value="{{ key }}"{% if key == current %} selected{% endif %}>{{ text }}</option>{% endfor %}
-        </select>
-      </label>
+  {% if not section %}
+    <div class="settings-list">
+      {% for key,(label,anchors) in pages.items() %}
+        <a class="settings-row" id="row-{{ key }}" href="/settings?section={{ key }}">
+          {# Old bookmarks reach the right row even without script. #}
+          <span>{% for anchor in anchors %}<span id="{{ anchor }}"></span>{% endfor %}{{ label }}</span>
+          <small>{{ states[key] }}</small>
+          <span aria-hidden="true">›</span>
+        </a>
       {% endfor %}
     </div>
-    <div class="form-end">
-      <span class="subtle">Used on new cases and when you revise a suggestion.</span>
-      {% if saved == "coding" %}<span role="status">Coding defaults saved</span>{% endif %}
-      <button class="primary">Save coding defaults</button>
-    </div>
-  </form>
-  {% include "agreements.html" %}
-  <h2 class="group" id="hospital-values">Saved hospital values</h2>
-  <p>These rules apply to future matching lines in modifier-adjusted mode. Removing one keeps the values already on your cases.</p>
-  <div class="panel">
-    {% for rule in hospital_values %}
-      <form class="alias-row" method="post" action="/settings/hospital-values/{{ rule.rule_id }}/delete">
-        <strong>{{ rule.code }}-{{ rule.modifier }}</strong>
-        <span>{{ rule.work_rvu }} wRVUs per unit</span>
-        <button class="small" aria-label="Remove rule for {{ rule.code }}-{{ rule.modifier }}">Remove</button>
-      </form>
-    {% else %}No saved hospital values yet.{% endfor %}
-  </div>
-  <h2 class="group" id="aliases">My saved phrases</h2>
-  <p>Review or delete the phrases you taught GI Log to recognize.</p>
-  <div class="panel">
-    {% for alias in aliases %}
-      <form class="alias-row" method="post" action="/settings/aliases/{{ alias.alias_id }}/delete">
-        <span>{{ procedures[alias.context] }}</span><strong>{{ alias.phrase }}</strong>
-        <span>{{ alias.label }}</span><button class="small">Delete</button>
-      </form>
-    {% else %}No saved phrases yet.{% endfor %}
-  </div>
-  </details>
-  <details class="settings-group"{% if ms and ms.notice %} open{% endif %}>
-    <summary id="this-mac">This Mac</summary>
-    <p>Manage local files and decide what you want to share.</p>
-  <h2 class="group" id="reader">AI double-check</h2>
-  {% if support %}{% include "reader_setup.html" %}{% else %}<p>A small AI model on this Mac reads each note again. When it disagrees with the first reading, you are asked which is right.</p>{% endif %}
-  <form class="panel preferences" method="post" action="/settings/reader" autocomplete="off">
-    <label>Local models folder
-      <input name="folder" value="{{ reader.get('reader.folder','') }}" placeholder="Leave empty to use only the first reader">
-    </label>
-    <p class="subtle">Requires llama-server and <code>{{ model_name }}</code>. Both readings run on this computer.</p>
-    {% if reader.get("reader.sha256") %}
-      <p class="subtle">Model SHA-256 <code class="model-hash">{{ reader['reader.sha256'] }}</code></p>
-    {% elif reader.get("reader.folder") %}
-      <p class="subtle">No verified file yet. Refresh after a few seconds or check the folder and filename.</p>
-    {% endif %}
-    <button>Save folder</button>
-    {% if saved == 'reader' %}<span role="status">Saved</span>{% endif %}
-  </form>
-  {% if support %}{% include "sharing.html" %}{% endif %}
-  <h2 id="export" class="group">Export</h2>
-  <form method="post" action="/settings/export-labels" class="panel">
-    <p>Save a private CSV of confirmed cases with saved readings, including your original words.</p>
-    <p class="subtle">The identifier check skips flagged entries. Keep the file in a secure local folder.</p>
-    <button>Export my confirmed cases</button>
-  </form>
-  {% if support %}{% include "support.html" %}{% else %}
-    <h2 id="medicare-files">Medicare files</h2>
-    <p>Load the practitioner files for the quarter of the procedure. See Medicare files in docs/SUPPORT.md.</p>
-  {% endif %}
-  </details>
-  <details class="settings-group">
-    <summary id="get-help">Help</summary>
-    <p>Review the instructions, practice or ask for help.</p>
-    {% if support %}{% include "desktop_help.html" %}{% else %}<a href="/guide">Guide</a>{% endif %}
-  </details>
-  <details class="settings-group">
-    <summary id="advanced">Advanced</summary>
-    <p>GI Log applies these saved choices automatically. Choose Ask me again to bring the question back for future cases.</p>
-  <h2 class="group">Right every time</h2>
-  <p>These entries no longer need a routine check in this log. Other questions still appear.</p>
-  {% if entries %}
-  <table class="reference">
-    <thead><tr><th>Procedure</th><th>Reviewed on</th><th></th></tr></thead>
-    <tbody>
-    {% for entry in entries %}
-      <tr>
-        <td>{{ entry.label }} <span class="mono">{{ entry.code }}{% if entry.modifier %}-{{ entry.modifier }}{% endif %}</span>
-          {% if entry.attr %}
-            {% set selected = question(entry.attr, {entry.value:entry.label}).options[entry.value] %}
-            {% if selected != entry.label %}<div class="subtle">{{ selected }}</div>{% endif %}
-          {% endif %}
-        </td>
-        <td>{{ entry.reviewed_on }}</td>
-        <td>
-          <form method="post" action="/settings/reviews/{{ entry.review_id }}/undo"
-                hx-post="/settings/reviews/{{ entry.review_id }}/undo" hx-select="main" hx-target="main" hx-swap="outerHTML">
-            <button class="small">Ask me again</button>
-          </form>
-        </td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
   {% else %}
-    <p class="panel">No saved choices yet.</p>
+    <div class="settings-page" data-focus="{{ settings_focus }}"{% if section == "contract" %} id="my-setup"{% endif %}>
+      {% if error %}<p class="resolve" role="alert" tabindex="-1">{{ error }}</p>{% endif %}
+      {% if section == "contract" %}{% include "contract.html" %}
+      {% elif section == "coding" %}{% include "coding.html" %}
+      {% elif section == "backups" %}{% include "support.html" %}
+      {% elif section == "sharing" %}{% include "sharing.html" %}
+      {% elif section == "medicare" %}{% include "medicare_reader.html" %}
+      {% elif section == "advanced" %}{% include "advanced.html" %}
+      {% endif %}
+    </div>
   {% endif %}
-  <h2 class="group">Comparison codes</h2>
-  <p>Use this every time remembers a choice for a procedure and organ. Ask me again brings the question back for future cases.</p>
-  {% if comparisons %}
-  <table class="reference">
-    <thead><tr><th>Procedure</th><th>Answer</th><th>Saved on</th><th></th></tr></thead>
-    <tbody>
-    {% for entry in comparisons %}
-      <tr>
-        <td>{{ entry.label }}
-          {% if entry.site %}<div class="subtle">{{ question("site", {entry.site:entry.site|replace('_',' ')|capitalize}).options[entry.site] }}</div>{% endif %}
-        </td>
-        <td>{{ entry.comparator or "Leave without a value" }}</td>
-        <td>{{ entry.reviewed_on }}</td>
-        <td>
-          <form method="post" action="/settings/comparisons/{{ entry.answer_id }}/undo"
-                hx-post="/settings/comparisons/{{ entry.answer_id }}/undo" hx-select="main" hx-target="main" hx-swap="outerHTML">
-            <button class="small">Ask me again</button>
-          </form>
-        </td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-    <p class="panel">No saved comparison choices yet.</p>
-  {% endif %}
-  </details>
 {% endblock %}

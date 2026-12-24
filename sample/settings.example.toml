@@ -7,10 +7,11 @@ fee_schedule_release = "SAMPLE"
 # How to credit work RVUs. Choose "full" or "modifier_adjusted".
 credit_mode = "full"
 
-# How precisely to record service dates. Choose "day", "month" or "year".
-date_precision = "month"
+# New logs save full service dates. Change this for future entries in Coding choices.
+# Choose "day", "month" or "year". Existing logs keep their previous choice.
+date_precision = "day"
 
-# Optional fields in Settings → Contract are saved in this log's app_settings.
+# Optional fields in Settings → My contract are saved in this log's app_settings.
 # start_date = "YYYY-MM-DD"  # First day of the contract, separate from start_month.
 # length_years = ""          # Whole years. Leave blank to hide the Contract period.
 # yearly_target = ""         # wRVUs. Leave blank to use salary break-even if known.

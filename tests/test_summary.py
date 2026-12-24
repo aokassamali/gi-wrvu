@@ -379,6 +379,8 @@ def test_year_with_1500_cases_is_one_pass_and_paged(web, project, monkeypatch): 
             == 1
         )
     assert page.context["report"].month.total == 1000
+    assert "Confirmed cases<strong>1,000</strong>" in page.text
+    assert "Cases <span>1,500</span>" in page.text
     assert page.text.count("data-case-row=") == 50 and "Show more" in page.text
     more = web.get(url + "&limit=100&sort=case&order=desc&status=review")
     assert more.text.count("data-case-row=") == 100 and "Shape 1497" in more.text
@@ -492,6 +494,12 @@ def test_editor_focus_in_browser(web, project, width):  # noqa: F811
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
         fits()
+        assert page.locator(".pace figure").evaluate("""figure => {
+            const size = getComputedStyle(figure.querySelector("figcaption")).fontSize;
+            return [...figure.querySelectorAll(".pace-label")].length === 4 &&
+              [...figure.querySelectorAll(".pace-label")].every(label =>
+                getComputedStyle(label).fontSize === size);
+        }""")
         page.locator("#row-9 button").click()
 
         def check(move):
@@ -586,3 +594,18 @@ def test_rate_without_salary_and_dollar_switch(web, project):  # noqa: F811
     assert (
         'aria-label="Monthly dollars"' in money.text and 'role="tooltip"' in money.text
     )
+
+
+def test_summary_uses_readable_dates_but_sorts_by_saved_date(web):
+    web.post("/add", data=dict(form("Colonoscopy"), service_date="2023-12-11"))
+    web.post("/summary/dates")
+    for day in ("2023-02-12", "2023-02-02"):
+        web.post("/add", data=dict(form("Colonoscopy"), service_date=day))
+    url = "/summary?period=year&month=2023-12&sort=date&order="
+    labels = ["Feb 2, 2023", "Feb 12, 2023", "Dec 2023"]
+    for order, expected in (("asc", labels), ("desc", labels[::-1])):
+        table = web.get(url + order).text.split('id="cases"')[1]
+        assert (
+            re.findall(r'data-case-row="\d+">\s*<td role="cell">([^<]+)', table)
+            == expected
+        )

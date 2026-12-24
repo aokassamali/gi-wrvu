@@ -19,6 +19,13 @@ SAMPLE = Path(__file__).resolve().parents[1] / "sample"
 @pytest.fixture
 def project(tmp_path):
     shutil.copytree(SAMPLE, tmp_path / "sample")
+    # Exercise the original month-only log throughout the Review and Summary tests.
+    example = tmp_path / "sample/settings.example.toml"
+    example.write_text(
+        example.read_text().replace(
+            'date_precision = "day"', 'date_precision = "month"'
+        )
+    )
     shutil.copytree(SAMPLE / "catalog", tmp_path / "catalog")
     (tmp_path / "catalog/prompts.csv").write_text(
         "group,attr,value,question,option_label,why,document\n"
@@ -426,7 +433,7 @@ def test_review_remember_and_undo(client, project):
     saved = client.post("/review/1/always", data={"line_id": key})
     assert saved.status_code == 200 and ">Yes, every time</button>" not in saved.text
     assert ">Yes, every time</button>" not in client.post("/add", data=data).text
-    settings = client.get("/settings").text
+    settings = client.get("/settings?section=advanced").text
     assert "Shape" in settings and "Z0007" in settings
     assert ">Ask me again</button>" in settings and "Undo" not in settings
     assert "question back for future cases" in settings
@@ -503,7 +510,7 @@ def test_comparison_remember_and_undo_from_settings(client, project, decision):
         data={"line_id": key, "code": "Z0002", "remember": "yes", "decision": decision},
     )
     assert response.status_code == 200
-    settings = client.get("/settings").text
+    settings = client.get("/settings?section=advanced").text
     assert "First side" in settings
     assert ("Z0002" if decision == "save" else "Leave without a value") in settings
     assert 'hx-post="/settings/comparisons/1/undo"' in settings
@@ -723,7 +730,7 @@ def test_contract_form_persists_only_in_its_log_and_changes_credit(
     client, project, caplog
 ):
     root, database = project
-    page = client.get("/settings").text
+    page = client.get("/settings?section=contract").text
     for label in (
         "Contract",
         "Weekly average from the hospital",
@@ -774,8 +781,10 @@ def test_contract_form_persists_only_in_its_log_and_changes_credit(
 
 
 def test_coding_defaults_apply_to_new_cases_and_reruns(client, project):
-    assert "Coding defaults" in client.get("/settings").text
-    assert 'value="by_situation" selected' in client.get("/settings").text
+    assert "Coding defaults" in client.get("/settings?section=coding").text
+    assert (
+        'value="by_situation" selected' in client.get("/settings?section=coding").text
+    )
     chosen = {
         "modifier_51": "on",
         "separate_service_modifier": "XS",
@@ -793,7 +802,7 @@ def test_coding_defaults_apply_to_new_cases_and_reruns(client, project):
         == 400
     )
     with TestClient(create_app(project[1], root=project[0])) as restarted:
-        page = restarted.get("/settings").text
+        page = restarted.get("/settings?section=coding").text
         assert 'value="XS" selected' in page
         restarted.post("/add", data={**form("EUS | shape"), "context": "eus"})
         restarted.post("/add", data={**form("ERCP | sweep"), "context": "ercp"})
@@ -1195,7 +1204,7 @@ def tile(project, case_id=1):
 
 
 def test_agreed_setting_off_keeps_choices_and_separates_estimates(client, project):
-    page = client.get("/settings").text
+    page = client.get("/settings?section=contract").text
     assert "Count agreed values toward credit" in page
     assert "Round tile" in page and "Square tile" in page
     saved = client.post("/settings/agreed", data=agreement())
@@ -1443,7 +1452,7 @@ def test_review_warns_once_for_the_missing_quarter_and_excludes_bulk(client):
         )
         == 1
     )
-    assert 'href="/settings#medicare-files"' in page
+    assert 'href="/settings?section=medicare#medicare-files"' in page
     assert "Practitioner checks were unavailable" not in page
     assert (
         client.post("/review/1/confirm_clear", data={"expected": "2"}).status_code
@@ -1494,7 +1503,7 @@ def test_change_release_freezes_confirmations_and_visits_until_explicit_preview(
     assert client.post("/review/2/reopen").is_success
     assert client.post("/review/2/confirm").is_success
     assert report("02").month.total == 14
-    assert "Recalculate past months" in client.get("/settings").text
+    assert "Recalculate past months" in client.get("/settings?section=contract").text
     action = "/settings/recalculate"
     fields = {"months": "2099-01", "target": "RVU99B"}
     assert client.post(action, data=dict(fields, confirm="bad")).status_code == 400

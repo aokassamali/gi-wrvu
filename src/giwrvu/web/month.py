@@ -29,7 +29,7 @@ def local_today():
     return datetime.now(UTC).astimezone().date()
 
 
-def register_month(app, reviewer, render, edit_fields, full_dates):
+def register_month(app, reviewer, render, edit_fields, save_dates, practice):
     database, catalog = reviewer.database, reviewer.catalog
 
     @app.get("/summary")
@@ -41,8 +41,8 @@ def register_month(app, reviewer, render, edit_fields, full_dates):
 
     @app.post("/summary/dates")
     def dates(request: Request):
-        full_dates()
-        return RedirectResponse(url(state(request.query_params)), 303)
+        save_dates("day")
+        return RedirectResponse(url(state(request.query_params)) + "#credit-bars", 303)
 
     def summary(
         request,
@@ -59,6 +59,8 @@ def register_month(app, reviewer, render, edit_fields, full_dates):
         args = request.query_params
         options = state(args)
         today = local_today()
+        if practice:
+            today = max(today, practice)
         fragment = not section and request.headers.get("HX-Request") == "true"
         template = (
             "month.html"

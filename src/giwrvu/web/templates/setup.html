@@ -24,10 +24,13 @@
     {% if desktop.medicare and not (update_offer or update_finished or ask_usage) %}{% include "medicare_licence.html" %}{% endif %}
     <form id="your-settings" action="/desktop/preferences" method="post" class="preferences">
       <label>Site nickname <input name="site" maxlength="60" required value="{{ site }}"></label>
-      <label>Save dates to the <select name="precision">{% for value in ['day','month','year'] %}<option {% if value==support.prefs.get('desktop.precision','month') %}selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>
+      {% include "date_precision.html" %}
     </form>
-    <p>Use Settings to enter your contract and review coding defaults. Pay stays hidden until you enter your rate and salary.</p>
-    <a href="/settings#contract">Open contract and defaults</a>
+    <p>Enter your rate in My contract to see the value of your work. Add your salary to see break-even.</p>
+    <div class="bar">
+      <a href="/settings?section=contract">My contract</a>
+      <a href="/settings?section=coding">Coding choices</a>
+    </div>
   {% elif step==6 %}
     <h1>Review each card</h1>
     <p>Point to a code to see the words it came from in blue.</p>

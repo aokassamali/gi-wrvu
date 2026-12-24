@@ -43,7 +43,7 @@ def test_three_drafts_preserve_fees_spans_flags_and_dropped_lines(store):
     assert len(saved.case_ids) == 3 and not saved.findings
     first, second, third = rows(store, "cases")
     assert [row["status"] for row in (first, second, third)] == ["draft"] * 3
-    assert first["service_date"] == "2099-01" and first["site_id"] == 1
+    assert first["service_date"] == "2099-01-12" and first["site_id"] == 1
     assert [row["flag_level"] for row in (first, second, third)] == [
         "check",
         "check",

@@ -19,7 +19,7 @@ def test_example_without_private_directory(project):
     settings = load_settings(project)
     assert settings.fee_schedule_release == "SAMPLE"
     assert settings.credit_mode == "full"
-    assert settings.date_precision == "month"
+    assert settings.date_precision == "day"
     assert settings.separate_service_modifier == "59"
     assert settings.modifier_51 == "on"
     assert settings.default_eus_extent == "complete"

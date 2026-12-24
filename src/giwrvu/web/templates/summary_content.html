@@ -1,4 +1,4 @@
-{% if partial %}<span id="pending" class="count" hx-swap-oob="true" aria-label="{{ pending }} flagged cases">{{ pending or '' }}</span>{% endif %}
+{% if partial %}<span id="pending" class="count" hx-swap-oob="true" aria-label="{{ pending }} flagged cases">{{ "{:,}".format(pending) if pending else '' }}</span>{% endif %}
 <div id="summary" data-move="{{ move }}" data-focus="{{ focus or '' }}">
   <div class="summary-heading">
     <h1>Summary</h1>
@@ -25,18 +25,18 @@
     <div class="summary-stats">
       <div>wRVUs<strong>{{ number(r.month.total) }}</strong></div>
       <div>Value at your rate
-        {% if contract.rate_per_wrvu is none %}<a href="/settings#contract">Add your rate</a>
+        {% if contract.rate_per_wrvu is none %}<a href="/settings?section=contract#contract">Add your rate</a>
         {% else %}<strong>{% if view.value is not none %}${{ number(view.value) }}{% else %}—{% endif %}</strong><small>Before deductions and taxes</small>{% endif %}
       </div>
-      <div>Confirmed cases<strong>{{ r.month.case_count }}</strong></div>
-      <div>Still to review<strong>{{ r.drafts|length+r.later|length }}</strong></div>
+      <div>Confirmed cases<strong>{{ "{:,}".format(r.month.case_count) }}</strong></div>
+      <div>Still to review<strong>{{ "{:,}".format(r.drafts|length+r.later|length) }}</strong></div>
     </div>
     {% if r.month.calls is none %}
-      <p class="resolve check">Call credit is missing. Add a weekly average or benchmark to complete the total. <a href="/settings#contract">Contract settings</a></p>
+      <p class="resolve check">Call credit is missing. Add a weekly average or benchmark to complete the total. <a href="/settings?section=contract#contract">Contract settings</a></p>
     {% endif %}
     {% if not loaded %}<p class="resolve">Fee schedule unavailable. Credit may be incomplete.</p>{% endif %}
     {% if r.year_only or r.year_only_visits %}
-      <p class="resolve check">Only the year was saved for {{ r.year_only }} cases and {{ r.year_only_visits }} visits. They cannot be assigned to a month.</p>
+      <p class="resolve check">Only the year was saved for {{ "{:,}".format(r.year_only) }} cases and {{ "{:,}".format(r.year_only_visits) }} visits. They cannot be assigned to a month.</p>
     {% endif %}
     {% include "summary_charts.html" %}
     {% include "summary_cases.html" %}

@@ -25,21 +25,27 @@
     </div>
     <figure>
       <figcaption><span>Running total</span><span>Target</span></figcaption>
-      <svg role="img" viewBox="0 0 404 172" aria-labelledby="running-title">
+      <svg role="img" height="172" aria-labelledby="running-title">
         <title id="running-title">Running wRVUs from zero to {{ number(r.month.total) }}. Target from zero to {{ number(pace.expected) }}.</title>
-        <path d="M8 10V140H284" fill="none" stroke="#b7c1cd"/>
-        {% for coords,y,value in pace.lines() %}
-          <polyline points="{{ coords }}" fill="none" stroke="{{ '#1f4f82' if loop.first else '#8a5a00' }}" stroke-width="2.5"{% if loop.last %} stroke-dasharray="6 4"{% endif %}/>
-          <text x="294" y="{{ y }}" dominant-baseline="middle" fill="{{ '#1f4f82' if loop.first else '#8a5a00' }}">{{ number(value) }}</text>
+        {# Scale only the lines. The outer SVG keeps the labels at the caption size. #}
+        {% set lines = pace.lines()|list %}
+        <svg width="68%" viewBox="0 0 284 172" preserveAspectRatio="none" overflow="visible">
+          <path d="M8 10V140H284" fill="none" stroke="#b7c1cd"/>
+          {% for coords,y,value in lines %}
+            <polyline points="{{ coords }}" fill="none" stroke="{{ '#1f4f82' if loop.first else '#8a5a00' }}" stroke-width="2.5" vector-effect="non-scaling-stroke"{% if loop.last %} stroke-dasharray="6 4"{% endif %}/>
+          {% endfor %}
+        </svg>
+        {% for coords,y,value in lines %}
+          <text class="pace-label" x="68%" dx="8" y="{{ y }}" dominant-baseline="middle" fill="{{ '#1f4f82' if loop.first else '#8a5a00' }}">{{ number(value) }}</text>
         {% endfor %}
-        <text x="8" y="164">{{ date_label(span.first,false) }}</text>
-        <text x="284" y="164" text-anchor="end">{{ date_label(span.through,false) }}</text>
+        <text class="pace-label" x="8" y="164">{{ date_label(span.first,false) }}</text>
+        <text class="pace-label" x="68%" y="164" text-anchor="end">{{ date_label(span.through,false) }}</text>
       </svg>
     </figure>
     <p class="subtle">The target is spread evenly over weekdays, so time off and slow weeks show as behind for a while.</p>
   </section>
 {% elif contract.yearly_target is none and contract.break_even is none %}
-  <p><a href="/settings#contract">Add a yearly target or set up salary break-even</a></p>
+  <p><a href="/settings?section=contract#contract">Add a yearly target or set up salary break-even</a></p>
 {% endif %}
 
 <section id="credit-bars" class="ledger">

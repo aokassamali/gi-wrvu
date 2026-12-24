@@ -47,7 +47,9 @@ class Tour:
         if self.step == 1:
             return "/add"
         if self.step == 8:
-            return {"help": "/help", "feedback": "/feedback"}.get(self.phase, "/month")
+            return {"help": "/help", "feedback": "/feedback"}.get(
+                self.phase, "/summary"
+            )
         return f"/review?case_id={self.target}&move=open"
 
     def dismiss(self):
@@ -115,7 +117,7 @@ class Tour:
             card = values["practice_card"]
             if card and not card["questions"] and self.phase != "changed":
                 self.move(3, "changed")
-        if self.step == 7 and path == "/month":
+        if self.step == 7 and path in ("/summary", "/month"):
             self.move(8)
         if self.step == 8:
             if path == "/help" and not self.phase:

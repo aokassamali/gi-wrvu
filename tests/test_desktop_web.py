@@ -318,7 +318,7 @@ def test_manual_check_shows_version_result_and_overrides_later(appdir):
         assert (
             page.index("GI Log v0.11.0")
             < page.index("Check for updates")
-            < page.index('<details class="settings-group"')
+            < page.index('<div class="settings-list"')
         )
         assert 'action="/desktop/check-updates"' in page
         assert NEWEST not in page and OFFLINE not in page
@@ -332,7 +332,7 @@ def test_manual_check_shows_version_result_and_overrides_later(appdir):
             if contents:
                 latest.write_text(contents)
             page = web.post("/desktop/check-updates").text
-            top = page.split('<details class="settings-group"')[0]
+            top = page.split('<div class="settings-list"')[0]
             assert (NEWEST if contents and "tag_name" in contents else OFFLINE) in top
             assert READY not in page
         note = "<em>New</em> " + "x" * 1500
@@ -416,7 +416,10 @@ def test_open_only_update_and_resume_wizard(appdir, monkeypatch):
                 ):
                     assert label in page.text
         assert web.get("/").url.path == "/add"
-        page = web.get("/settings").text
+        page = web.get("/settings").text + "".join(
+            web.get(f"/settings?section={key}").text
+            for key in ("advanced", "backups", "medicare")
+        )
         for part in (
             "v0.11.0",
             "1111111",
@@ -654,7 +657,7 @@ def test_verified_installer_download_does_not_ask_for_a_second_copy(
         assert "SHA-256 matches" in wizard.text
         assert "Download AI double-check" not in wizard.text
         assert "Download again" not in wizard.text
-        assert "Download again" in web.get("/settings").text
+        assert "Download again" in web.get("/settings?section=medicare").text
         assert "Download again" not in web.get("/reader/status?setup=yes").text
         assert not web.app.state.desktop.reader.busy
     assert downloads == ["https://example.org/model"]
@@ -703,6 +706,8 @@ def test_preview_isolated_setup_and_sharing_no_network(tmp_path, monkeypatch):
     with TestClient(preview(tmp_path)) as web:
         assert READY in web.get("/").text
         assert "Welcome" in web.post("/desktop/later").text
+        step = web.post("/desktop/setup", data={"step": 5})
+        assert 'value="day" selected>day' in step.text
         demo = web.post("/desktop/demo")
         assert demo.url.path == "/review"
         assert "Practice values" in demo.text
@@ -716,19 +721,21 @@ def test_preview_isolated_setup_and_sharing_no_network(tmp_path, monkeypatch):
         ).is_success
         page = web.get("/settings").text
         for label in (
-            "My setup",
-            "This Mac",
+            "My contract",
+            "Coding choices",
+            "Medicare files and AI reader",
+            "Backups",
             "Help",
             "Advanced",
             "Give feedback",
-            "AI double-check",
-            "Sharing is on",
-            "Show what will be sent",
+            "Sharing",
         ):
             assert label in page
         assert "Second reader" not in page
-        assert page.count('<details class="settings-group" open>') == 1
-        assert page.count('<details class="settings-group">') == 3
+        assert page.count('class="settings-row"') == 6
+        sharing = web.get("/settings?section=sharing").text
+        assert "Sharing is on" in sharing and "Show what will be sent" in sharing
+        assert "AI double-check" in web.get("/settings?section=medicare").text
         assert web.post("/sharing/token").is_success
         assert web.post("/feedback", data={"text": "preview"}).is_success
         assert web.post("/reader/download").status_code == 403

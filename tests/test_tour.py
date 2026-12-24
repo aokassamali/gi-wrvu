@@ -122,11 +122,15 @@ def test_preview_tour_uses_review_and_doing_the_wrong_thing_does_not_advance(tmp
         stage(page, 7)
         assert "already confirmed" in stage(web.post("/tour/back"), 6)
         stage(web.post("/tour/skip"), 7)
-        page = web.get("/month")
-        assert page.context["report"].month.total > 0
-        assert "Help" in stage(page, 8)
+        assert 'href="/summary"' in stage(page, 7)
+        page = web.get("/summary")
+        assert page.is_success and page.context["report"].month.total > 0
+        assert "Help" in stage(page, 8) and "Summary" in stage(page, 8)
+        assert "Confirmed cases" in page.text
         assert "Continue tour" in web.post("/tour/end").text
-        stage(web.post("/tour/resume", data={"return_to": "/help"}), 8)
+        resumed = web.post("/tour/resume", data={"return_to": "/help"})
+        assert resumed.url.path == "/summary"
+        stage(resumed, 8)
         assert "Give feedback" in stage(web.get("/help"), 8)
         assert "Leave demo" in stage(web.get("/feedback"), 8)
         result = web.post("/tour/end")
@@ -281,7 +285,7 @@ def test_demo_beside_running_log_isolates_same_id_posts_and_background_work(inst
     try:
         web.post("/add", data=form("colonoscopy"))
         assert started.wait(2)
-        for path in ("/setup", "/settings"):
+        for path in ("/setup", "/settings?section=advanced"):
             page = web.get(path)
             assert (
                 f'name="return_to" value="{path}"'

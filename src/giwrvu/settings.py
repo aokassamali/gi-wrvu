@@ -85,6 +85,23 @@ class Settings(CodingSettings):
     feedback_check: FeedbackCheck = field(default_factory=FeedbackCheck)
 
 
+def pin_date_precision(db, new_log, data, root=PROJECT_ROOT):
+    """Save the log's own fallback once, including during a staged restore."""
+    if db.execute(
+        "SELECT 1 FROM app_settings WHERE name='desktop.precision'"
+    ).fetchone():
+        return
+    # Before full dates became the default, skipping Setup meant month, even
+    # for an empty log. A local settings file overrode that fallback.
+    precision = "month"
+    if new_log or (data / "settings.toml").exists():
+        precision = load_settings(root, data=data).date_precision
+    db.execute(
+        "INSERT OR IGNORE INTO app_settings VALUES ('desktop.precision', ?)",
+        (precision,),
+    )
+
+
 def load_settings(
     root: Path = PROJECT_ROOT, *, example: bool = False, data: Path | None = None
 ) -> Settings:

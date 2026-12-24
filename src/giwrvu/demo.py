@@ -92,6 +92,10 @@ def demo_settings(root: Path, database: Path):
     return golden["cases"], settings
 
 
+def practice_day(release):
+    return date(2099 if release == "SAMPLE" else 2027, 1, 12)
+
+
 def seed(
     database: Path, root: Path = PROJECT_ROOT, *, synthetic_only=False
 ) -> tuple[int, str]:
@@ -100,7 +104,7 @@ def seed(
         database.exists() and default.exists() and database.samefile(default)
     ):
         raise ValueError("Use a separate demo database.")
-    initialize(database, DEMO_SITE, use_golden_settings=True)
+    new_log = initialize(database, DEMO_SITE, use_golden_settings=True)
     with connect(database) as db:
         site = db.execute(
             "SELECT site_id FROM sites WHERE name=?", (DEMO_SITE,)
@@ -108,12 +112,17 @@ def seed(
         if not site:
             raise ValueError("Choose a separate demo database.")
     release = _reference_data(root, database, synthetic_only=synthetic_only)
-    day = date(2099 if release == "SAMPLE" else 2027, 1, 12)
+    day = practice_day(release)
     examples, settings = demo_settings(root, database)
     catalog = load_catalog(root / "catalog")
     if release == "SAMPLE":
         _practice_values(database, catalog, settings)
     with connect(database) as db:
+        if new_log:
+            db.execute(
+                "INSERT INTO app_settings VALUES ('desktop.precision', ?)",
+                (settings.date_precision,),
+            )
         existing = {
             row[0]
             for row in db.execute(

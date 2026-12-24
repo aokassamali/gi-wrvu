@@ -696,12 +696,6 @@ def test_date_edit_matches_adding_on_new_date(
     from test_web import form
 
     root = work.database.parent
-    settings = root / "sample/settings.example.toml"
-    settings.write_text(
-        settings.read_text().replace(
-            'date_precision = "month"', 'date_precision = "day"'
-        )
-    )
     with connect(work.database) as db:
         db.execute("UPDATE fee_schedule SET release='RVU97A'")
         db.execute(
@@ -734,6 +728,7 @@ def test_date_edit_matches_adding_on_new_date(
         return dict(case), lines
 
     with TestClient(create_app(work.database, root=root)) as client:
+        assert client.post("/settings/dates", data={"precision": "day"}).is_success
         data = form("sp token 2098" if start[:4] != end[:4] else "token | double token")
         before = client.post("/add", data=dict(data, service_date=start))
         saved = edit_case(client, service_date=end)

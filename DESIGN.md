@@ -85,7 +85,7 @@ One SQLite file holds everything, and no table has a field for a patient name, r
 | `actions` | action\_id, family, label, attribute schema | The closed catalog the extractor must choose from |
 | `action_codes` | action\_id, conditions, code, units\_rule, includes, note, source, reviewed\_at | The reviewed action-to-code table |
 | `sites` | site\_id, name, setting | Setting is facility or non-facility |
-| `cases` | case\_id, service\_date, site\_id, family, raw\_text, indication, screening, dx\_code, details (JSON), status | Date precision is a setting: day, month or year |
+| `cases` | case\_id, service\_date, site\_id, family, raw\_text, indication, screening, dx\_code, details (JSON), status | New logs save the day by default. She can choose month or year. |
 | `case_lines` | case\_id, code, modifiers, units, wrvu\_full, wrvu\_adjusted, wrvu\_credited, agreed\_wrvu, reasons (JSON), origin | The line keeps its own hospital value per unit |
 | `hospital_values` | code, modifier, work\_rvu | Optional rules for future matches |
 | `feedback_receipts` | case\_id, reference, sent\_version, sent\_at | A successful case upload records its version and UTC time |
@@ -267,15 +267,19 @@ GI Log opens in a browser on her own laptop. The daily bar has Add cases, Review
 | Add cases | Pastes text, drops a text file, or types cases one per line; picks site and date | A warning before saving if the text contains a long number or a full date |
 | Review | Confirms or edits each case; one key approves | One card per case: her words, the suggested codes, the reason for each change, wRVUs, and flags such as "unlisted" or "extent not stated" |
 | Accuracy | Checks confirmed readings by month | Agreement, disagreements, audit results, skipped checks and separate holdout results by review outcome |
-| Settings | Chooses a local models folder and manages saved phrases | My setup starts open. This Mac, Help and Advanced open on demand. |
+| Settings | Opens one of six pages or checks for updates | Version and Check for updates above six rows, each with its current state |
 | Summary | Chooses a period and checks credit | wRVUs, value at her rate, confirmed cases, cases still to review, pace, a breakdown and the cases table |
 | Credentials | Records a payment, attaches a receipt | What is due and when, what each payment covered, education hours against each requirement |
  
+**Settings.** My contract, Coding choices, Sharing, Backups, Medicare files and AI reader, and Advanced each open a separate page. Back returns to the matching row. Keep old bookmarks working, opening any fold that contains the destination. Keep the active task open and in view across page changes and in-place updates.
+
+Use bordered buttons for actions throughout the app. Reserve underlined links for sentences in Help and the Guide. Give each card or page one dark main action. Support keyboard and screen reader use at widths down to 390px without horizontal scrolling.
+
 **Summary.** Month, Quarter, 6 months and Year run from their first day through today. Arrows show previous periods in full. The contract year start month anchors quarters, halves and years. An optional start date and length in years add Contract, from the actual start through today or the end of the term. Before it starts, show the start date. Keep the date separate from the month that defines the contract year.
 
 The running total and dashed target start at zero. Stack credit by type in Monday to Sunday weeks clipped to the period for Month and Quarter, and by month for longer periods. Dollars use a single bar. Include dates saved to the month whenever the period covers that month. Place them at month end or the last included day, whichever comes first. Use monthly bars when any credit lacks a day. Offer to save full dates for new entries without changing previous dates. A year alone cannot identify a month.
 
-Use the same saved credit and hospital dates throughout. A split case counts once per period, with only the lines credited in it. Sort and filter the table, showing 50 more cases at a time. Review's Edit, Delete and Undo update the whole Summary in place. Pay, Hospital check, Call weeks and More detail open separately for the chosen period. Print keeps the existing breakdown and optional pay figures.
+Use the same saved credit and hospital dates throughout. A split case counts once per period, with only the lines credited in it. Sort by the underlying date and display the month name, day if known, and year. Use commas in large counts and keep graph labels the size of their caption. Sort and filter the table, showing 50 more cases at a time. Review's Edit, Delete and Undo update the whole Summary in place. Pay, Hospital check, Call weeks and More detail open separately for the chosen period. Print keeps the existing breakdown and optional pay figures.
 
 Review uses a single 760px column. Keep the remaining count, confirmed month total, **Help** and any date and site selector in view. A closed row shows an arrow, her words, a question count or status and the wRVUs when known. Click anywhere on the row or press Enter to open it. Only one case opens at a time. Its top closes it. Use bordered controls, one dark main button and a keyboard and screen reader accessible layout down to 390px.
 
@@ -299,9 +303,9 @@ The app also teaches as it goes, because coding is not taught in training and sh
 
 **Ask how to** uses a local form submission and an in-memory index of task titles, search words and made-up questions. Each non-empty question shows three different tasks under **Closest pages**, best first and closed until opened. Show a matching Guide entry below them when available. Keep the question out of addresses, storage and logs. Under every set of results, **Use this question in feedback** opens an unsent feedback draft. Only **Save feedback** authorizes that message after the identifier check.
 
-Offer the eight-step tour at the end of Setup, on Help and on Review for an existing installation. **No thanks** dismisses the Review offer. Start in a separate practice log with made-up cases and practice values. Keep the current step in the demo folder. She can go back, skip or leave early. **Continue tour** returns to the saved step. **Start over** creates a fresh practice log. Return her to the screen she came from. The preview supports the same steps. Neither mode records usage or sends anything.
+Offer the eight-step tour at the end of Setup, on Help and on Review for an existing installation. **No thanks** dismisses the Review offer. Start in a separate practice log with made-up cases and practice values. Keep the current step in the demo folder. She can go back, skip or leave early. The tour shows the confirmed total in Summary. **Continue tour** returns to the saved step. **Start over** creates a fresh practice log. Return her to the screen she came from. The preview supports the same steps. Neither mode records usage or sends anything.
 
-Show one invitation above the Review cards. Ask existing sharers about future usage first, then ask usage sharers about future technical reports, then offer to review the Medicare licence, then offer the tour. **Not now** hides the licence reminder for seven local days for those terms. It leaves the decision open in Settings. Missing-file warnings stay visible. A successful load shows the updated quarter on the next page and keeps it under **This Mac → Medicare files**.
+Show one invitation above the Review cards. Ask existing sharers about future usage first, then ask usage sharers about future technical reports, then offer to review the Medicare licence, then offer the tour. **Not now** hides the licence reminder for seven local days for those terms. It leaves the decision open in Settings. Missing-file warnings stay visible. A successful load shows the updated quarter on the next page and keeps it under **Settings → Medicare files and AI reader**.
  
 ### Review, compare and flags
  
@@ -424,7 +428,8 @@ Keep all patient identifiers out of GI Log. Case sharing is off until she choose
 2. **Imports drop identifiers.** Any imported column that looks like an ID or account number is discarded before the data is stored.
 3. **Free text is checked.** Possible names, record numbers, long digit runs and full dates trigger a warning before saving. Detection is a precaution and can miss identifiers.
 4. **Local by default.** The database and model stay on the computer. Keep the data folder out of cloud sync. Network use is limited to GitHub release checks and updates, the pinned model download, Medicare licence, listing and file requests over HTTPS to cms.gov, and encrypted deliveries to the private repository. CMS requests carry no cookies, personal identifiers, settings or case information. Only future usage can leave the Mac, with case sharing on and consent to share activity. Automatic errors require a separate Yes and include only future technical events. They contain no exception messages, values, typed text, paths or case references. **Save feedback** permits that message and its chosen attachments, including optional technical details, even with sharing off. Never collect unsaved text. There is no other telemetry.
-5. **Date precision is a setting.** Day, month or year, changeable later without losing data already stored at a coarser level.
+5. **Date precision is a setting.** A new install saves full dates and selects day in setup. Setup and **Settings → Coding choices** offer day, month or year. Summary can switch future entries to full dates. A choice never rewrites saved dates. Dates stay on this Mac and in its backups and are never in shared cases.
+   An update, restore or move keeps the incoming log’s date setting, even for an empty log with setup unfinished. Keep a saved choice. If absent, save the earlier setting from the log’s settings file or the old month default before using the new default. Rollback restores the earlier log and its setting.
 6. **Synthetic test data.** The repository has only synthetic examples. A developer checkout uses a git-ignored `private/` folder. The installed app keeps its data under `~/Library/Application Support/GI Log/` and uses a separate database for practice.
  
 What she may keep on a personal laptop is decided by her hospital's policy. The defaults assume no patient data.

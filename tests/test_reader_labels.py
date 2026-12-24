@@ -192,7 +192,7 @@ def test_written_alias_holdout_deletion_and_frozen_first(work):
         alias = db.execute("SELECT * FROM personal_aliases").fetchone()
         assert alias["from_holdout"]
     with TestClient(create_app(work.database, root=work.database.parent)) as web:
-        assert "indigo" in web.get("/settings").text
+        assert "indigo" in web.get("/settings?section=coding").text
         assert (
             web.post(f"/settings/aliases/{alias['alias_id']}/delete").status_code == 200
         )
@@ -428,9 +428,15 @@ def test_settings_hash_and_no_server_when_missing(work, tmp_path):
         (tmp_path / MODEL).write_bytes(b"synthetic")
         web.post("/settings/reader", data={"folder": str(tmp_path)})
         app.state.reader.drain()
-        assert hashlib.sha256(b"synthetic").hexdigest() in web.get("/settings").text
+        assert (
+            hashlib.sha256(b"synthetic").hexdigest()
+            in web.get("/settings?section=medicare").text
+        )
         web.post("/settings/reader", data={"folder": ""})
-        assert hashlib.sha256(b"synthetic").hexdigest() not in web.get("/settings").text
+        assert (
+            hashlib.sha256(b"synthetic").hexdigest()
+            not in web.get("/settings?section=medicare").text
+        )
 
 
 def test_no_reader_when_none_and_export_counts_parked(work, tmp_path, capsys):

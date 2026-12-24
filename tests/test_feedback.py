@@ -89,7 +89,10 @@ def test_review_reminder_uses_success_receipts_and_actual_queue(
         key = example(appdir.db)
         assert marker not in web.get("/add").text + web.get("/settings").text
         page = web.get("/review").text
-        assert page.count(marker) == 1 and 'href="/settings#sharing"' in page
+        assert (
+            page.count(marker) == 1
+            and 'href="/settings?section=sharing#sharing"' in page
+        )
         service.choose(True)
         service.wait()
         assert (
@@ -153,7 +156,7 @@ def test_consent_scan_preview_round_trip_edit_and_pull(
         service = web.app.state.desktop.sharing
         service.wait()
         assert not uploads
-        page = web.get("/settings").text
+        page = web.get("/settings?section=sharing").text
         assert "Sharing is off" in page and "Held back" in page
         assert "indigo" not in page
         pending = service.pending()
@@ -231,7 +234,7 @@ def test_offline_and_failed_token_retry_on_next_open(
         with client(appdir) as web:
             web.post("/sharing/consent", data={"choice": "on"})
             web.app.state.desktop.sharing.wait()
-            page = web.get("/settings").text
+            page = web.get("/settings?section=sharing").text
             assert "Sharing is paused" in page and secret not in page
             assert len(web.app.state.desktop.sharing.pending().rows) == 1
     assert secret not in caplog.text + str(capsys.readouterr())
@@ -243,8 +246,8 @@ def test_offline_and_failed_token_retry_on_next_open(
     with client(appdir) as web:
         web.app.state.desktop.sharing.wait()
         assert len(uploads) == 1
-        assert "Sharing is paused" not in web.get("/settings").text
-        assert "Last sent" in web.get("/settings").text
+        assert "Sharing is paused" not in web.get("/settings?section=sharing").text
+        assert "Last sent" in web.get("/settings?section=sharing").text
 
 
 def test_problem_form_retired_and_old_archives_still_readable(
@@ -258,7 +261,7 @@ def test_problem_form_retired_and_old_archives_still_readable(
         page = web.post("/desktop/report", data={"send": "yes", "comment": "indigo"})
         assert page.status_code == 400
         assert not web.app.state.desktop.sharing.enabled and not uploads
-        assert "/desktop/report" not in web.get("/settings").text
+        assert "/desktop/report" not in web.get("/settings?section=sharing").text
     legacy = io.BytesIO()
     with ZipFile(legacy, "w") as archive:
         archive.writestr("report.json", "{}")

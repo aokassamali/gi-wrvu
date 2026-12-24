@@ -172,7 +172,7 @@ def test_full_review_only_logs_closed_values_and_sends_with_case(
         )
     with open_log(desktop) as web:
         web.get("/guide")
-        page = web.get("/settings")
+        page = web.get("/settings?section=sharing")
         assert "usage" in page.text.lower() and 'name="usage" value="yes"' in page.text
         enable(web)
         assert not uploads

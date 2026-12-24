@@ -1,34 +1,26 @@
-<h2 class="group" id="support">Backups and moving</h2>
-<div class="panel">
-  <p>Keep a safety copy of this log or transfer it to another Mac.</p>
-  <div class="bar">
-    <form action="/desktop/backup" method="post"><button>Back up now</button></form>
-    <form action="/desktop/export" method="post"><button>Move to another Mac</button></form>
+<div id="this-mac">
+  {% if support %}
+  <h2 class="group" id="support">Backups and moving</h2>
+  <div class="panel">
+    <p>Keep a safety copy of this log or transfer it to another Mac.</p>
+    <div class="bar">
+      <form action="/desktop/backup" method="post"><button class="primary">Back up now</button></form>
+      <form action="/desktop/export" method="post"><button>Move to another Mac</button></form>
+    </div>
+    <p class="subtle">Keep your move file private. It includes the log, settings, phrases and attachments. The reader is installed separately.</p>
+    <details><summary>Restore from a backup</summary>
+      <p>Restoring replaces the log on this Mac and reopens GI Log. A backup of the current log is saved first.</p>
+      {% if support.backups %}<form action="/desktop/restore" method="post" class="bar"><label>Local backup <select name="file">{% for file in support.backups %}<option>{{ file.name }}</option>{% endfor %}</select></label><button>Restore selected copy</button></form>{% endif %}
+      <form action="/desktop/import" method="post" class="bar" enctype="multipart/form-data"><label>Move file from another Mac <input type="file" name="archive" accept=".zip" required></label><button>Import and replace this log</button></form>
+    </details>
   </div>
-  <p class="subtle">Keep your move file private. It includes the log, settings, phrases and attachments. The reader is installed separately.</p>
-  <details><summary>Restore from a backup</summary>
-    <p>Restoring replaces the log on this Mac and reopens GI Log. A backup of the current log is saved first.</p>
-    {% if support.backups %}<form action="/desktop/restore" method="post" class="bar"><label>Local backup <select name="file">{% for file in support.backups %}<option>{{ file.name }}</option>{% endfor %}</select></label><button>Restore selected copy</button></form>{% endif %}
-    <form action="/desktop/import" method="post" class="bar" enctype="multipart/form-data"><label>Move file from another Mac <input type="file" name="archive" accept=".zip" required></label><button>Import and replace this log</button></form>
-  </details>
-</div>
-<h2 class="group">Updates</h2>
-<div class="panel">
-  <p>Choose whether GI Log installs the latest version when it opens.</p>
-  <form method="post" class="bar" action="/desktop/auto"><label><input type="checkbox" name="auto" value="yes" {% if support.prefs.get('desktop.auto')=='yes' %}checked{% endif %}> Install updates automatically when GI Log opens</label><button>Save update choice</button></form>
-  {% if support.rollback %}<details><summary>Return to the previous version</summary><p>This restores the backup from before the update. Later entries will only be in the safety backup.</p><form method="post" action="/desktop/rollback"><button>Restore previous app and log</button></form></details>{% endif %}
-</div>
-<h2 class="group" id="medicare-files">Medicare files</h2>
-{% if desktop.medicare %}
-  {% if ms and ms.updated %}<p role="status">Medicare files updated for {{ ms.period }}</p>{% endif %}
-  {% include "medicare_licence.html" %}
-  {% include "medicare_changes.html" %}
-{% endif %}
-<div class="panel">
-  <p>Load the files GI Log uses to check codes and look up work values.</p>
-  {% if support.checks["Reference data"]!="Loaded" %}<p>Load the local Medicare files before relying on codes, edits or work values.</p>{% endif %}
-  {% if desktop.medicare %}
-    <form method="post" action="/desktop/medicare/downloads"><button>Open CMS links and import from Downloads</button></form>
+  {% else %}
+    <p id="support">Use the installed app on your Mac to back up, move or restore your log.</p>
   {% endif %}
-  <form method="post" class="bar" action="/desktop/reference"><button formaction="/desktop/folder">Open reference folder</button><button>Load local Medicare files</button></form>
+  <h2 id="export" class="group">Export</h2>
+  <form method="post" action="/settings/export-labels" class="panel">
+    <p>Save a private CSV of confirmed cases with saved readings, including your original words.</p>
+    <p class="subtle">The identifier check skips flagged entries. Keep the file in a secure local folder.</p>
+    <button>Export my confirmed cases</button>
+  </form>
 </div>

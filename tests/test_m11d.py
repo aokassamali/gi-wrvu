@@ -47,7 +47,10 @@ def test_assume_one_is_opt_in_and_explicit_count_wins(work, browser):
         "ercp_image_interpretation_default": "off",
         "assume_one": "on",
     }
-    assert "Assume one unless my note says more" in browser.get("/settings").text
+    assert (
+        "Assume one unless my note says more"
+        in browser.get("/settings?section=coding").text
+    )
     assert browser.post(f"/review/{key}/confirm").status_code == 409
     assert browser.post("/settings/coding", data=choices).is_success
     with connect(work.database) as db:
@@ -109,7 +112,7 @@ def test_label_capture_in_edit_and_saved_phrase(work, browser, tmp_path):
     assert browser.post(
         url + "remember_phrase", data={"action": "stamp", "phrase": "indigo"}
     ).is_success
-    assert "indigo" in browser.get("/settings").text
+    assert "indigo" in browser.get("/settings?section=coding").text
     record = row(work, key)
     assert record["outcome"] == "edited" and record["tier"] == "gold"
     assert bool(record["holdout"]) == labels.sample(key, "holdout")

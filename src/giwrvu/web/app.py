@@ -2,7 +2,6 @@
 
 import json
 import sqlite3
-from calendar import month_name
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -19,30 +18,18 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from giwrvu import agreements, labels
+from giwrvu import labels
 from giwrvu import second_reader as readers
 from giwrvu.catalog import load_catalog
-from giwrvu.contract import (
-    DATE_BASES,
-    available_bases,
-    read_contract,
-    releases,
-    save_contract,
-)
+from giwrvu.contract import read_contract, save_contract
 from giwrvu.credentials.ledger import due_count
-from giwrvu.demo import DEMO_SITE, demo_settings
-from giwrvu.extract.local_reader import MODEL
+from giwrvu.demo import DEMO_SITE, demo_settings, practice_day
 from giwrvu.intake import connect, initialize, intake
-from giwrvu.preferences import (
-    assume_one,
-    coding_defaults,
-    extent_options,
-    save_coding_defaults,
-)
+from giwrvu.preferences import save_coding_defaults
 from giwrvu.refdata.fee_schedule import DATABASE_PATH
 from giwrvu.refdata.ncci import CODE
 from giwrvu.review import Review, ReviewError
-from giwrvu.settings import PROJECT_ROOT, load_settings
+from giwrvu.settings import PROJECT_ROOT, load_settings, pin_date_precision
 from giwrvu.web.credentials import register_credentials
 from giwrvu.web.guide import Guide
 from giwrvu.web.help import Help
@@ -58,6 +45,7 @@ from giwrvu.web.review import (
     step_message,
     undo_info,
 )
+from giwrvu.web.settings import DESTINATIONS, PAGES, page_data
 from giwrvu.web.visits import register_visits
 from giwrvu.web.wording import FLAGS, MODIFIER_NAMES, UNKNOWN, Picker, Prompts
 
@@ -85,10 +73,18 @@ def create_app(
     quit_request=None,
 ) -> FastAPI:
     database = database or root / DATABASE_PATH
-    initialize(database)
+    new_log = initialize(database)
     with connect(database) as db:
         demo = bool(
             db.execute("SELECT 1 FROM sites WHERE name=?", (DEMO_SITE,)).fetchone()
+        )
+        if not demo:
+            data = desktop.store.data if desktop else root / "private/data"
+            pin_date_precision(db, new_log, data, root)
+        prefs = dict(
+            db.execute(
+                "SELECT name,value FROM app_settings WHERE name LIKE 'desktop.%'"
+            )
         )
     if desktop and demo:
         desktop.demo = True
@@ -102,23 +98,14 @@ def create_app(
     usage_log = desktop.usage if desktop and not desktop.usage.disabled else None
     tour = desktop.tour if desktop and desktop.demo and demo else None
     settings = (
-        demo_settings(root, database)[1]
-        if demo
-        else load_settings(root, data=desktop.store.data if desktop else None)
+        demo_settings(root, database)[1] if demo else load_settings(root, data=data)
     )
-    if not demo:
-        with connect(database) as db:
-            prefs = dict(
-                db.execute(
-                    "SELECT name,value FROM app_settings WHERE name LIKE 'desktop.%'"
-                )
-            )
-        settings = replace(
-            settings,
-            date_precision=prefs.get("desktop.precision", settings.date_precision),
-        )
-        if desktop:
-            reader_timeout = int(prefs.get("desktop.timeout", reader_timeout))
+    settings = replace(
+        settings,
+        date_precision=prefs.get("desktop.precision", settings.date_precision),
+    )
+    if desktop and not demo:
+        reader_timeout = int(prefs.get("desktop.timeout", reader_timeout))
     catalog = load_catalog(root / "catalog")
     reviewer = Review(database, catalog, settings, usage_log=usage_log)
     if tour:
@@ -612,7 +599,7 @@ def create_app(
             path = Path(folder) / name
             with connect(database, read_only=True) as db:
                 labels.export(db, path)
-            result = export_file(path, repository=root)
+            result = export_file(path, repository=root, anchor="export")
             if not path.exists() or result.status_code != 200:
                 return result
             return Response(
@@ -622,39 +609,18 @@ def create_app(
             )
 
     @app.get("/settings")
-    def preferences(request: Request, saved: str = ""):
-        return settings_page(request, saved=saved)
+    def preferences(request: Request, section: str = "", saved: str = ""):
+        if section and section not in PAGES:
+            return PlainTextResponse("Choose a Settings page.", 404)
+        return settings_page(
+            request, section or DESTINATIONS.get(saved, ""), saved=saved
+        )
 
-    def settings_page(request, *, saved="", error=""):
-        with connect(database) as db:
+    def settings_page(request, section, *, saved="", error="", focus=""):
+        installed = desktop if desktop and not demo and not desktop.demo else None
+        with connect(database, read_only=True) as db:
             db.execute("BEGIN")
-            reader = readers.settings(db)
-            aliases = [
-                dict(r, label=catalog.actions[r["action_id"]][0].label)
-                for r in db.execute(
-                    "SELECT * FROM personal_aliases ORDER BY context,phrase"
-                )
-                if r["action_id"] in catalog.actions
-            ]
-            contract = read_contract(db, settings)
-            coding = coding_defaults(db, settings)
-            available = releases(db)
-            bases = available_bases(db)
-            count_choice = assume_one(db)
-            agreed = agreements.read_agreements(db, include_estimates=True)
-            count_agreed = agreements.enabled(db)
-            hospital_values = db.execute(
-                "SELECT * FROM hospital_values ORDER BY code,modifier"
-            ).fetchall()
-            entries = db.execute(
-                "SELECT * FROM reviewed_rows ORDER BY reviewed_on DESC, label"
-            ).fetchall()
-            comparisons = db.execute(
-                "SELECT * FROM comparison_answers ORDER BY reviewed_on DESC, label, site"
-            ).fetchall()
-            revision_info = None
-            if desktop and hasattr(desktop, "medicare"):
-                revision_info = medicare_web.changes(db, contract.credit_mode)
+            values = page_data(db, section, settings, catalog, prompts, installed)
         return render(
             request,
             "settings.html",
@@ -662,30 +628,31 @@ def create_app(
             status=400 if error else 200,
             error=error,
             saved=saved,
-            revision_info=revision_info,
-            model_name=MODEL,
-            reader=reader,
-            support=desktop.settings() if desktop and not demo else None,
-            messages=desktop.messages.history() if desktop and not demo else [],
-            aliases=aliases,
-            contract=contract,
-            month_names=month_name,
-            releases=available,
-            bases=bases,
-            date_bases=DATE_BASES,
-            coding=coding,
-            assume_one=count_choice,
-            extents=prompts("extent", extent_options(catalog), "eus").options
-            if extent_options(catalog)
-            else {},
-            entries=entries,
-            comparisons=comparisons,
-            count_agreed=count_agreed,
-            hospital_values=hospital_values,
-            agreed_rows=[
-                (r, agreed.get(agreements.key(r))) for r in agreements.options(catalog)
-            ],
+            settings_focus=focus,
+            section=section,
+            pages=PAGES,
+            precision=settings.date_precision,
+            **values,
         )
+
+    def save_dates(precision):
+        nonlocal settings
+        with connect(database) as db:
+            db.execute(
+                "INSERT OR REPLACE INTO app_settings VALUES ('desktop.precision',?)",
+                (precision,),
+            )
+        settings = replace(settings, date_precision=precision)
+        reviewer.settings = settings
+
+    @app.post("/settings/dates")
+    def change_dates(request: Request, precision: str = Form("")):
+        if precision not in ("day", "month", "year"):
+            return settings_page(
+                request, "coding", error="Choose day, month or year.", focus="dates"
+            )
+        save_dates(precision)
+        return RedirectResponse("/settings?section=coding&saved=dates#dates", 303)
 
     if not demo and not (desktop and (desktop.demo or desktop.preview)):
         from giwrvu.web import recalculate
@@ -697,6 +664,10 @@ def create_app(
             medicare_web.register(app, render, reviewer, desktop)
 
     def save_preferences(request, group, fields):
+        section = DESTINATIONS[group]
+        focus = "reader-folder" if group == "reader" else group
+        if group == "agreed" and fields.get("row", "").isdecimal():
+            focus = f"agreement-{fields['row']}"
         try:
             with connect(database) as db:
                 if group == "coding":
@@ -714,7 +685,7 @@ def create_app(
                     elif updated.credit_mode != previous.credit_mode:
                         reviewer.refresh_credit(db)
         except ValueError as exc:
-            return settings_page(request, error=str(exc))
+            return settings_page(request, section, error=str(exc), focus=focus)
         if group == "reader":
             if desktop and not demo:
                 if desktop.reader.busy:
@@ -724,7 +695,11 @@ def create_app(
                     "disabled", "no" if fields.get("folder", "").strip() else "yes"
                 )
             worker.reload()
-        return RedirectResponse(f"/settings?saved={group}#{group}", 303)
+        if group in ("coding", "contract"):
+            focus = group + "-saved"
+        return RedirectResponse(
+            f"/settings?section={section}&saved={group}#{focus}", 303
+        )
 
     @app.post("/settings/reader")
     @app.post("/settings/agreed")
@@ -739,25 +714,25 @@ def create_app(
     def delete_alias(alias_id: int):
         with connect(database) as db:
             db.execute("DELETE FROM personal_aliases WHERE alias_id=?", (alias_id,))
-        return RedirectResponse("/settings#aliases", 303)
+        return RedirectResponse("/settings?section=coding#aliases", 303)
 
     @app.post("/settings/hospital-values/{rule_id}/delete")
     def delete_hospital_value(rule_id: int):
         with connect(database) as db:
             db.execute("DELETE FROM hospital_values WHERE rule_id=?", (rule_id,))
-        return RedirectResponse("/settings#hospital-values", 303)
+        return RedirectResponse("/settings?section=contract#hospital-values", 303)
 
     @app.post("/settings/comparisons/{answer_id}/undo")
     def undo_comparison(answer_id: int):
         with connect(database) as db:
             db.execute("DELETE FROM comparison_answers WHERE answer_id=?", (answer_id,))
-        return RedirectResponse("/settings", 303)
+        return RedirectResponse("/settings?section=advanced#comparisons", 303)
 
     @app.post("/settings/reviews/{review_id}/undo")
     def undo(review_id: int):
         with connect(database) as db:
             db.execute("DELETE FROM reviewed_rows WHERE review_id=?", (review_id,))
-        return RedirectResponse("/settings", 303)
+        return RedirectResponse("/settings?section=advanced#reviews", 303)
 
     @app.get("/help")
     @app.get("/guide")
@@ -1107,16 +1082,11 @@ def create_app(
             queue, request, case_id, error=error, focus=case_id, move=move
         )
 
-    def full_dates():
-        nonlocal settings
-        with connect(database) as db:
-            db.execute(
-                "INSERT OR REPLACE INTO app_settings VALUES ('desktop.precision','day')"
-            )
-        settings = replace(settings, date_precision="day")
-        reviewer.settings = settings
-
-    summary = register_month(app, reviewer, render, edit_fields, full_dates)
+    # The demo and preview use a separate practice log seeded in a future month.
+    practice = None
+    if demo or (desktop and desktop.preview):
+        practice = practice_day(settings.fee_schedule_release if demo else "SAMPLE")
+    summary = register_month(app, reviewer, render, edit_fields, save_dates, practice)
     register_hospital(app, database, lambda: settings, render)
     register_visits(
         app,
@@ -1129,7 +1099,7 @@ def create_app(
 
     register_credentials(app, database, root, render)
     if desktop:
-        desktop.register(app, render, worker, reviewer)
+        desktop.register(app, render, worker, reviewer, save_dates)
 
     return app
 
