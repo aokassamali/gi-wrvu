@@ -51,17 +51,16 @@ def test_practice_never_quits_the_log(appdir, mode):  # noqa: F811
         assert not web.app.state.desktop.quitting
 
 
-@pytest.mark.parametrize("platform,fixtures", [("darwin", True), ("linux", False)])
+@pytest.mark.parametrize("fixtures", [True, False])
 def test_quit_is_local_post_only_and_stops_without_an_applet(
     appdir,  # noqa: F811
     monkeypatch,
-    platform,
     fixtures,
 ):
     stop = Mock()
     state = desktop.Desktop(appdir, appdir.home, {}, stop)
     with TestClient(session(state)) as web:
-        monkeypatch.setattr(desktop, "sys", SimpleNamespace(platform=platform))
+        monkeypatch.setattr(desktop, "sys", SimpleNamespace(platform="linux"))
         if not fixtures:
             monkeypatch.delenv("GI_LOG_FIXTURES")
         assert web.get("/desktop/quit").status_code == 405
@@ -100,8 +99,14 @@ class Clock:
             self.action()
 
 
+@pytest.mark.parametrize("fixtures", [True, False])
 @pytest.mark.parametrize("applet_stops", [True, False])
-def test_mac_quit_with_v0121_launcher(appdir, monkeypatch, applet_stops):  # noqa: F811
+def test_mac_quit_with_v0121_launcher(
+    appdir,  # noqa: F811
+    monkeypatch,
+    applet_stops,
+    fixtures,
+):
     # The existing launcher has no quit capability flag or quit operation.
     options = {"demo": False, "available": ["v0.12.2", "Example"], "message": ""}
     stop, clock = Mock(), Clock()
@@ -110,9 +115,11 @@ def test_mac_quit_with_v0121_launcher(appdir, monkeypatch, applet_stops):  # noq
     with TestClient(session(state)) as web:
         assert 'action="/desktop/quit"' in web.get("/").text
         monkeypatch.setattr(desktop, "sys", SimpleNamespace(platform="darwin"))
-        monkeypatch.delenv("GI_LOG_FIXTURES")
+        if not fixtures:
+            monkeypatch.delenv("GI_LOG_FIXTURES")
         monkeypatch.setattr(desktop, "Timer", clock.timer)
         assert CLOSED in web.post("/desktop/quit").text
+        assert marker.is_file()
         assert not (appdir.home / "request.json").exists()
         clock.advance(3 if applet_stops else 14.99)
         assert marker.is_file()
