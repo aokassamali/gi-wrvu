@@ -139,12 +139,12 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app):
         try:
-            if desktop and not demo and not desktop.demo:
-                desktop.sharing.start()
-                desktop.messages.start()
+            if usage_log:
+                desktop.delivery.open(desktop.sharing, desktop.messages)
             yield
         finally:
             if desktop:
+                desktop.delivery.stop()
                 desktop.clear_quit()
             reviewer.history.clear()
             if desktop and desktop.demo_server:
@@ -189,10 +189,22 @@ def create_app(
         except Exception as exc:
             if not desktop:
                 raise
-            desktop.error(exc)
-            response = PlainTextResponse(
-                "GI Log could not finish. Go back to Settings to report the problem.",
-                500,
+            from giwrvu.desktop.web import error_page
+
+            page = error_page(request.url.path)
+            incident = desktop.error(exc, page)
+            # Stay independent of the database and ordinary page loading.
+            response = TEMPLATES.TemplateResponse(
+                request,
+                "crash.html",
+                {
+                    "page": page,
+                    "incident": incident,
+                    "technical": True,
+                    "automatic": bool(incident and desktop.sharing.errors_since),
+                },
+                status_code=500,
+                headers={"X-GI-Crash": "1"},
             )
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "same-origin"

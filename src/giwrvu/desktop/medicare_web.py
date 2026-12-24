@@ -168,7 +168,7 @@ def register(app, render, reviewer, desktop):
             # The load has its own one-time notice. Clear any earlier import error.
             desktop.message = ""
         except Exception as exc:  # noqa: BLE001 - show no filenames or file contents
-            desktop.error(exc)
+            desktop.error(exc, "Medicare files")
             desktop.message = "Check the fee schedule and all five practitioner files for each quarter, then try again."
         return RedirectResponse(back, 303)
 

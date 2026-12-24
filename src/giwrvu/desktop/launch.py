@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 import time
+from contextlib import suppress
 from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 from threading import Thread
@@ -37,7 +38,7 @@ def release_fixtures():
 class ReleaseCheck:
     """Share one deadline across callers, even if the network outlives it."""
 
-    def __init__(self, installed, fixtures):
+    def __init__(self, installed, fixtures, usage=None):
         self.result = None
         self.succeeded = False
         self.deadline = time.monotonic() + CHECK_TIMEOUT
@@ -45,11 +46,15 @@ class ReleaseCheck:
         def read():
             try:
                 offer = updates.available(installed, fixtures)
-            except Exception:  # noqa: BLE001 - an offline launch must still work
+            except Exception as exc:  # noqa: BLE001 - an offline launch must still work
+                if usage:
+                    usage.error("Update", exc)
                 return
             if time.monotonic() <= self.deadline:
                 self.result = offer
                 self.succeeded = True
+            elif usage:
+                usage.error("Update", TimeoutError())
 
         self.thread = Thread(target=read, daemon=True)
         self.thread.start()
@@ -59,8 +64,8 @@ class ReleaseCheck:
         return self.result
 
 
-def check(installed, fixtures):
-    return ReleaseCheck(installed, fixtures).wait()
+def check(installed, fixtures, usage=None):
+    return ReleaseCheck(installed, fixtures, usage).wait()
 
 
 class Launcher:
@@ -72,6 +77,8 @@ class Launcher:
         self.ready = home / "ready"
         self.request = home / "request.json"
         self.fixtures = release_fixtures()
+        self.in_server = False
+        self.demo = False
 
     def installed(self):
         return json.loads((self.home / "current/release.json").read_text())["version"]
@@ -86,6 +93,7 @@ class Launcher:
         home = self.home
         self.ready.unlink(missing_ok=True)
         self.request.unlink(missing_ok=True)
+        (home / "server-reported").unlink(missing_ok=True)
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
@@ -121,11 +129,13 @@ class Launcher:
                     and self.process.returncode == 0
                 ):
                     return json.loads(self.request.read_text())
-                if (
-                    self.process.returncode not in (0, -signal.SIGTERM)
-                    and not self.stopped
-                ):
-                    raise RuntimeError("GI Log stopped.")
+                if not self.stopped:
+                    if self.process.returncode:
+                        raise RuntimeError("GI Log stopped.")
+                    # A deliberate Quit leaves an empty request. A clean
+                    # process exit without a request is still unexpected.
+                    if not self.demo:
+                        self.store.usage.error("Server", RuntimeError())
                 return None
             time.sleep(0.1)
         if self.process.poll() is None:
@@ -157,23 +167,48 @@ class Launcher:
         log(self.store, "update")
 
     def run(self):
+        try:
+            self._run()
+        except Exception as exc:
+            if not self.stopped and not self.demo:
+                with suppress(OSError):
+                    (self.home / "logs").mkdir(mode=0o700, exist_ok=True)
+                    if not self.store.usage:
+                        # Release metadata itself may be missing or unreadable.
+                        self.store.usage = UsageLog(self.store, "unknown")
+                    if (
+                        not self.in_server
+                        or not (self.home / "server-reported").exists()
+                    ):
+                        page = (
+                            "Server"
+                            if self.in_server and self.ready.exists()
+                            else "Startup"
+                        )
+                        self.store.usage.error(page, exc)
+            raise
+        finally:
+            if self.store.usage:
+                self.store.usage.close()
+
+    def _run(self):
         (self.home / "ci-quit").unlink(missing_ok=True)
         signal.signal(signal.SIGTERM, self.stop)
         signal.signal(signal.SIGINT, self.stop)
         home = self.home
         info = ROLLBACK if updates.recover(self.store) else ""
-        self.store.prepare()
-        log(self.store, "start")
         installed = self.installed()
         self.store.usage = UsageLog(self.store, installed)
+        self.store.prepare()
+        log(self.store, "start")
         if info == ROLLBACK:
-            self.store.usage.emit("update", worked=False, error="other")
+            self.store.usage.outcome("update", RuntimeError())
         try:
             self.store.daily()
         except Exception as exc:  # noqa: BLE001
             log(self.store, "error", exc)
             info = "The daily backup failed. Check free space and use Back up now."
-        available = None if info else check(installed, self.fixtures)
+        available = None if info else check(installed, self.fixtures, self.store.usage)
         with connect(self.store.db, read_only=True) as db:
             auto = db.execute(
                 "SELECT 1 FROM app_settings WHERE name='desktop.auto' AND value='yes'"
@@ -186,7 +221,9 @@ class Launcher:
                 if op == "update":
                     # The server may have dismissed an earlier startup offer.
                     if not available or action.get("recheck"):
-                        available = check(self.installed(), self.fixtures)
+                        available = check(
+                            self.installed(), self.fixtures, self.store.usage
+                        )
                     if available:
                         self.update(available[0])
                         info = UPDATED
@@ -215,6 +252,8 @@ class Launcher:
                 log(self.store, "error", exc)
                 if op == "update":
                     self.store.usage.outcome("update", exc)
+                else:
+                    self.store.usage.error("Backup", exc)
                 updates.recover(self.store)
                 info = (
                     ROLLBACK
@@ -237,7 +276,10 @@ class Launcher:
                     for key in ("tour", "return_to"):
                         if key in action:
                             options[key] = action[key]
+                self.in_server = True
+                self.demo = demo
                 action = self.server(options)
+                self.in_server = False
             except Exception as exc:
                 log(self.store, "error", exc)
                 if not updates.recover(self.store):
@@ -253,7 +295,6 @@ class Launcher:
             info = ""
             if action["operation"] != "update":
                 available = None
-        self.store.usage.close()
         log(self.store, "stop")
 
 

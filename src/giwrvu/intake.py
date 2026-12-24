@@ -89,6 +89,14 @@ def initialize(
                     encoding="utf-8"
                 )
             )
+        if "technical" not in {
+            c["name"] for c in db.execute("PRAGMA table_info(feedback_messages)")
+        }:
+            db.executescript(
+                MIGRATION.with_name("020_feedback_details.sql").read_text(
+                    encoding="utf-8"
+                )
+            )
         if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='visits'").fetchone():
             db.executescript(
                 MIGRATION.with_name("010_visits.sql").read_text(encoding="utf-8")

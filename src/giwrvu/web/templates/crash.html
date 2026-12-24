@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>GI Log · Something went wrong</title>
+  {% include "icons.html" %}
+  <link rel="stylesheet" href="/static/tracker.css">
+</head>
+<body>
+  <header class="top"><nav class="wrap"><span class="brand">GI Log</span></nav></header>
+  <main class="wrap">
+    <section id="crash" class="panel welcome">
+      <h1>Something went wrong. Your saved cases are safe.</h1>
+      {% if automatic %}<p>A technical report goes to Asad automatically.</p>{% endif %}
+      {% if incident %}
+        <form method="post" action="/feedback" autocomplete="off">
+          <input type="hidden" name="page" value="{{ page }}">
+          <label for="message">What were you doing?</label>
+          <textarea id="message" name="text" rows="4" maxlength="2000" spellcheck="false" autocorrect="off" required></textarea>
+          <small>Optional. Leave out patient details.</small>
+          {% include "technical.html" %}
+          <div class="form-end"><button class="primary">Save feedback</button></div>
+        </form>
+      {% endif %}
+      <form method="get" action="/" class="form-end"><button data-back>Go back</button></form>
+    </section>
+  </main>
+</body>
+</html>

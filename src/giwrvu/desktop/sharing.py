@@ -13,12 +13,12 @@ from datetime import UTC, datetime, timedelta
 from http.client import HTTPSConnection
 from itertools import batched, zip_longest
 from pathlib import Path
-from threading import Lock, Thread
 from uuid import uuid4
 
 from nacl.public import PublicKey, SealedBox
 
 from giwrvu import labels
+from giwrvu.desktop.delivery import Delivery
 from giwrvu.desktop.storage import atomic
 from giwrvu.desktop.usage import now, stamp
 from giwrvu.intake import connect
@@ -169,14 +169,14 @@ def phrases(r, aliases):
 class Sharing:
     """A durable queue derived from confirmed readings minus acknowledged versions."""
 
-    def __init__(self, store, preview=False, usage=None):
+    def __init__(self, store, preview=False, usage=None, delivery=None):
         self.store = store
         self.preview = preview
         self.consent = store.home / "sharing-enabled"
         self.choice = store.home / "sharing-usage"
+        self.errors = store.home / "sharing-errors"
         self.usage = usage
-        self.lock = Lock()
-        self.thread = None
+        self.delivery = delivery or Delivery()
         self.failed = False
 
     @property
@@ -188,14 +188,17 @@ class Sharing:
 
     @property
     def busy(self):
-        return self.thread is not None and self.thread.is_alive()
+        return self.delivery.busy(self._send)
 
     @property
     def usage_choice(self):
-        if self.preview or not self.enabled or self.choice.is_symlink():
+        return self._choice(self.choice)
+
+    def _choice(self, path):
+        if self.preview or not self.enabled or path.is_symlink():
             return None
         try:
-            value = self.choice.read_text(encoding="ascii")
+            value = path.read_text(encoding="ascii")
             if (
                 value == "no"
                 or stamp(datetime.fromisoformat(value).astimezone(UTC)) == value
@@ -209,6 +212,27 @@ class Sharing:
     def needs_usage_choice(self):
         return not self.preview and self.enabled and self.usage_choice is None
 
+    @property
+    def needs_error_choice(self):
+        return (
+            self.usage_choice not in (None, "no") and self._choice(self.errors) is None
+        )
+
+    @property
+    def errors_since(self):
+        if self.usage_choice not in (None, "no"):
+            value = self._choice(self.errors)
+            if value != "no":
+                return value
+
+    def choose_errors(self, on):
+        if not self.needs_error_choice:
+            return
+        value = stamp(now()) if on else "no"
+        if on and self.usage:
+            self.usage.begin_errors(value)
+        atomic(self.errors, value)
+
     def choose_usage(self, on):
         if not self.needs_usage_choice:
             return
@@ -217,6 +241,7 @@ class Sharing:
             self.start()
 
     def _record_choice(self, on):
+        self.errors.unlink(missing_ok=True)
         value = stamp(now()) if on else "no"
         if on and self.usage:
             self.usage.begin_delivery(value)
@@ -234,14 +259,16 @@ class Sharing:
         else:
             self.consent.unlink(missing_ok=True)
             self.choice.unlink(missing_ok=True)
+            self.errors.unlink(missing_ok=True)
             self.failed = False
 
-    def _usage_rows(self, since):
+    def _usage_rows(self, since, *, errors_only=False):
         if not self.usage or not since or since == "no":
             return []
         try:
-            return self.usage.pending(since)
-        except Exception:  # noqa: BLE001 - a damaged local usage log must not stop case sharing
+            return self.usage.pending(since, self.errors_since, errors_only=errors_only)
+        except Exception as exc:  # noqa: BLE001 - the case queue remains independent
+            self.usage.error("Sharing", exc)
             return []
 
     def pending_usage(self):
@@ -308,45 +335,82 @@ class Sharing:
                 rows.append(dict(data, version=version))
         return Pending(rows, len(rejected), counts["legacy"])
 
-    def start(self):
-        with self.lock:
-            if self.preview or not self.enabled or self.busy:
-                return
-            self.thread = Thread(target=self._send, daemon=True)
-            self.thread.start()
+    def start(self, *, errors_only=False):
+        if self.preview or not self.enabled or (errors_only and not self.errors_since):
+            return
+        self.delivery.submit(self._send, errors_only=errors_only)
 
     def wait(self):
-        if self.thread:
-            self.thread.join(timeout=5)
+        self.delivery.wait()
 
     def current(self, batch, entries=(), since=None):
-        if not self.enabled:
+        if self.delivery.stopped.is_set() or not self.enabled:
             return False
         if entries:
             if self.usage_choice != since:
                 return False
-            waiting = dict(self._usage_rows(since))
-            if any(waiting.get(key) != item for key, item in entries):
-                return False
+            waiting = dict(
+                self._usage_rows(
+                    since,
+                    errors_only=all(
+                        item["event"] == "app_error" for _, item in entries
+                    ),
+                )
+            )
+            for key, item in entries:
+                current = waiting.get(key)
+                if current == item:
+                    continue
+                # A repeat during the repository check is still the same
+                # error. The receipt only clears an unchanged count.
+                if not (
+                    current
+                    and item["event"] == "app_error"
+                    and current["count"] > item["count"]
+                    and current == item | {"count": current["count"]}
+                ):
+                    return False
         if not batch:
-            return self.enabled and self.usage_choice == since
+            return (
+                not self.delivery.stopped.is_set()
+                and self.enabled
+                and self.usage_choice == since
+            )
         subset = self.pending({r["case"] for r in batch})
         ready = {r["case"]: r["version"] for r in subset.rows}
         return (
             all(ready.get(r["case"]) == r["version"] for r in batch)
             and self.enabled
+            and not self.delivery.stopped.is_set()
             and (not entries or self.usage_choice == since)
         )
 
-    def _send(self):
+    def _send(self, errors_only=False):
         try:
-            self.failed = False
             sent = 0
             # Freeze this pass before recording its result. A sharing event
             # belongs to the next delivery and cannot trigger its own upload.
             since = self.usage_choice
-            cases = batched(self.pending().rows, 100)
-            events = batched(self._usage_rows(since), 1000)
+            rows = self._usage_rows(since, errors_only=errors_only)
+            errors = [r for r in rows if r[1]["event"] == "app_error"]
+            ordinary = [r for r in rows if r[1]["event"] != "app_error"]
+            # Put errors in one packet, even after a long offline period.
+            if errors and not self.usage.claim_errors():
+                errors = []
+            waiting = [] if errors_only else self.pending().rows
+            # A successful upload records its own outcome. Carry that along
+            # with other work, never send a perpetual chain of successes.
+            if (
+                not waiting
+                and not errors
+                and all(
+                    item["event"] == "sharing" and item["worked"]
+                    for _, item in ordinary
+                )
+            ):
+                return
+            cases = batched(waiting, 100)
+            events = batched(errors[:1000] + ordinary, 1000)
             for batch, entries in zip_longest(cases, events, fillvalue=()):
                 packet = {
                     "kind": "sharing",
@@ -355,7 +419,7 @@ class Sharing:
                     "usage": [item for _, item in entries],
                 }
                 sealed = seal(json.dumps(packet, allow_nan=False).encode())
-                if not self.enabled:
+                if self.delivery.stopped.is_set() or not self.enabled:
                     return
                 try:
                     upload(
@@ -366,6 +430,7 @@ class Sharing:
                     )
                 except ChangedBatch:
                     continue
+                self.failed = False
                 if self.usage:
                     self.usage.delivered(entries)
                     self.usage.outcome("sharing")
@@ -398,5 +463,6 @@ class Sharing:
             if self.usage and self.failed:
                 if isinstance(exc, MissingToken):
                     self.usage.emit("sharing", worked=False, error="token")
+                    self.usage.error("Sharing", exc)
                 else:
                     self.usage.outcome("sharing", exc)

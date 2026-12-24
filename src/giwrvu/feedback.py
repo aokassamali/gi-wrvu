@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 from nacl.public import PrivateKey, SealedBox
 
-from giwrvu import feedback_check, labels, usage
+from giwrvu import errors, feedback_check, labels, usage
 from giwrvu.desktop import messages
 from giwrvu.desktop.sharing import RECIPIENT, REPOSITORY
 from giwrvu.desktop.updates import GIT_OBJECT_ID
@@ -186,15 +186,35 @@ def ingest_sharing(db, data):
         raise ValueError
     added = [r for r in data["cases"] if ingest(db, r)]
     count = 0
+    errors = 0
     for event in data["usage"]:
         usage.validate(event)
+        if event["event"] == "app_error":
+            # Counts are cumulative. A resealed retry or an older delivery
+            # arriving out of order cannot inflate the Windows notification.
+            prior = 0
+            for (payload,) in db.execute(
+                "SELECT payload FROM usage_events WHERE json_extract(payload,'$.time')=?",
+                (event["time"],),
+            ):
+                old = json.loads(payload)
+                if old | {"count": event["count"]} == event:
+                    prior = old["count"]
+                    if prior < event["count"]:
+                        db.execute(
+                            "DELETE FROM usage_events WHERE payload=?", (payload,)
+                        )
+                    break
+            if prior >= event["count"]:
+                continue
+            errors += event["count"] - prior
         # The original UTC timestamp has microsecond precision and survives
         # retries. Canonical JSON deduplicates even a differently ordered batch.
         count += db.execute(
             "INSERT OR IGNORE INTO usage_events VALUES (?)",
             (json.dumps(event, sort_keys=True, allow_nan=False),),
         ).rowcount
-    return added, count
+    return added, count, errors
 
 
 def summary(rows, phrases, reports, message_count, usage_count, *, counts_only=False):
@@ -244,6 +264,12 @@ def inbox(folder):
         db.executescript(
             (Path(__file__).parent / "migrations/feedback.sql").read_text()
         )
+        if "errors" not in {
+            row[1] for row in db.execute("PRAGMA table_info(check_state)")
+        }:
+            db.execute(
+                "ALTER TABLE check_state ADD COLUMN errors INTEGER NOT NULL DEFAULT 0"
+            )
         yield db
 
 
@@ -268,6 +294,9 @@ def read_messages(root, show_case):
             display(
                 f"{msg['created_at'][:10]} · {msg['page']} · {msg['version']} · {status}"
             )
+            if "technical" in msg:
+                errors.validate(msg["technical"])
+                display("App error · " + errors.describe(msg["technical"]))
             display(msg["text"])
             if show_case and case:
                 display(f"Case {case['reference']} · {case['text']}")
@@ -283,6 +312,7 @@ def _delivery(folder, db, sha, plain):
     new_report = 0
     new_message = 0
     new_usage = 0
+    new_errors = 0
     with db:
         if plain.startswith(b"PK\x03\x04"):
             dest = folder / ("problem-" + hashlib.sha256(plain).hexdigest() + ".zip")
@@ -295,7 +325,7 @@ def _delivery(folder, db, sha, plain):
             if isinstance(data, list):
                 added = [r for r in data if ingest(db, r)]
             elif isinstance(data, dict) and data.get("kind") == "sharing":
-                added, new_usage = ingest_sharing(db, data)
+                added, new_usage, new_errors = ingest_sharing(db, data)
             else:
                 messages.validate(data)
                 new_message = db.execute(
@@ -303,8 +333,10 @@ def _delivery(folder, db, sha, plain):
                     (data["id"], json.dumps(data)),
                 ).rowcount
         if db.execute("INSERT OR IGNORE INTO received VALUES (?)", (sha,)).rowcount:
-            feedback_check.received(db, today(), added, new_message, new_report)
-    return added, new_report, new_message, new_usage
+            feedback_check.received(
+                db, today(), added, new_message, new_report, new_errors
+            )
+    return added, new_report, new_message, new_usage, new_errors
 
 
 def _receive(root, folder, db, *, counts_only):
@@ -312,6 +344,7 @@ def _receive(root, folder, db, *, counts_only):
     reports = 0
     message_count = 0
     usage_count = 0
+    error_count = 0
     failed = 0
     seen = {r[0] for r in db.execute("SELECT sha FROM received")}
     before = db.execute("SELECT coalesce(max(rowid),0) FROM phrases").fetchone()[0]
@@ -322,7 +355,7 @@ def _receive(root, folder, db, *, counts_only):
         problem = "Could not read the private repository."
         for sha, sealed in incoming(seen):
             try:
-                added, new_report, new_message, new_usage = _delivery(
+                added, new_report, new_message, new_usage, new_errors = _delivery(
                     folder, db, sha, box.decrypt(sealed)
                 )
             except Exception:  # noqa: BLE001 - Never display untrusted plaintext or exception values.
@@ -333,6 +366,7 @@ def _receive(root, folder, db, *, counts_only):
             rows.extend(added)
             message_count += new_message
             usage_count += new_usage
+            error_count += new_errors
     except Exception as error:  # noqa: BLE001 - Never print key or remote errors.
         interrupted = True
         if isinstance(error, DeliveryError):
@@ -343,6 +377,7 @@ def _receive(root, folder, db, *, counts_only):
         print("Pull failed.", problem, file=sys.stderr)
     phrases = db.execute("SELECT * FROM phrases WHERE rowid>?", (before,)).fetchall()
     summary(rows, phrases, reports, message_count, usage_count, counts_only=counts_only)
+    print("New errors", error_count)
     if failed:
         noun = "delivery" if failed == 1 else "deliveries"
         print(f"Could not open {failed} {noun}. Kept for retry.", file=sys.stderr)
@@ -352,6 +387,7 @@ def _receive(root, folder, db, *, counts_only):
         "reports": reports,
         "messages": message_count,
         "usage": usage_count,
+        "errors": error_count,
         "failures": failed + interrupted,
     }
 

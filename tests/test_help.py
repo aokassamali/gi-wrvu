@@ -347,7 +347,7 @@ def test_empty_input_asks_for_a_question(appdir, question):  # noqa: F811
         result = web.post("/help", data={"question": question})
         assert "Enter a question" in result.text
         assert "Closest pages" not in result.text
-        assert "Send this question to Asad" not in result.text
+        assert "Use this question in feedback" not in result.text
 
 
 def test_closest_pages_are_collapsed_with_guide_and_feedback_below(appdir):  # noqa: F811
@@ -364,7 +364,7 @@ def test_closest_pages_are_collapsed_with_guide_and_feedback_below(appdir):  # n
             assert [h.strip() for h in headings[:3]] == [p.title for p in tasks]
             assert matches.index("</details>") < matches.index("Not what you need?")
             assert matches.index("Not what you need?") < matches.index(
-                "Send this question to Asad"
+                "Use this question in feedback"
             )
             assert 'action="/help/feedback" method="post"' in matches
             assert f'name="question" value="{question}"' in matches
@@ -375,7 +375,7 @@ def test_closest_pages_are_collapsed_with_guide_and_feedback_below(appdir):  # n
             else:
                 assert len(headings) == 3
             draft = web.post("/help/feedback", data={"question": question})
-            assert question in draft.text and "Send to Asad" in draft.text
+            assert question in draft.text and "Save feedback" in draft.text
         with connect(appdir.db) as db:
             assert not db.execute("SELECT * FROM feedback_messages").fetchall()
 
@@ -386,12 +386,12 @@ def test_ask_is_private_until_feedback_is_explicitly_sent(appdir, caplog):  # no
         result = web.post("/help", data={"question": question})
         assert result.url.query == b"" and question not in result.text
         assert "Closest pages" in result.text
-        assert "Send this question to Asad" in result.text
+        assert "Use this question in feedback" in result.text
         draft = web.post("/help/feedback", data={"question": question})
         assert (
             draft.url.query == b"" and "Chartreusequartz &lt;script&gt;" in draft.text
         )
-        assert "Send to Asad" in draft.text
+        assert "Save feedback" in draft.text
         blocked = web.post("/feedback", data={"page": "Help", "text": question})
         assert "Remove" in blocked.text
         web.app.state.desktop.usage.wait()
@@ -408,10 +408,10 @@ def test_source_help_offers_a_draft_but_cannot_send(project):  # noqa: F811
     with TestClient(create_app(database, root=root)) as web:
         question = {"question": "how do i print a month"}
         result = web.post("/help", data=question)
-        assert "Send this question to Asad" in result.text
+        assert "Use this question in feedback" in result.text
         draft = web.post("/help/feedback", data=question)
         assert question["question"] in draft.text and "installed Mac" in draft.text
-        assert "Send to Asad" not in draft.text
+        assert "Save feedback" not in draft.text
 
 
 def test_usage_does_not_record_ask_or_tour_in_demo(appdir):  # noqa: F811
@@ -423,7 +423,7 @@ def test_usage_does_not_record_ask_or_tour_in_demo(appdir):  # noqa: F811
         page = web.post("/help", data={"question": "how do I print a month"})
         assert 'id="results"' in page.text and "Print summary" in page.text
         draft = web.post("/help/feedback", data={"question": "violetword"})
-        assert "violetword" in draft.text and "Send to Asad" not in draft.text
+        assert "violetword" in draft.text and "Save feedback" not in draft.text
         assert web.post("/feedback", data={"text": "violetword"}).status_code == 403
     assert not desktop.usage.path.exists()
 

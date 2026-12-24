@@ -1,13 +1,19 @@
 <div role="status" class="sharing-status"{% if desktop.sharing.busy %} hx-get="/sharing/status" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
   {% if desktop.sharing.enabled and desktop.sharing.failed %}
     <strong class="level needs">Sharing is paused</strong> <span>Sharing is on, but the last send did not finish.</span>
-    <p>Your cases are still here. Check the connection or ask Asad to update the token. GI Log will try again next time it opens.</p>
+    <p>Your cases are still here. Check the connection or ask Asad to update the token. GI Log tries again every four hours and when it opens.</p>
   {% elif desktop.sharing.enabled %}
     <strong class="level clear">Sharing is on</strong>
     {% if desktop.sharing.busy %}<span>Sending in the background…</span>{% endif %}
   {% else %}<strong class="pill">Sharing is off</strong>{% endif %}
   {% if desktop.sharing.enabled %}
     <p>{% if desktop.sharing.usage_choice and desktop.sharing.usage_choice != "no" %}Future usage sharing is on.{% else %}Usage stays on this Mac.{% endif %}</p>
+  {% endif %}
+  {% if desktop.sharing.usage_choice and desktop.sharing.usage_choice != "no" %}
+    <p>Automatic technical reports are {{ "on" if desktop.sharing.errors_since else "off" }}.</p>
+  {% endif %}
+  {% if support.feedback_overdue %}
+    <p role="status">Feedback has been waiting for 3 days or more. It’s saved on this Mac. GI Log will keep trying automatically.</p>
   {% endif %}
   <dl class="sharing-counts">
     <div><dt>Ready to send</dt><dd>{{ support.waiting }}</dd></div>

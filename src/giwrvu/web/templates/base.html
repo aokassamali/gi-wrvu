@@ -7,6 +7,7 @@
   <title>GI Log · {{ title }}</title>
   {% include "icons.html" %}
   <link rel="stylesheet" href="/static/tracker.css">
+  {% if desktop and not desktop.usage.disabled %}<script defer src="/static/errors.js" data-page="{{ desktop.feedback_page(title) }}"></script>{% endif %}
   <script defer src="/static/htmx-2.0.8.min.js"></script>
   <script defer src="/static/tracker.js"></script>
 </head>
@@ -38,7 +39,7 @@
     {% block page_header %}{% endblock %}
     {% if tour %}{% include "tour.html" %}{% endif %}
     {% if desktop and not demo and not desktop.demo and not desktop.available %}
-      {% set ask_usage = desktop.sharing.needs_usage_choice %}
+      {% set ask_usage = desktop.sharing.needs_usage_choice or desktop.sharing.needs_error_choice %}
       {% if desktop.medicare and title != "Medicare files" %}
         {% set ms = desktop.medicare.status(opened=request.method=="GET" and "hx-request" not in request.headers and "x-gi-probe" not in request.headers) %}
       {% endif %}
@@ -47,7 +48,7 @@
     {% if desktop %}
       {% set usage_notice = desktop.take_usage_notice() %}
       {% if usage_notice %}<p class="panel" role="status">{{ usage_notice }} Case sharing is still on.</p>{% endif %}
-      {% if desktop.message %}<p class="panel" role="status">{{ desktop.message }}</p>{% endif %}
+      {% if desktop.message and title != "Give feedback" %}<p class="panel" role="status">{{ desktop.message }}</p>{% endif %}
     {% endif %}
     {% block content %}{% endblock %}</main>
 </body>

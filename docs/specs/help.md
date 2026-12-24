@@ -47,7 +47,7 @@ Everything goes out in one release: feedback box, modifier 52, sharing warning, 
 | Review | What Question, Take a look and Ready mean · See which words gave a code · Change an answer · Fix a wrong code · Add a missed procedure · Change a count · Add or remove a modifier · Report an unfinished exam · Mark a case as more complex · Set a case aside · Confirm cases or edit a confirmed case · How Undo works · Delete a case · Teach it a phrase, or remove one · Keep a private note · Copy the codes |
 | Month | Read the month page · Full and modifier-adjusted credit · Compare with the hospital · Add call weeks · Print a summary |
 | Visits and credentials | Log a visit or consult · Add a credential and its reminder · Record a payment · Log education hours |
-| This Mac | Enter contract terms · Coding defaults · Back up and restore · Move to a new Mac · Update the app · Load the Medicare files · AI double-check · Turn sharing on or off · Send feedback · Report a problem |
+| This Mac | Enter contract terms · Coding defaults · Back up and restore · Move to a new Mac · Update the app · Load the Medicare files · AI double-check · Turn sharing on or off · Save feedback · Report a problem through Give feedback |
 
 **Check:** a test opens every link in the file and fails if a page or section is missing, or if a button named in the steps is not in the app's templates. Asad reads every page before release.
 
@@ -55,7 +55,7 @@ Everything goes out in one release: feedback box, modifier 52, sharing warning, 
 
 The box asks “What do you want to do?” Empty input prompts her to enter a question. Every other search shows **Closest pages** with three different how-to titles, best first. All three start closed and open in place. A matching Guide entry appears separately below them and keeps “Your coding team has the final say.”
 
-**Not what you need?** always follows the results. **Send this question to Asad** opens an unsent feedback draft filled with her words. She can edit it and must choose **Send to Asad** before anything leaves the Mac. The identifier check runs on sending. The demo cannot send. Search uses a local form submission, keeps the question out of storage, logs and page addresses and needs no model or extra package.
+**Not what you need?** always follows the results. **Use this question in feedback** opens an unsent feedback draft filled with her words. She can edit it and must choose **Save feedback** before anything leaves the Mac. The identifier check runs before saving. The demo cannot send. Search uses a local form submission, keeps the question out of storage, logs and page addresses and needs no model or extra package.
 
 **Ranking.** Use up to two task matches from the word and phrase search first. Fill the remaining places with the closest different tasks from the samples. Each task's title and search words in `howto.csv` supply two samples. The other examples are in `src/giwrvu/web/howto_samples.csv`. Each row has a question and one or more acceptable page IDs separated by `|`.
 

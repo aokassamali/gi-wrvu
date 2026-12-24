@@ -10,6 +10,7 @@ async function sendCSV(url, body, headers = {}) {
   warning.hidden = true;
   const response = await fetch(url, { method: "POST", headers, body });
   if (!response.ok) {
+    document.dispatchEvent(new Event("gi:importFailed"));
     warning.textContent = response.status === 400 ? await response.text() : "Could not read the report.";
     warning.hidden = false;
     return null;
@@ -26,6 +27,7 @@ function showDropped() {
 }
 
 function showError() {
+  document.dispatchEvent(new Event("gi:importFailed"));
   warning.textContent = "Could not read the CSV. Check the file and the local server.";
   warning.hidden = false;
 }

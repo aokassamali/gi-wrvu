@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import sys
+from contextlib import suppress
 from pathlib import Path
 from threading import Lock, Thread
 from time import sleep
@@ -15,6 +16,7 @@ from giwrvu.demo import practice
 from giwrvu.desktop.assets import runtime
 from giwrvu.desktop.storage import Store, atomic
 from giwrvu.desktop.support import log
+from giwrvu.desktop.usage import UsageLog
 from giwrvu.desktop.web import Desktop
 from giwrvu.settings import PROJECT_ROOT
 from giwrvu.web.app import create_app
@@ -92,15 +94,18 @@ def main():
     logging.disable(logging.CRITICAL)
     home, port = Path(sys.argv[1]), int(sys.argv[2])
     store = Store(home)
+    options = {}
     try:
+        options = json.loads((home / "open.json").read_text())
         store.prepare()
 
         def stop():
+            request = home / "request.json"
+            if state.quitting and not request.exists():
+                atomic(request, "{}")
             server.should_exit = True
 
-        state = Desktop(
-            store, PROJECT_ROOT, json.loads((home / "open.json").read_text()), stop
-        )
+        state = Desktop(store, PROJECT_ROOT, options, stop)
         app = session(state)
         server = local_server(app, port)
 
@@ -125,6 +130,15 @@ def main():
         Thread(target=ready, daemon=True).start()
         server.run()
     except Exception as exc:  # noqa: BLE001 - never relay private exception messages
+        if not (options.get("demo") or options.get("preview")):
+            with suppress(OSError, ValueError, KeyError):
+                version = json.loads((PROJECT_ROOT / "release.json").read_text())[
+                    "version"
+                ]
+                usage = UsageLog(store, version)
+                usage.error("Server" if (home / "ready").exists() else "Startup", exc)
+                usage.close()
+                (home / "server-reported").touch()
         log(store, "error", exc)
         raise SystemExit(1) from None
 

@@ -234,11 +234,6 @@ def test_offline_and_failed_token_retry_on_next_open(
             page = web.get("/settings").text
             assert "Sharing is paused" in page and secret not in page
             assert len(web.app.state.desktop.sharing.pending().rows) == 1
-            zip_data = web.post("/desktop/report").content
-            with ZipFile(io.BytesIO(zip_data)) as archive:
-                assert all(
-                    secret.encode() not in archive.read(n) for n in archive.namelist()
-                )
     assert secret not in caplog.text + str(capsys.readouterr())
     assert all(
         secret.encode() not in p.read_bytes()
@@ -252,30 +247,27 @@ def test_offline_and_failed_token_retry_on_next_open(
         assert "Last sent" in web.get("/settings").text
 
 
-def test_send_report_separate_consent_and_unchanged_zip(appdir, channel, monkeypatch):  # noqa: F811
+def test_problem_form_retired_and_old_archives_still_readable(
+    appdir,  # noqa: F811
+    channel,
+    monkeypatch,
+):
     owner, uploads = channel
     example(appdir.db)
     with client(appdir) as web:
-        page = web.post(
-            "/desktop/report", data={"send": "yes", "comment": "The page is blank"}
-        )
-        assert "sent" in page.text
-        assert not web.app.state.desktop.sharing.enabled
-        assert len(uploads) == 1
-        data = decrypt(owner, uploads[0])
-        with ZipFile(io.BytesIO(data)) as archive:
-            assert set(archive.namelist()) == {"report.json", "events.json"}
-            assert (
-                json.loads(archive.read("report.json"))["description"]
-                == "The page is blank"
-            )
-        assert b"indigo" not in data and b"hidden-comment" not in data
-        web.post("/desktop/report", data={"send": "yes", "comment": "indigo"})
-        assert len(uploads) == 1
+        page = web.post("/desktop/report", data={"send": "yes", "comment": "indigo"})
+        assert page.status_code == 400
+        assert not web.app.state.desktop.sharing.enabled and not uploads
+        assert "/desktop/report" not in web.get("/settings").text
+    legacy = io.BytesIO()
+    with ZipFile(legacy, "w") as archive:
+        archive.writestr("report.json", "{}")
+        archive.writestr("events.json", "[]")
+    uploads.append(sharing.seal(legacy.getvalue()))
     monkeypatch.setattr(feedback, "incoming", lambda seen: enumerate(uploads))
     assert main(["feedback", "pull"], root=owner) == 0
     (report,) = (owner / "private/feedback").glob("*.zip")
-    assert report.read_bytes() == data
+    assert report.read_bytes() == legacy.getvalue()
 
 
 def test_upload_private_only_no_redirects(monkeypatch):
