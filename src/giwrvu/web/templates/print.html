@@ -7,6 +7,7 @@
   {% include "icons.html" %}
   <link rel="stylesheet" href="/static/tracker.css">
   <meta name="htmx-config" content='{"historyCacheSize":0,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true}'>
+  {% if desktop and not desktop.usage.disabled %}<script defer src="/static/errors.js" data-page="Month"></script>{% endif %}
   <script defer src="/static/htmx-2.0.8.min.js"></script>
   <script defer src="/static/tracker.js"></script>
 </head>

@@ -78,7 +78,8 @@ def test_delete_erases_rows_and_freed_bytes_but_keeps_confirmed_work_and_phrases
         )
         attachment = messages.attachment(review.database, ref)
         db.execute(
-            "INSERT INTO feedback_messages VALUES ('id','stamp','Review','v1','keep this',?,NULL)",
+            """INSERT INTO feedback_messages(id,created_at,page,version,text,attachment)
+               VALUES ('id','stamp','Review','v1','keep this',?)""",
             (json.dumps(attachment),),
         )
         db.commit()

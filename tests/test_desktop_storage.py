@@ -92,8 +92,8 @@ def test_pasted_identifier_warning(text):
     assert identifiers(text)
 
 
-def test_problem_zip_and_logs_exclude_values_and_error_messages(tmp_path):
-    from giwrvu.desktop.support import log, report
+def test_technical_logs_exclude_values_and_error_messages(tmp_path):
+    from giwrvu.desktop.support import log, recent
 
     store = Store(tmp_path)
     store.prepare()
@@ -120,17 +120,8 @@ def test_problem_zip_and_logs_exclude_values_and_error_messages(tmp_path):
     combined = "".join(f.read_text() for f in logs.iterdir())
     assert "ValueError" in combined and all(s not in combined for s in secrets)
     (logs / "ignored.log").write_text(" ".join(secrets))
-    with pytest.raises(ValueError):
-        report(store, " ".join(secrets), "v1.0.0", "a" * 40)
-    problem = report(store, "The page is blank", "v1.0.0", "a" * 40)
-    with ZipFile(problem) as archive:
-        output = "".join(archive.read(f).decode() for f in archive.namelist())
-        assert all(s not in output for s in secrets)
-        assert (
-            "The page is blank" in output
-            and "ValueError" in output
-            and "v1.0.0" in output
-        )
+    output = str(recent(store))
+    assert "ValueError" in output and all(s not in output for s in secrets)
 
 
 def test_missing_reference_archive_leaves_data_untouched(tmp_path):

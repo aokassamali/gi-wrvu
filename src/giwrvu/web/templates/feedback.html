@@ -7,21 +7,19 @@
   </div>
   {% if not desktop or desktop.demo %}
     {% if desktop %}<p>Leave the demo first to give feedback.</p>
-    {% else %}<p>You can send this through Give feedback on the installed Mac.</p>{% endif %}
+    {% else %}<p>Use Give feedback on the installed Mac to save this.</p>{% endif %}
     {% if text %}<label>Your question<textarea readonly rows="4">{{ text }}</textarea></label>{% endif %}
   {% elif result %}
     <p role="status">
-      {% if result == "sent" %}Sent to Asad, encrypted.
-      {% elif result == "setup" %}Saved on this Mac, but sending is not set up yet. <a href="/settings#sharing">Set the token in Sharing settings</a>.
-      {% elif result == "preview" %}Preview only. Nothing was saved or sent.
-      {% else %}Saved on this Mac. GI Log will try again the next time it opens.{% endif %}
+      {% if result == "preview" %}Preview only. Nothing was saved or sent.
+      {% else %}Saved. It goes to Asad automatically.{% endif %}
     </p>
     {% if desktop.available %}<a href="/update">Back to the update</a>
     {% else %}<a href="/settings#feedback">View my feedback</a>{% endif %}
   {% else %}
     <form method="post" action="/feedback" autocomplete="off">
       <input type="hidden" name="page" value="{{ page }}">
-      <p id="feedback-guide">Goes to Asad, encrypted. Leave out patient details.</p>
+      <p id="feedback-guide">Asad can read what you save. Leave out patient details.</p>
       <label for="message">What happened, or what would you change?</label>
       <textarea id="message" name="text" rows="6" maxlength="{{ limit }}" required
                 spellcheck="false" autocorrect="off" aria-describedby="feedback-guide">{{ text }}</textarea>
@@ -29,7 +27,7 @@
       {% if findings %}
         <fieldset class="warning">
           <legend>Check for identifiers</legend>
-          {% if not error %}<p role="alert">Nothing has been saved. Remove patient details before sending.</p>{% endif %}
+          {% if not error %}<p role="alert">Nothing has been saved. Remove patient details before saving.</p>{% endif %}
           {% for hit in findings %}
             {% if hit.kind == "Possible name" %}
               <label><input type="checkbox" name="accepted" value="{{ hit.token }}"{% if hit.token in accepted %} checked{% endif %}>
@@ -40,6 +38,7 @@
           {% endfor %}
         </fieldset>
       {% endif %}
+      {% if incident %}{% include "technical.html" %}{% endif %}
       {% if case %}
         <input name="case" type="hidden" value="{{ case }}">
         <label class="consent"><input type="checkbox" name="attach" value="yes"{% if attach %} checked{% endif %}> Attach this case</label>
@@ -47,7 +46,7 @@
       {% endif %}
       <div class="form-end">
         <span class="subtle">Up to 2,000 characters</span>
-        <button class="primary">Send to Asad</button>
+        <button class="primary">Save feedback</button>
       </div>
     </form>
   {% endif %}

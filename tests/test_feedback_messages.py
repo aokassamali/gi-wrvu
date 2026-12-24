@@ -60,13 +60,13 @@ def test_links_only_pass_page_names_and_messages_leave_sharing_off(mac):
         form = web.get("/feedback?page=/month?month=2099-04").text
         assert 'name="page" value="Other"' in form and "2099-04" not in form
         assert "What happened, or what would you change?" in form
-        assert "Goes to Asad, encrypted. Leave out patient details." in form
+        assert "Asad can read what you save. Leave out patient details." in form
         assert 'maxlength="2000"' in form and "Attach this case" not in form
         text = "x" * 2000
         result = web.post(
             "/feedback", data={"page": "/month?month=2099-04", "text": text}
         )
-        assert "Sent to Asad, encrypted." in result.text
+        assert "Saved. It goes to Asad automatically." in result.text
         web.app.state.desktop.messages.wait()
         assert not web.app.state.desktop.sharing.enabled
         assert "Sharing is off" in web.get("/settings").text
@@ -123,7 +123,8 @@ def test_browser_line_breaks_count_once_for_limit_identifiers_and_storage(mac):
         warning = web.post("/feedback", data={"text": posted}).text
         assert token in warning and not saved(store)
         result = web.post("/feedback", data={"text": posted, "accepted": token})
-        assert "Sent to Asad" in result.text
+        assert "Saved. It goes to Asad automatically." in result.text
+        web.app.state.desktop.messages.wait()
     assert saved(store)[0]["text"] == text
     assert json.loads(decrypt(owner, uploads[0]))["text"] == text
 
@@ -145,7 +146,8 @@ def test_every_name_needs_its_own_tick_for_the_exact_text(mac):
         assert "Nothing has been saved" in post(text, [first])
         assert "Nothing has been saved" in post(text + "!", [first, second])
         assert not saved(store) and not uploads
-        assert "Sent to Asad" in post(text, [first, second])
+        assert "Saved. It goes to Asad automatically." in post(text, [first, second])
+        web.app.state.desktop.messages.wait()
     assert json.loads(decrypt(owner, uploads[0]))["text"] == text
 
 
@@ -209,11 +211,12 @@ def test_unsafe_attachment_stops_before_storage_and_can_be_left_out(mac, note):
             data=dict(data, attach="yes", accepted=identifiers(note)[0].token),
         )
         assert (
-            "send without the case" in response.text and data["text"] in response.text
+            "save without the case" in response.text and data["text"] in response.text
         )
         assert note not in response.text and "checked" not in response.text
         assert not saved(store) and not uploads
         web.post("/feedback", data=data)
+        web.app.state.desktop.messages.wait()
     assert json.loads(decrypt(owner, uploads[0]))["attachment"] is None
 
 
@@ -235,22 +238,19 @@ def test_offline_reopen_without_waiting_and_no_duplicate_attempt(
             support.log(store, "start")
             page = web.post("/feedback", data={"page": "Month", "text": text}).text
             assert (
-                "Saved on this Mac. GI Log will try again the next time it opens."
-                in page
+                "Saved. It goes to Asad automatically." in page and secret not in page
             )
-            assert secret not in page
+            web.app.state.desktop.messages.wait()
             assert persisted == [text]
             assert saved(store)[0]["sent_at"] is None
-            with ZipFile(io.BytesIO(web.post("/desktop/report").content)) as archive:
-                for word in (text, secret):
-                    assert (
-                        word
-                        not in (store.home / "logs/events.jsonl").read_text()
-                        + caplog.text
-                    )
-                    assert all(
-                        word.encode() not in archive.read(n) for n in archive.namelist()
-                    )
+            for word in (text, secret):
+                assert (
+                    word
+                    not in (store.home / "logs/events.jsonl").read_text() + caplog.text
+                )
+                assert (
+                    word.encode() not in web.app.state.desktop.usage.path.read_bytes()
+                )
     started, release = Event(), Event()
 
     def blocked(data, **kwargs):
@@ -262,7 +262,7 @@ def test_offline_reopen_without_waiting_and_no_duplicate_attempt(
     with client(store) as web:
         try:
             assert started.wait(2) and web.get("/add").is_success
-            web.post("/feedback/send", follow_redirects=False)
+            web.app.state.desktop.messages.start()
             assert len(uploads) == 1 and not saved(store)[0]["sent_at"]
         finally:
             release.set()
@@ -296,19 +296,20 @@ def test_keychain_error_keeps_original_snapshot_without_diagnostics(mac, monkeyp
                     "text": "purple",
                 },
             )
-            assert "Saved on this Mac" in result.text and secret not in result.text
+            assert (
+                "Saved. It goes to Asad automatically." in result.text
+                and secret not in result.text
+            )
             assert "not set up" not in result.text
             web.app.state.desktop.messages.wait()
             assert not (store.home / "logs/events.jsonl").exists()
-            with ZipFile(io.BytesIO(web.post("/desktop/report").content)) as archive:
-                assert all(
-                    secret.encode() not in archive.read(n) for n in archive.namelist()
-                )
+            web.app.state.desktop.usage.wait()
+            assert secret.encode() not in web.app.state.desktop.usage.path.read_bytes()
     with connect(store.db) as db:
         db.execute("UPDATE cases SET raw_text='later' WHERE case_id=?", (key,))
     for mode in ({"demo": True}, {"preview": True}):
         with client(store, **mode) as web:
-            web.post("/feedback/send")
+            web.app.state.desktop.messages.start()
             web.post(f"/feedback/{saved(store)[0]['id']}/delete")
             assert not uploads and len(saved(store)) == 1
     with client(store) as web:
@@ -350,8 +351,8 @@ def test_token_saved_during_retry_gets_another_pass_without_overlap(mac, monkeyp
     assert len(uploads) == 1 and saved(store)[0]["sent_at"]
 
 
-@pytest.mark.parametrize("trigger", ["token", "new", "button"])
-def test_setup_hint_history_retry_and_delete_only_waiting(mac, monkeypatch, trigger):
+@pytest.mark.parametrize("trigger", ["token", "new", "scheduled"])
+def test_history_automatic_retry_and_delete_only_waiting(mac, monkeypatch, trigger):
     store, owner, uploads = mac
     with client(store) as web:
         service = web.app.state.desktop.messages
@@ -364,14 +365,12 @@ def test_setup_hint_history_retry_and_delete_only_waiting(mac, monkeypatch, trig
             )
             for text in ("older words", "newer words"):
                 page = web.post("/feedback", data={"page": "Guide", "text": text}).text
-                assert (
-                    "sending is not set up yet" in page
-                    and 'href="/settings#sharing"' in page
-                )
+                assert "Saved. It goes to Asad automatically." in page
+                assert "token" not in page and "not set up" not in page
                 service.wait()
             history = web.get("/settings").text
             assert history.index("newer words") < history.index("older words")
-            assert "Waiting" in history and "Send now" in history
+            assert "Waiting" not in history and "Send now" not in history
             older, newer = saved(store)
             url = f"/feedback/{newer['id']}/delete"
             assert url in history and "Delete" in history
@@ -382,14 +381,15 @@ def test_setup_hint_history_retry_and_delete_only_waiting(mac, monkeypatch, trig
             monkeypatch.setattr(sharing, "configure", lambda: None)
             web.post("/sharing/token")
         else:
-            web.post("/feedback/send")
+            delivery = web.app.state.desktop.delivery
+            delivery.tick(delivery.next_pass)
         service.wait()
         assert not web.app.state.desktop.sharing.enabled
         assert sorted(json.loads(decrypt(owner, s))["text"] for s in uploads) == (
             ["older words", "third message"] if trigger == "new" else ["older words"]
         )
         sent = web.post(f"/feedback/{older['id']}/delete").text
-        assert "older words" in sent and "Sent" in sent and "Send now" not in sent
+        assert "older words" in sent and "Send now" not in sent
         assert all(r["sent_at"] for r in saved(store))
 
 
@@ -407,7 +407,7 @@ def test_demo_preview_and_update_screen(mac):
                 assert "Leave the demo" in form and "Leave the demo" in page
             else:
                 assert "<textarea" in form and "Preview only" in page
-            web.post("/feedback/send")
+            web.app.state.desktop.messages.start()
             assert not saved(store) and not uploads
 
 
@@ -446,7 +446,11 @@ def test_mixed_inbox_counts_only_and_safe_private_display(mac, monkeypatch, caps
                 json.dumps([next(r for r in batch if r["case"] != ref)]).encode()
             )
         )
-        web.post("/desktop/report", data={"send": "yes"})
+        # Older encrypted ZIP deliveries still arrive alongside new feedback.
+        legacy = io.BytesIO()
+        with ZipFile(legacy, "w") as archive:
+            archive.writestr("report.json", "{}")
+        uploads.append(sharing.seal(legacy.getvalue()))
     uploads.append(uploads[0])
     monkeypatch.setattr(feedback, "incoming", lambda seen: enumerate(uploads))
     for new in (1, 0):
@@ -489,6 +493,7 @@ def test_receiver_rejects_bad_shapes_types_limits_and_identifiers(
             "/feedback",
             data={"page": "Review", "text": "violet", "case": ref, "attach": "yes"},
         )
+        web.app.state.desktop.messages.wait()
     msg = json.loads(decrypt(owner, uploads[0]))
     case = msg["attachment"]
     bad = [
@@ -512,6 +517,10 @@ def test_receiver_rejects_bad_shapes_types_limits_and_identifiers(
         dict(msg, text="2099-01-02"),
         dict(msg, text="1234567"),
         dict(msg, attachment=[]),
+        dict(msg, technical={"error": "Error", "trace": [], "message": "note"}),
+        dict(msg, technical={"script": "tracker.js?secret", "line": 1}),
+        dict(msg, technical={"error": "Error", "trace": ["giwrvu.web.app:1/file"]}),
+        dict(msg, technical=None),
         *(
             dict(msg, attachment=dict(case, **change))
             for change in (

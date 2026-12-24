@@ -253,7 +253,7 @@ def desktop_screens(browser, monkeypatch):
     screens["log-education"] = [browser.get("/credentials/education").text, created]
     screens["record-payment"] = [created, payment, submitted.text]
 
-    # Follow the real case link. An offline send also shows the retry controls.
+    # Follow the case link and check the saved message while offline.
     example(desktop.store.db, status="draft")
     review = browser.get("/review").text
     url = unescape(re.search(r'href="([^"]+)">Give feedback on this case', review)[1])

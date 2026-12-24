@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from functools import wraps
 from threading import Lock
 
-from giwrvu import usage
+from giwrvu import errors, usage
 from giwrvu.engine.answers import CAPTIONS
 from giwrvu.intake import MIGRATION, connect
 
@@ -162,8 +162,70 @@ class UsageLog:
             db.execute("DELETE FROM timers WHERE reference=?", (ref,))
 
     @best_effort
+    def error(self, page, exc):
+        # Drop the exception (including its locals) before queueing anything.
+        details = errors.details(exc)
+        self._submit(self._error, now(), page, details)
+        return details
+
+    @best_effort
+    def browser(self, page, script, line):
+        self._submit(self._error, now(), page, {"script": script, "line": line})
+
+    def _error(self, db, when, page, details):
+        item = dict(
+            event="app_error",
+            page=page,
+            version=self.version,
+            time=stamp(when),
+            count=1,
+            **details,
+        )
+        usage.validate(item)
+        self._prune(db, when)
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
+        day = when.date().isoformat()
+        place = json.dumps([self.version, page, errors.place(details)])
+        previous = db.execute(
+            """SELECT id,payload FROM error_groups JOIN events ON event_id=id
+               WHERE day=? AND place=?""",
+            (day, place),
+        ).fetchone()
+        if previous:
+            # Never fold pre-consent occurrences into a new agreement.
+            boundary = db.execute("SELECT after_id FROM error_start").fetchone()
+            if not boundary or previous["id"] > boundary[0]:
+                item = json.loads(previous["payload"])
+                item["count"] += 1
+                usage.validate(item)
+                db.execute(
+                    "UPDATE events SET payload=?, sent=0 WHERE id=?",
+                    (json.dumps(item), previous["id"]),
+                )
+                return
+        elif (
+            db.execute(
+                "SELECT count(*) FROM error_groups WHERE day=?", (day,)
+            ).fetchone()[0]
+            >= 50
+        ):
+            return
+        key = db.execute(
+            "INSERT INTO events(time,payload) VALUES(?,?)",
+            (item["time"], json.dumps(item)),
+        ).lastrowid
+        db.execute(
+            "INSERT OR REPLACE INTO error_groups VALUES(?,?,?)", (day, place, key)
+        )
+
+    @best_effort
     def emit(self, event, **fields):
-        if event in usage.CASE_EVENTS or set(fields) & {"time", "version", "case"}:
+        if (
+            event == "app_error"
+            or event in usage.CASE_EVENTS
+            or set(fields) & {"time", "version", "case"}
+        ):
             return
         self._submit(self._write, now(), event, fields, None)
 
@@ -183,11 +245,21 @@ class UsageLog:
         self._submit(self._write, now(), event, fields, case_id)
 
     @best_effort
-    def outcome(self, event, exc=None):
+    def outcome(self, event, exc=None, *, report=True):
         if exc is None:
             self.emit(event, worked=True)
         else:
             self.emit(event, worked=False, error=error_type(exc))
+            if report:
+                self.error(
+                    {
+                        "backup": "Backup",
+                        "sharing": "Sharing",
+                        "update": "Update",
+                        "medicare_load": "Medicare files",
+                    }[event],
+                    exc,
+                )
 
     @staticmethod
     def _start(db, ref, when):
@@ -285,21 +357,26 @@ class UsageLog:
         # back between an earlier event and agreeing to share future ones.
         self._submit(self._boundary, since)
 
+    @best_effort
+    def begin_errors(self, since):
+        self._submit(self._boundary, since, "error_start")
+
     @staticmethod
-    def _boundary(db, since):
-        db.execute("DELETE FROM delivery_start")
+    def _boundary(db, since, table="delivery_start"):
+        db.execute(f"DELETE FROM {table}")
         db.execute(
-            "INSERT INTO delivery_start SELECT ?, coalesce(max(id), 0) FROM events",
+            f"INSERT INTO {table} SELECT ?, coalesce(max(id), 0) FROM events",
             (since,),
         )
 
-    def pending(self, since):
+    def pending(self, since, errors_since=None, *, errors_only=False):
         if self.disabled or not since:
             return []
         self.wait()
         with self._db() as db:
             self._prune(db, now())
-            self._unlink(db)
+            if not errors_only:
+                self._unlink(db)
             boundary = db.execute(
                 "SELECT after_id FROM delivery_start WHERE time=?", (since,)
             ).fetchone()
@@ -307,9 +384,23 @@ class UsageLog:
                 # If the log was lost, the old boundary cannot be proved.
                 # Leave anything already here local and resume with new entries.
                 self._boundary(db, since)
+            error_boundary = None
+            if errors_since:
+                error_boundary = db.execute(
+                    "SELECT after_id FROM error_start WHERE time=?", (errors_since,)
+                ).fetchone()
+                if error_boundary is None:
+                    self._boundary(db, errors_since, "error_start")
+            if boundary is None or (errors_only and not error_boundary):
                 return []
             rows = db.execute(
-                "SELECT * FROM events WHERE sent=0 AND time>=? AND id>? ORDER BY id",
+                "SELECT * FROM events WHERE sent=0 AND time>=? AND id>? "
+                + (
+                    "AND id IN (SELECT event_id FROM error_groups) "
+                    if errors_only
+                    else ""
+                )
+                + "ORDER BY id",
                 (max(since, stamp(now() - timedelta(days=90))), boundary[0]),
             )
             result = []
@@ -323,15 +414,42 @@ class UsageLog:
                     usage.validate(item)
                 except (ValueError, TypeError):
                     continue
+                if item["event"] == "app_error":
+                    if (
+                        not error_boundary
+                        or row["id"] <= error_boundary[0]
+                        or row["time"] < errors_since
+                    ):
+                        continue
+                elif errors_only:
+                    continue
                 if item["time"] == row["time"]:
                     result.append((row["id"], item))
             return result
+
+    @best_effort
+    def claim_errors(self):
+        """Limit attempts across scheduled sends, manual retries and restarts."""
+        with self._db() as db:
+            when = now()
+            return (
+                db.execute(
+                    """INSERT INTO error_attempt VALUES(1,?) ON CONFLICT(id)
+                   DO UPDATE SET time=excluded.time WHERE time<=?""",
+                    (stamp(when), stamp(when - timedelta(minutes=10))),
+                ).rowcount
+                == 1
+            )
 
     @best_effort
     def delivered(self, rows):
         if rows:
             with self._db() as db:
                 db.executemany(
-                    "UPDATE events SET sent=1 WHERE id=? AND reference IS ?",
-                    [(key, event.get("case")) for key, event in rows],
+                    """UPDATE events SET sent=1 WHERE id=? AND reference IS ?
+                       AND (? IS NULL OR json_extract(payload,'$.count')=?)""",
+                    [
+                        (key, event.get("case"), event.get("count"), event.get("count"))
+                        for key, event in rows
+                    ],
                 )

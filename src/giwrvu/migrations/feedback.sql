@@ -2,6 +2,7 @@
 CREATE TABLE IF NOT EXISTS received (sha TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS usage_events (payload TEXT PRIMARY KEY);
+CREATE INDEX IF NOT EXISTS usage_by_time ON usage_events(json_extract(payload,'$.time'));
 CREATE TABLE IF NOT EXISTS cases (
     reference TEXT, version TEXT, payload TEXT NOT NULL,
     PRIMARY KEY(reference,version)
@@ -17,6 +18,7 @@ CREATE TABLE IF NOT EXISTS check_state (
     last_delivery TEXT,
     messages INTEGER NOT NULL DEFAULT 0,
     reports INTEGER NOT NULL DEFAULT 0,
+    errors INTEGER NOT NULL DEFAULT 0,
     quiet_sent INTEGER NOT NULL DEFAULT 0,
     failed_on TEXT,
     failed_days INTEGER NOT NULL DEFAULT 0,

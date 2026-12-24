@@ -1,10 +1,8 @@
 """Synthetic Review, delivery and local reports. All uploads stay in memory."""
 
-import io
 import json
 from datetime import UTC, datetime, timedelta
 from threading import Event
-from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -548,7 +546,7 @@ def test_delayed_writes_survive_deletion_without_a_reference(installed):
         assert all("case" not in e for e in rows if e["event"] == "case_parked")
 
 
-def test_only_full_pages_and_problem_report_unchanged(appdir, channel):  # noqa: F811
+def test_only_full_pages_and_local_diagnostics_unchanged(appdir, channel):  # noqa: F811
     with client(appdir) as web:
         log = web.app.state.desktop.usage
         support.log(appdir, "start")
@@ -565,13 +563,8 @@ def test_only_full_pages_and_problem_report_unchanged(appdir, channel):  # noqa:
         assert len(rows) == 110 and all(
             e["event"] == "page_opened" and e["page"] == "Add cases" for e in rows
         )
-        result = web.post("/desktop/report")
-        with ZipFile(io.BytesIO(result.content)) as archive:
-            assert set(archive.namelist()) == {"report.json", "events.json"}
-            assert json.loads(archive.read("events.json")) == expected
-            assert b"usage" not in archive.read(
-                "report.json"
-            ) and b"page_opened" not in archive.read("events.json")
+        assert support.recent(appdir) == expected
+        assert "page_opened" not in (appdir.home / "logs/events.jsonl").read_text()
 
 
 @pytest.mark.parametrize("mode", ["preview", "demo"])

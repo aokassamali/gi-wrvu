@@ -14,35 +14,16 @@
 <section id="feedback-history" class="panel"{% if desktop.messages.busy %} hx-get="/settings" hx-select="#feedback-history" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
   <div class="sharing-actions">
     <a href="/feedback?page=Settings">Give feedback</a>
-    {% if messages|rejectattr("sent_at")|list %}
-      <form method="post" action="/feedback/send"><button>Send now</button></form>
-      {% if desktop.messages.needs_token %}
-        <span>Sending is not set up yet. <a href="/settings#sharing">Open Sharing settings</a>.</span>
-      {% endif %}
-    {% endif %}
   </div>
   {% for item in messages %}
     <article>
       <strong>{{ item.date }} · {{ item.page }}</strong> · {{ "Case attached" if item.attached else "No case attached" }}
       <div class="words">{{ item.text }}</div>
-      {% if item.sent_at %}<span class="level clear">Sent</span>
-      {% else %}
+      {% if not item.sent_at %}
         <form action="/feedback/{{ item.id }}/delete" method="post">
-          <span class="level check">Waiting</span>
           <button class="small">Delete</button>
         </form>
       {% endif %}
     </article>
   {% else %}<p>No feedback yet.</p>{% endfor %}
 </section>
-<h2 class="group" id="report">Report a problem</h2>
-<form method="post" class="panel" action="/desktop/report">
-  <p>Save a technical report or send this one report to Asad encrypted, even if case sharing is off.</p>
-  {% if desktop.message %}<p role="status">{{ desktop.message }}</p>{% endif %}
-  <label>What happened? <textarea name="comment" rows="2" maxlength="400" spellcheck="false" placeholder="The page is blank"></textarea></label>
-  <p class="subtle">Use simple app words only. Leave out numbers, names, cases and personal phrases. You can leave this blank. The ZIP includes app checks, flag counts, reader status and recent technical events. You decide whether to send it.</p>
-  <div class="sharing-actions">
-    <button>Save problem ZIP</button>
-    <button class="primary" name="send" value="yes">Send to Asad</button>
-  </div>
-</form>

@@ -254,6 +254,7 @@ class Store:
             # A replacement log requires fresh consent, even on the same Mac.
             (self.home / "sharing-enabled").unlink(missing_ok=True)
             (self.home / "sharing-usage").unlink(missing_ok=True)
+            (self.home / "sharing-errors").unlink(missing_ok=True)
             self.data.rename(self.spare)
             try:
                 stage.rename(self.data)

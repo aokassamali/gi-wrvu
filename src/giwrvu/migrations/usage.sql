@@ -17,3 +17,19 @@ CREATE TABLE IF NOT EXISTS delivery_start (
     time TEXT PRIMARY KEY,
     after_id INTEGER NOT NULL
 );
+
+-- Keep one cumulative count per UTC day and location within an agreement.
+CREATE TABLE IF NOT EXISTS error_groups (
+    day TEXT NOT NULL,
+    place TEXT NOT NULL,
+    event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    PRIMARY KEY (day, place)
+);
+CREATE TABLE IF NOT EXISTS error_start (
+    time TEXT PRIMARY KEY,
+    after_id INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS error_attempt (
+    id INTEGER PRIMARY KEY CHECK (id=1),
+    time TEXT NOT NULL
+);

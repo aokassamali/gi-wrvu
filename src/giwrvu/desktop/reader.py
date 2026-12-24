@@ -152,7 +152,8 @@ class ReaderSetup:
                 try:
                     fn()
                 except Exception as exc:  # noqa: BLE001 - log only structure
-                    log(self.store, "error", exc)
+                    if not self.cancelled.is_set():
+                        self.desktop.error(exc, "Reader")
                     self.status = "Could not finish. Check the file or connection and try again. You can continue with the first reader."
                 finally:
                     self.testing = None

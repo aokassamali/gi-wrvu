@@ -1,9 +1,20 @@
 {% set path = return_to.partition("?")[0] %}
 {% if polling %}
-  {% set ask_usage = desktop.sharing.needs_usage_choice %}
+  {% set ask_usage = desktop.sharing.needs_usage_choice or desktop.sharing.needs_error_choice %}
   {% set update_offer = desktop.update_offer %}
 {% endif %}
 {% if ask_usage and not polling and not (update_offer or update_finished) %}
+  {% if desktop.sharing.needs_error_choice %}
+  <section class="panel" aria-labelledby="error-choice">
+    <h2 id="error-choice">Share future technical errors with Asad?</h2>
+    <p>GI Log can send encrypted reports automatically within a few minutes. They include the screen, time, version, error type, where it happened in GI Log and how often. No error messages or typed text. Either choice keeps case and usage sharing on.</p>
+    <form class="bar" method="post" action="/sharing/errors">
+      <input type="hidden" name="return_to" value="{{ return_to }}">
+      <button name="choice" value="yes">Yes</button>
+      <button name="choice" value="no">No</button>
+    </form>
+  </section>
+  {% else %}
   <section class="panel" aria-labelledby="usage-choice">
     <h2 id="usage-choice">Share future usage with Asad?</h2>
     <p>You already share confirmed cases. This Mac keeps 90 days of activity. You can also send future usage entries encrypted to help improve GI Log. Either choice keeps case sharing on.</p>
@@ -14,6 +25,7 @@
       <button name="choice" value="no">No, keep sharing cases only</button>
     </form>
   </section>
+  {% endif %}
 {% endif %}
 {% if ms %}{% include "medicare_status.html" %}{% endif %}
 {% if not (update_offer or update_finished or ask_usage or (ms and ms.checking)) and path != "/update" %}

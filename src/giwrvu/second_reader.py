@@ -82,7 +82,16 @@ class BackgroundReader:
             self.identity = None
 
     def reload(self):
-        self.executor.submit(self._refresh)
+        self.executor.submit(self._refresh).add_done_callback(self._failure)
+
+    def _failure(self, future):
+        if (
+            self.usage_log
+            and not self.stopped
+            and not future.cancelled()
+            and (exc := future.exception())
+        ):
+            self.usage_log.error("Reader", exc)
 
     def _refresh(self):
         self._unload()
@@ -110,7 +119,9 @@ class BackgroundReader:
                 if cursor.rowcount:
                     active.append(key)
         for key in active:
-            self.executor.submit(self._read, key, folder)
+            self.executor.submit(self._read, key, folder).add_done_callback(
+                self._failure
+            )
 
     def _reader(self, folder):
         if self.injected:
@@ -144,10 +155,10 @@ class BackgroundReader:
         def read():
             try:
                 results.append((reader.read(_masked(text), context), False))
-            except TimeoutError:
-                results.append((None, True))
-            except Exception:  # noqa: BLE001 - exception messages may include note text
-                return
+            except Exception as exc:  # noqa: BLE001 - exception messages may include note text
+                if self.usage_log and not self.stopped and not done.is_set():
+                    self.usage_log.error("Reader", exc)
+                results.append((None, isinstance(exc, TimeoutError)))
             finally:
                 done.set()
 
@@ -155,6 +166,9 @@ class BackgroundReader:
             return None, False
         Thread(target=read, daemon=True).start()
         if not done.wait(self.timeout):
+            done.set()
+            if self.usage_log and not self.stopped:
+                self.usage_log.error("Reader", TimeoutError())
             self._unload()
             return None, True
         return results[0] if results else (None, False)
@@ -202,7 +216,9 @@ class BackgroundReader:
                     ):
                         outcome = "reader_finished"
                         details["agreed"] = saved["reader_state"] == "agreed"
-        except Exception:  # noqa: BLE001 - never log sensitive inference or database errors
+        except Exception as exc:  # noqa: BLE001 - never log sensitive inference or database errors
+            if self.usage_log and not self.stopped:
+                self.usage_log.error("Reader", exc)
             self._unload()
         finally:
             if self.usage_log:

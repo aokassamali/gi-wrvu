@@ -19,8 +19,9 @@ GI Log opens in your browser. Your log is stored on this Mac. Sharing confirmed 
 After the update, choose **OK** when GI Log confirms the installed version and backup. Open **Review** and keep working. GI Log shows the following choices one at a time above your cases.
 
 1. If you already share cases, **Share future usage with Asad?** appears first. **Yes, share future usage** includes activity from now on. **No, keep sharing cases only** keeps activity on your Mac. Either choice keeps case sharing on and returns you to the same screen.
-2. **Review the Medicare licence** opens the terms in Settings. **Not now** hides this reminder for a week. You can still decide in Settings. Warnings about missing files stay visible.
-3. **Start tour** opens the separate practice log. **No thanks** hides the invitation on Review. You can always start the tour from **Help**.
+2. If you share usage, **Share future technical errors with Asad?** appears once. **Yes** shares only future errors. **No** keeps them local. Your case and usage choices stay the same.
+3. **Review the Medicare licence** opens the terms in Settings. **Not now** hides this reminder for a week. You can still decide in Settings. Warnings about missing files stay visible.
+4. **Start tour** opens the separate practice log. **No thanks** hides the invitation on Review. You can always start the tour from **Help**.
 
 On Review, **Change** is beside an answer and **Edit** is for codes, counts and modifiers. Choosing **Edit** on a confirmed case takes it out of your total until you confirm it again. Look in **More** for **Later** and **Start this case over**, and use **Undo** at the top of Review to go back one step at a time.
 
@@ -60,11 +61,11 @@ The checkbox reads **Share my confirmed cases and future usage log with Asad to 
 
 GI Log checks confirmed cases for possible identifiers again. A warning keeps that case out, even if you accepted the warning earlier. The check can miss things. Every shared case includes your original procedure text and how it was read and reviewed. Matching saved phrases can be included. The case date, site, separate notes, pay and contract settings stay out.
 
-GI Log keeps 90 days of activity on this Mac. It records screens opened, review steps, question types, time from first opening a card to confirmation and whether operations worked. Unopened cards have no review time. Usage leaves out your words, codes, answers and searches. Only activity after you agree can be sent, with cases or on its own.
+GI Log keeps 90 days of activity on this Mac. It records screens opened, review steps, question types, time from first opening a card to confirmation and whether operations worked. Unopened cards have no review time. Usage leaves out your words, codes, answers and searches. Only activity after you agree can be sent, with cases or on its own. Automatic technical reports need a separate Yes. They describe where GI Log failed and how often, without error messages or anything you typed.
 
-- GI Log encrypts the entries on this Mac so only Asad’s private key can open them. It sends existing cases when you opt in. It sends new or revised confirmed cases the next time the app opens.
+- GI Log encrypts the entries on this Mac so only Asad’s private key can open them. It sends existing cases when you opt in. It checks for waiting cases and usage on open and every four hours.
 - Open **More → Settings → This Mac → Sharing** to check the last send, cases waiting and cases held back. **Pause** stops future sends. It cannot recall a delivery already made. To resume, read the sharing choice again and choose **Share my confirmed cases and future usage log with Asad to improve GI Log.**
-- **Sharing is paused** means the last send did not finish. Keep working. The queue stays here for the next opening. If it persists, ask Asad to check the connection.
+- **Sharing is paused** means the last send did not finish. Keep working. GI Log tries again automatically. If it persists, ask Asad to check the connection.
 - **Export my confirmed cases** saves a readable CSV in a folder you choose, even with sharing off. It skips cases without a saved reading and entries that fail the identifier check. Keep this file private and outside cloud folders.
 
 ## Add and review
@@ -91,7 +92,7 @@ Open **More → Settings** for **My setup**, **This Mac**, **Help** and **Advanc
 
 - In **This Mac**, check backups. The first time you open GI Log each day, it saves a local backup. **Back up now** saves an extra copy. **Restore from a backup** replaces the log with the selected copy. Ask for help if you’re unsure which copy to use.
 - At the top of Settings, choose **Check for updates** beside your version, even if you chose **Later** today. When an update appears, read what changed and save work in other tabs. Choose **Update now** to back up and reopen, or **Later** to keep working. Automatic updates start off under **This Mac → Updates**.
-- If something goes wrong, open **More → Settings → Help → Report a problem**. Use a short description such as “The page is blank”. Leave it blank if needed. Choose **Send to Asad** to encrypt and send this one technical report. This works with case sharing off. You can also choose **Save problem ZIP**, pick a local folder and give Asad only the file starting with **GI-Log-problem**. Never send a backup or a move file for support.
+- To report a problem, choose **Give feedback** or use the box on the error page. Leave out patient information. **Include technical details** adds the location of that error. Untick it to leave this out. Choose **Save feedback**. Your message is saved on this Mac and goes to Asad automatically, even with sharing off. Never send a backup or a move file for support.
 
 ## January · moving to the new Mac
 

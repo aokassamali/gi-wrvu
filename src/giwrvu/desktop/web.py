@@ -6,18 +6,23 @@ import re
 import shutil
 import subprocess
 import sys
+from collections import deque
+from contextlib import suppress
 from datetime import timedelta
 from pathlib import Path
 from threading import Lock, Timer
 from typing import Annotated
+from uuid import uuid4
 
 from fastapi import Form, Request, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
+from giwrvu import errors, usage
 from giwrvu.desktop import launch, messages, sharing
+from giwrvu.desktop.delivery import Delivery
 from giwrvu.desktop.storage import Store, atomic
-from giwrvu.desktop.support import checks, log, report
+from giwrvu.desktop.support import checks, log
 from giwrvu.desktop.usage import UsageLog, now
 from giwrvu.intake import connect
 from giwrvu.privacy import identifiers
@@ -29,6 +34,32 @@ def app_path(path):
     if re.fullmatch(r"/(?:[\w-]+(?:/[\w-]+)*)?(?:\?[^\\\s#]*)?", path, re.ASCII):
         return path
     return "/"
+
+
+def error_page(path):
+    if re.fullmatch(r"/review/[0-9]+/delete", path):
+        return "Delete case"
+    if path == "/settings/recalculate":
+        return "Recalculate past months"
+    if path.startswith("/desktop/medicare/") or path == "/desktop/reference":
+        return "Medicare files"
+    return {
+        "add": "Add cases",
+        "review": "Review",
+        "month": "Month",
+        "visits": "Visits",
+        "credentials": "Credentials",
+        "guide": "Guide",
+        "settings": "Settings",
+        "help": "Help",
+        "feedback": "Give feedback",
+        "setup": "Setup",
+        "accuracy": "Accuracy",
+        "sharing": "Sharing",
+        "desktop": "Settings",
+        "update": "Update",
+        "reader": "Reader",
+    }.get(path.removeprefix("/").partition("/")[0], "Other")
 
 
 def export_file(path, *, repository=None):
@@ -97,8 +128,17 @@ class Desktop:
             store, self.info["version"], disabled=self.preview or self.demo
         )
         store.usage = self.usage
-        self.sharing = sharing.Sharing(store, self.preview or self.demo, self.usage)
-        self.messages = messages.Outbox(store.db, disabled=self.preview or self.demo)
+        self.incidents = deque(maxlen=50)
+        self.delivery = Delivery()
+        self.sharing = sharing.Sharing(
+            store, self.usage.disabled, self.usage, self.delivery
+        )
+        self.messages = messages.Outbox(
+            store.db,
+            disabled=self.usage.disabled,
+            usage=self.usage,
+            delivery=self.delivery,
+        )
         # Only an offer from the launcher blocks work.
         self.available = options.get("available")
         # An older launcher can still be running after it updates the server.
@@ -161,9 +201,10 @@ class Desktop:
                 self.deferred_offer = None
                 try:
                     self.update_check = launch.ReleaseCheck(
-                        self.info["version"], launch.release_fixtures()
+                        self.info["version"], launch.release_fixtures(), self.usage
                     )
-                except (OSError, RuntimeError):  # Could not start the check thread.
+                except (OSError, RuntimeError) as exc:
+                    self.usage.error("Update", exc)
                     self.update_check = None
                     return
             job = self.update_check
@@ -173,6 +214,7 @@ class Desktop:
 
     def quit(self):
         self.quitting = True
+        self.delivery.stop()
         if sys.platform != "darwin" or os.environ.get("GI_LOG_FIXTURES"):
             self.quit_request()
             return
@@ -222,14 +264,37 @@ class Desktop:
             "held": pending.held,
             "legacy": pending.legacy,
             "consent": sharing.CONSENT,
+            "feedback_overdue": self.messages.overdue(),
             "backups": self.store.backups(),
             "checks": checks(self.store),
             "prefs": self.prefs(),
             "rollback": (self.store.home / "rollback.json").is_file(),
         }
 
-    def error(self, exc):
-        log(self.store, "error", exc)
+    def error(self, exc, page="Other"):
+        if self.usage.disabled:
+            return
+        details = self.usage.error(page, exc)
+        with suppress(OSError):
+            log(self.store, "error", exc)
+        if details:
+            return self.remember(page, details)
+
+    def remember(self, page, details):
+        # Only the random handle goes into the form. Never trust submitted diagnostics.
+        key = uuid4().hex
+        self.incidents.append((key, page, details))
+        return key
+
+    def technical(self, key, page):
+        return next(
+            (
+                details
+                for token, screen, details in self.incidents.copy()
+                if token == key and screen == page
+            ),
+            None,
+        )
 
     def guard(self, request):
         path = request.url.path
@@ -245,6 +310,7 @@ class Desktop:
             "/desktop/later",
             "/desktop/update",
             "/desktop/quit",
+            "/desktop/browser-error",
             "/feedback",
             "/help",
             "/help/feedback",
@@ -313,6 +379,7 @@ class Desktop:
                 self.message = "Preview only. Your Mac and real log are unchanged."
                 return redirect("/setup" if operation == "preferences" else "/")
             self.quitting = True
+            self.delivery.stop()
             atomic(
                 self.store.home / "request.json",
                 json.dumps({"operation": operation, **values}),
@@ -414,6 +481,35 @@ class Desktop:
             )
             return redirect(app_path(return_to))
 
+        @app.post("/sharing/errors")
+        def error_choice(choice: str = Form(""), return_to: str = Form("/")):
+            if choice not in {"yes", "no"} or not self.sharing.needs_error_choice:
+                return invalid()
+            self.sharing.choose_errors(choice == "yes")
+            self.usage_notice = (
+                "Future technical reports will go to Asad automatically."
+                if choice == "yes"
+                else "Automatic technical reports are off."
+            )
+            return redirect(app_path(return_to))
+
+        @app.post("/desktop/browser-error")
+        async def browser_error(request: Request):
+            if self.usage.disabled:
+                return PlainTextResponse("", 403)
+            try:
+                data = await request.json()
+                if type(data) is not dict or set(data) != {"page", "script", "line"}:
+                    return invalid()
+                page = data.pop("page")
+                if type(page) is not str or page not in usage.PAGES:
+                    return invalid()
+                errors.validate(data)
+            except ValueError:
+                return invalid()
+            self.usage.browser(page, **data)
+            return PlainTextResponse(self.remember(page, data))
+
         def switch(request, url):
             # Finish the POST on this origin. A form redirect to another port
             # can be blocked by the browser's form-action 'self' policy.
@@ -510,12 +606,20 @@ class Desktop:
 
         @app.get("/feedback")
         def feedback(
-            request: Request, page: str = "", case: str = "", receipt: str = ""
+            request: Request,
+            page: str = "",
+            case: str = "",
+            receipt: str = "",
+            incident: str = "",
         ):
             result = None
             if not self.messages.disabled and messages.REFERENCE.fullmatch(receipt):
                 result = self.messages.receipt(receipt)
-            return feedback_form(request, page, case, result=result)
+            if not self.technical(incident, page):
+                incident = ""
+            return feedback_form(
+                request, page, case, result=result, incident=incident, technical=True
+            )
 
         @app.post("/help/feedback")
         def question_draft(request: Request, question: str = Form("")):
@@ -530,11 +634,20 @@ class Desktop:
             text: str = Form(""),
             case: str = Form(""),
             attach: str = Form(""),
+            incident: str = Form(""),
+            technical: str = Form(""),
             accepted: Annotated[list[str] | None, Form()] = None,
         ):
             text = text.replace("\r\n", "\n").replace("\r", "\n")
             accepted = accepted or []
-            fields = {"text": text, "attach": attach == "yes", "accepted": accepted}
+            details = self.technical(incident, page)
+            fields = {
+                "text": text,
+                "attach": attach == "yes",
+                "accepted": accepted,
+                "incident": incident if details else "",
+                "technical": technical == "yes",
+            }
             if not messages.valid_text(text, messages.MAX_TEXT):
                 return feedback_form(
                     request,
@@ -562,24 +675,22 @@ class Desktop:
                 if self.preview:
                     return feedback_form(request, page, case, result="preview")
                 key = self.messages.submit(
-                    messages.page_name(page), self.info["version"], text, snapshot
+                    messages.page_name(page),
+                    self.info["version"],
+                    text,
+                    snapshot,
+                    details if technical == "yes" else None,
                 )
             except ValueError:
                 return feedback_form(
                     request,
                     page,
                     "",
-                    text=text,
-                    accepted=accepted,
+                    **fields,
                     findings=findings,
-                    error="The case could not be attached. Check for identifiers or send without the case.",
+                    error="The case could not be attached. Check for identifiers or save without the case.",
                 )
             return redirect(f"/feedback?receipt={key}")
-
-        @app.post("/feedback/send")
-        def retry_feedback():
-            self.messages.start()
-            return redirect("/settings#feedback")
 
         @app.post("/feedback/{key}/delete")
         def delete_feedback(key: str):
@@ -587,32 +698,6 @@ class Desktop:
                 return invalid()
             self.messages.delete(key)
             return redirect("/settings#feedback")
-
-        @app.post("/desktop/report")
-        def problem(comment: str = Form(""), send: str = Form("")):
-            try:
-                path = report(
-                    self.store, comment, self.info["version"], self.info["commit"]
-                )
-            except ValueError as exc:
-                self.message = str(exc)
-                return redirect("/settings#report")
-            if send == "yes":
-                try:
-                    if self.preview:
-                        self.message = "Preview only. Nothing was sent."
-                    else:
-                        sharing.upload(sharing.seal(path.read_bytes()))
-                        self.message = "Your encrypted problem report was sent to Asad."
-                except Exception:  # noqa: BLE001 - Keep provider and Keychain errors private.
-                    self.message = (
-                        "Could not confirm delivery. Try again or save the problem ZIP."
-                    )
-                finally:
-                    path.unlink(missing_ok=True)
-                return redirect("/settings#report")
-            self.message = "Your problem report is ready. Nothing was sent."
-            return export_file(path)
 
         @app.post("/desktop/export")
         def move():

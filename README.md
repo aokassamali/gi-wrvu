@@ -14,7 +14,7 @@ backup, recovery and privacy-safe diagnostics. Installations keep the log in
 the user's Library, outside the app and its replaceable releases.
 
 Sharing confirmed cases starts off. The [feedback guide](docs/SUPPORT.md#encrypted-feedback)
-explains the optional encrypted deliveries to Asad and the separate problem report.
+explains saved messages, optional technical reports and encrypted delivery to Asad.
 On Linux, try the installed Mac screens with `uv run --locked giwrvu preview-mac`.
 Open [the disposable preview](http://127.0.0.1:8011/). It uses synthetic data,
 never sends anything and removes its temporary log on Ctrl+C.

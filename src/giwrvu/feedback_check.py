@@ -22,12 +22,12 @@ def upgrade(db, day):
                          SELECT reference,'' FROM cases WHERE json_extract(payload,'$.tier')='gold'""")
 
 
-def received(db, day, rows, messages, reports):
+def received(db, day, rows, messages, reports, errors):
     """In the delivery transaction, even when a manual pull got there first."""
     db.execute(
         """UPDATE check_state SET last_delivery=?, quiet_sent=0,
-                  messages=messages+?, reports=reports+?""",
-        (day.isoformat(), messages, reports),
+                  messages=messages+?, reports=reports+?, errors=errors+?""",
+        (day.isoformat(), messages, reports, errors),
     )
     db.executemany(
         "INSERT OR IGNORE INTO gold_receipts VALUES (?,?)",
@@ -205,6 +205,7 @@ def finish(folder, db, day, limits, counts):
     notices = []
     for title, total in (
         ("Messages", state["messages"]),
+        ("Errors", state["errors"]),
         ("Problem reports", state["reports"]),
         ("Repeated phrases", kinds["phrase"]),
         ("Repeated readings", kinds["reading"]),
@@ -234,7 +235,7 @@ def finish(folder, db, day, limits, counts):
                     ((key,) for key in patterns),
                 )
                 db.execute(
-                    """UPDATE check_state SET messages=0, reports=0,
+                    """UPDATE check_state SET messages=0, reports=0, errors=0,
                     quiet_sent=max(quiet_sent,?), failure_sent=max(failure_sent,?),
                     gold_sent=coalesce(?, gold_sent)""",
                     (

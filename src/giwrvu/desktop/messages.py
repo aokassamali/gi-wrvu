@@ -2,34 +2,18 @@
 
 import json
 import re
-import sqlite3
-from datetime import UTC, datetime
-from threading import Lock, Thread
+from datetime import UTC, datetime, timedelta
+from threading import Lock
 from uuid import uuid4
 
+from giwrvu import errors, usage
 from giwrvu.desktop import sharing
+from giwrvu.desktop.delivery import Delivery
 from giwrvu.desktop.updates import TAG
 from giwrvu.intake import connect
 from giwrvu.privacy import identifiers
 
-PAGES = {
-    "Add cases",
-    "Review",
-    "Month",
-    "Visits",
-    "Credentials",
-    "Guide",
-    "Help",
-    "Settings",
-    "Recalculate past months",
-    "Accuracy",
-    "Setup",
-    "Update",
-    "Sharing",
-    "Give feedback",
-    "Reopening",
-    "Other",
-}
+PAGES = usage.PAGES | {"Reopening", "Reader", "Other"}
 MAX_TEXT = 2000
 REFERENCE = re.compile("[a-f0-9]{32}")
 GROUPS = ("Done", "Not done", "Planned", "History")
@@ -78,7 +62,7 @@ def validate(message):
     """Validate the wire format. Only possible names in the message can be cleared."""
     if (
         not isinstance(message, dict)
-        or set(message)
+        or set(message) - {"technical"}
         != {
             "kind",
             "schema",
@@ -106,6 +90,8 @@ def validate(message):
     stamp = datetime.fromisoformat(message["created_at"])
     if stamp.astimezone(UTC).isoformat(timespec="seconds") != message["created_at"]:
         raise ValueError
+    if "technical" in message:
+        errors.validate(message["technical"])
     if message["attachment"] is not None:
         if message["page"] != "Review":
             raise ValueError
@@ -137,14 +123,28 @@ def attachment(database, reference):
 
 
 class Outbox:
-    def __init__(self, database, *, disabled):
+    def __init__(self, database, *, disabled, usage=None, delivery=None):
         self.database = database
         self.disabled = disabled
-        self.needs_token = False
-        self.delivery = Lock()
-        self.start_lock = Lock()
-        self.thread = None
-        self.next_pass = None
+        self.usage = usage
+        self.delivery = delivery or Delivery()
+        self.lock = Lock()
+        self.sending = None
+
+    @staticmethod
+    def cutoff():
+        return (datetime.fromisoformat(now()) - timedelta(days=3)).isoformat()
+
+    def overdue(self):
+        if self.disabled:
+            return False
+        with connect(self.database, read_only=True) as db:
+            return bool(
+                db.execute(
+                    "SELECT 1 FROM feedback_messages WHERE sent_at IS NULL AND created_at<=? LIMIT 1",
+                    (self.cutoff(),),
+                ).fetchone()
+            )
 
     def history(self):
         if self.disabled:
@@ -160,10 +160,24 @@ class Outbox:
                     FROM feedback_messages ORDER BY created_at DESC, rowid DESC""")
             ]
 
-    def submit(self, page, version, text, case):
+    def submit(self, page, version, text, case, technical=None):
         if self.disabled:
             raise ValueError
         key = uuid4().hex
+        created = now()
+        message = {
+            "kind": "feedback",
+            "schema": 1,
+            "id": key,
+            "created_at": created,
+            "page": page,
+            "version": version,
+            "text": text,
+            "attachment": case,
+        }
+        if technical is not None:
+            message["technical"] = technical
+        validate(message)
         with connect(self.database) as db:
             if case:
                 # The case could have been deleted after the form was checked.
@@ -174,108 +188,112 @@ class Outbox:
                 ).fetchone():
                     raise ValueError
             db.execute(
-                """INSERT INTO feedback_messages(id,created_at,page,version,text,attachment)
-                        VALUES (?,?,?,?,?,?)""",
-                (key, now(), page, version, text, json.dumps(case) if case else None),
+                """INSERT INTO feedback_messages(id,created_at,page,version,text,attachment,technical)
+                        VALUES (?,?,?,?,?,?,?)""",
+                (
+                    key,
+                    created,
+                    page,
+                    version,
+                    text,
+                    json.dumps(case) if case else None,
+                    json.dumps(technical) if technical else None,
+                ),
             )
-        # Commit before touching the Keychain. Only wait for this message.
-        self._deliver(key)
-        self.start(exclude=key)
+        self.start()
         return key
 
     def delete(self, key):
-        with self.delivery, connect(self.database) as db:
-            db.execute(
-                "DELETE FROM feedback_messages WHERE id=? AND sent_at IS NULL", (key,)
-            )
+        with self.lock:
+            if self.sending == key or self.disabled:
+                return
+            with connect(self.database) as db:
+                db.execute(
+                    "DELETE FROM feedback_messages WHERE id=? AND sent_at IS NULL",
+                    (key,),
+                )
 
     def receipt(self, key):
         with connect(self.database, read_only=True) as db:
-            row = db.execute(
-                "SELECT sent_at FROM feedback_messages WHERE id=?", (key,)
-            ).fetchone()
-        if row:
-            return (
-                "sent" if row["sent_at"] else "setup" if self.needs_token else "waiting"
-            )
+            if db.execute(
+                "SELECT 1 FROM feedback_messages WHERE id=?", (key,)
+            ).fetchone():
+                return "saved"
 
     @property
     def busy(self):
-        return self.thread is not None
+        return self.delivery.busy(self._retry)
 
-    def start(self, *, exclude=""):
-        if self.disabled:
-            return
-        with self.start_lock:
-            # A token can be replaced during a slow lookup. Remember the trigger
-            # and let the same worker recheck the queue after the current pass.
-            self.next_pass = exclude
-            if not self.busy:
-                self.thread = Thread(target=self._retry, daemon=True)
-                self.thread.start()
+    def start(self):
+        if not self.disabled:
+            self.delivery.submit(self._retry)
 
     def wait(self):
-        thread = self.thread
-        if thread:
-            thread.join(timeout=5)
+        self.delivery.wait()
 
     def _retry(self):
-        while True:
-            with self.start_lock:
-                if self.next_pass is None:
-                    self.thread = None
+        try:
+            with connect(self.database, read_only=True) as db:
+                waiting = db.execute(
+                    "SELECT id FROM feedback_messages WHERE sent_at IS NULL ORDER BY rowid"
+                ).fetchall()
+            for row in waiting:
+                if self.delivery.stopped.is_set() or self.disabled:
                     return
-                exclude, self.next_pass = self.next_pass, None
-            try:
-                with connect(self.database, read_only=True) as db:
-                    waiting = db.execute(
-                        "SELECT id FROM feedback_messages WHERE sent_at IS NULL AND id!=? ORDER BY rowid",
-                        (exclude,),
-                    ).fetchall()
-                for row in waiting:
-                    self._deliver(row["id"])
-                    if self.needs_token:
-                        break
-            except sqlite3.Error:
-                # The log may be closing. Unsent entries remain queued.
-                continue
+                if not self._deliver(row["id"]):
+                    break
+        except Exception as exc:  # noqa: BLE001 - keep the background sender available
+            if self.usage:
+                self.usage.error("Give feedback", exc)
 
-    def _still_attached(self, key):
-        with connect(self.database, read_only=True) as db:
-            return bool(
-                db.execute(
-                    "SELECT 1 FROM feedback_messages WHERE id=? AND attachment IS NOT NULL",
-                    (key,),
+    def _current(self, key, attached):
+        # Check again after the network lookup. A case or the message itself
+        # could have been deleted. Never hold a lock during the upload.
+        with self.lock, connect(self.database, read_only=True) as db:
+            if (
+                self.delivery.stopped.is_set()
+                or not db.execute(
+                    """SELECT 1 FROM feedback_messages WHERE id=? AND sent_at IS NULL
+                   AND (attachment IS NOT NULL)=?""",
+                    (key, attached),
                 ).fetchone()
-            )
+            ):
+                return False
+            self.sending = key
+            return True
 
     def _deliver(self, key):
-        # Serialize foreground sends and retries. Never hold a SQLite transaction during upload.
-        with self.delivery:
-            with connect(self.database, read_only=True) as db:
-                row = db.execute(
-                    """
-                    SELECT id, created_at, page, version, text, attachment
-                    FROM feedback_messages WHERE id=? AND sent_at IS NULL""",
-                    (key,),
-                ).fetchone()
-            if not row:
-                return
-            try:
-                message = dict(row, kind="feedback", schema=1)
-                if row["attachment"]:
-                    message["attachment"] = json.loads(row["attachment"])
-                validate(message)
-                sealed = sharing.seal(json.dumps(message).encode())
-                if row["attachment"]:
-                    sharing.upload(sealed, current=lambda: self._still_attached(key))
-                else:
-                    sharing.upload(sealed)
-                self.needs_token = False
-                with connect(self.database) as db:
-                    db.execute(
-                        "UPDATE feedback_messages SET sent_at=? WHERE id=?",
-                        (now(), key),
-                    )
-            except Exception as exc:  # noqa: BLE001 - No provider or Keychain errors in diagnostics.
-                self.needs_token = isinstance(exc, sharing.MissingToken)
+        with connect(self.database, read_only=True) as db:
+            row = db.execute(
+                """SELECT id,created_at,page,version,text,attachment,technical
+                   FROM feedback_messages WHERE id=? AND sent_at IS NULL""",
+                (key,),
+            ).fetchone()
+        if not row:
+            return True
+        try:
+            message = dict(row, kind="feedback", schema=1)
+            if row["attachment"]:
+                message["attachment"] = json.loads(row["attachment"])
+            if details := message.pop("technical"):
+                message["technical"] = json.loads(details)
+            validate(message)
+            sealed = sharing.seal(json.dumps(message).encode())
+            sharing.upload(
+                sealed, current=lambda: self._current(key, bool(row["attachment"]))
+            )
+            with connect(self.database) as db:
+                db.execute(
+                    "UPDATE feedback_messages SET sent_at=? WHERE id=?",
+                    (now(), key),
+                )
+            return True
+        except sharing.ChangedBatch:
+            return True
+        except Exception as exc:  # noqa: BLE001 - no provider or Keychain text in diagnostics
+            if self.usage and row["created_at"] <= self.cutoff():
+                self.usage.error("Give feedback", exc)
+            return not isinstance(exc, sharing.MissingToken)
+        finally:
+            with self.lock:
+                self.sending = None

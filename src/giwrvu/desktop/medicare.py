@@ -138,8 +138,10 @@ class Medicare:
                     self._save(day=day.isoformat(), replaced="", failed=True)
                 accepted = self._accepted()
                 self._look(day, accepted)
-            except Exception:  # noqa: BLE001 - leave a manual recovery route on any failure
+            except Exception as exc:  # noqa: BLE001 - leave a manual recovery route on any failure
                 # Keep private errors and downloaded text out of desktop logs.
+                if not self._cancelled():
+                    self.desktop.usage.error("Medicare files", exc)
                 self._save(failed=True)
 
     def _look(self, day, accepted):
@@ -184,6 +186,7 @@ class Medicare:
                 if isinstance(exc, cms.NotListed) and period in complete:
                     continue
                 if period >= current and (period == current or days <= 7):
+                    self.desktop.usage.error("Medicare files", exc)
                     failed = True
                 continue
             links[period] = [file.manual for file in files]
@@ -193,7 +196,9 @@ class Medicare:
                 if self._download(period, files):
                     self._save(updated=period, notice_pending=True)
                 complete.add(period)
-            except Exception:  # noqa: BLE001 - leave a manual recovery route on any failure
+            except Exception as exc:  # noqa: BLE001 - leave a manual recovery route on any failure
+                if not self._cancelled():
+                    self.desktop.usage.error("Medicare files", exc)
                 failed = True
         due = {current}
         if days <= 7:
@@ -209,7 +214,7 @@ class Medicare:
         try:
             result = load(*args)
         except Exception as exc:
-            self.desktop.usage.outcome("medicare_load", exc)
+            self.desktop.usage.outcome("medicare_load", exc, report=False)
             raise
         # Changed headers can still lead to byte-for-byte identical files.
         if result:

@@ -423,7 +423,7 @@ def test_open_only_update_and_resume_wizard(appdir, monkeypatch):
             "1111111",
             "Back up now",
             "Restore from a backup",
-            "Report a problem",
+            "Give feedback",
             "Open setup",
             "Try demo",
             "Test AI double-check",
@@ -432,9 +432,14 @@ def test_open_only_update_and_resume_wizard(appdir, monkeypatch):
         assert web.post("/desktop/backup").status_code == 200
         assert len(appdir.backups()) == 1
         assert web.post("/desktop/auto", data={"auto": "yes"}).status_code == 200
-        problem = web.post("/desktop/report", data={"comment": "The page is blank"})
-        assert problem.status_code == 200
-        assert len(list((appdir.home / "exports").glob("*problem*.zip"))) == 1
+        assert "Report a problem" not in page and "Save problem ZIP" not in page
+        assert (
+            web.post(
+                "/desktop/report", data={"comment": "The page is blank"}
+            ).status_code
+            == 400
+        )
+        assert not list((appdir.home / "exports").glob("*problem*.zip"))
         assert (
             web.post("/desktop/restore", data={"file": "../test.zip"}).status_code
             == 400
@@ -716,7 +721,7 @@ def test_preview_isolated_setup_and_sharing_no_network(tmp_path, monkeypatch):
             "This Mac",
             "Help",
             "Advanced",
-            "Send to Asad",
+            "Give feedback",
             "AI double-check",
             "Sharing is on",
             "Show what will be sent",
@@ -726,7 +731,7 @@ def test_preview_isolated_setup_and_sharing_no_network(tmp_path, monkeypatch):
         assert page.count('<details class="settings-group" open>') == 1
         assert page.count('<details class="settings-group">') == 3
         assert web.post("/sharing/token").is_success
-        assert web.post("/desktop/report", data={"send": "yes"}).is_success
+        assert web.post("/feedback", data={"text": "preview"}).is_success
         assert web.post("/reader/download").status_code == 403
         assert web.post("/desktop/backup").is_success
         assert len(web.app.state.desktop.sharing.pending().rows) > 0

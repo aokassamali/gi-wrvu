@@ -6,6 +6,7 @@ from collections import Counter
 from datetime import UTC, datetime
 from statistics import median
 
+from giwrvu import errors
 from giwrvu.desktop.updates import TAG
 from giwrvu.engine.resolve import FLAG_MESSAGES
 
@@ -26,8 +27,16 @@ PAGES = frozenset(
         "Sharing",
         "Give feedback",
         "Delete case",
+        "Medicare files",
     }
 )
+ERROR_PAGES = PAGES | {
+    "Startup",
+    "Server",
+    "Reader",
+    "Backup",
+    "Other",
+}
 QUESTIONS = frozenset(
     k for k in FLAG_MESSAGES if k.startswith(("needs:", "check:"))
 ) | {"screening", "duct", "comparator", "hospital_value"}
@@ -73,12 +82,28 @@ def validate(row):
             keys.add("error")
     elif event == "page_opened":
         keys.add("page")
+    elif event == "app_error":
+        keys.update(("page", "count"))
+        if (
+            type(row.get("count")) is not int
+            or not 1 <= row["count"] <= 2**31 - 1
+            or type(row.get("page")) is not str
+            or row["page"] not in ERROR_PAGES
+        ):
+            raise ValueError
+        details = {k: v for k, v in row.items() if k not in keys}
+        errors.validate(details)
+        keys.update(details)
     else:
         raise ValueError
     if set(row) != keys:
         raise ValueError
     for key, allowed in (("question", QUESTIONS), ("page", PAGES), ("error", ERRORS)):
-        if key in row and (type(row[key]) is not str or row[key] not in allowed):
+        if (
+            event != "app_error"
+            and key in row
+            and (type(row[key]) is not str or row[key] not in allowed)
+        ):
             raise ValueError
     for key in ("agreed", "worked", "capped"):
         if key in row and type(row[key]) is not bool:
@@ -88,7 +113,14 @@ def validate(row):
         type(version) is not str
         or not version.isascii()
         or len(version) > 32
-        or not TAG.fullmatch(version)
+        or not (
+            TAG.fullmatch(version)
+            or (
+                event == "app_error"
+                and row["page"] == "Startup"
+                and version == "unknown"
+            )
+        )
     ):
         raise ValueError
     stamp = row["time"]
@@ -122,6 +154,8 @@ def describe(row):
     event = row["event"]
     if event == "page_opened":
         return row["page"] + " opened"
+    if event == "app_error":
+        return f"App error · {row['page']} · {errors.describe(row)} · × {row['count']}"
     if event == "case_confirmed" and "seconds" not in row:
         return "Case confirmed without opening"
     label = {
@@ -150,6 +184,8 @@ def describe(row):
 
 def summary(rows):
     weeks, questions, failures = Counter(), Counter(), Counter()
+    counts = Counter()
+    latest = {}
     confirmed = set()
     timings = []
     unopened = 0
@@ -180,6 +216,10 @@ def summary(rows):
             timeouts += 1
         elif name == "page_opened":
             last = max(last, stamp) if last else stamp
+        elif name == "app_error":
+            key = row["page"], errors.place(row), row["version"]
+            counts[key] += row["count"]
+            latest[key] = max(latest.get(key, stamp), stamp)
         elif row.get("worked") is False:
             failures[name, row["error"]] += 1
     print("Cases per week (added, UTC)", sum(weeks.values()))
@@ -203,6 +243,9 @@ def summary(rows):
     print("Failures by type", sum(failures.values()))
     for (operation, error), n in failures.most_common():
         print(operation.replace("_", " "), error, n)
+    print("App errors", sum(counts.values()))
+    for key in sorted(counts, key=latest.get, reverse=True):
+        print(latest[key].strftime("%Y-%m-%d %H:%M UTC"), *key, "×", counts[key])
     print(
         "Days since last open",
         max(0, (datetime.now(UTC).date() - last.date()).days)
