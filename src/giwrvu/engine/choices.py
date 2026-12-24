@@ -77,6 +77,22 @@ def variants(catalog, name):
     }
 
 
+def dilation_options(catalog, line):
+    """Offer only existing upper dilation actions for this line's scope."""
+    scope = next(
+        r.variant_value
+        for r in catalog.actions[line["action_id"]]
+        if r.code == line["code"]
+    )
+    return {
+        name: r.label
+        for name, rows in catalog.actions.items()
+        if name.startswith("upper_dilation_")
+        for r in rows
+        if r.variant_value == scope and r.code
+    }
+
+
 def is_colon(row):
     return row["family"] == "colon" or any(
         a["context"] == "colon" for a in json.loads(row["details"])
@@ -144,6 +160,7 @@ def acknowledgements(flags, *, has_choices=False):
         "needs:unmapped",
         "needs:procedure_type",
         "needs:count",
+        "needs:dilation_technique",
         "needs:no_code",
         "needs:no_lines",
         "needs:unit_limit_exceeded",
@@ -367,6 +384,9 @@ def controls(row, lines, catalog):
         )
         line.update(
             source=source,
+            dilations=dilation_options(catalog, line)
+            if "needs:dilation_technique" in reasons
+            else {},
             by_default=action.get("by_default", False),
             sweep_note=SWEEP_NOTE
             if name in ERCP_DEFAULTS and action.get("origin") == "implied"
@@ -504,6 +524,8 @@ def _questions(options, lines, screening):
             continue
         if line["sweep"]:
             yield "sweep_result", ""
+        if line["dilations"]:
+            yield "dilation_technique", ""
         if line["comparison"]:
             yield "comparator", ""
         if line["variant_options"]:
@@ -531,6 +553,10 @@ def record(state, row, lines, operation, fields, catalog, database):
         require(not line["dropped"] or operation == "looks_right")
     if operation == "looks_right":
         _acknowledge(state, line, row, reasons, catalog, fields.get("flag"))
+    elif operation == "dilation":
+        require(line and "needs:dilation_technique" in reasons)
+        require(name in dilation_options(catalog, line))
+        state.setdefault("dilations", {})[source] = name
     elif operation == "attempt":
         require(actions.get(source, {}).get("attempt") and decision in ("yes", "no"))
         state.setdefault("attempts", {})[source] = decision == "yes"

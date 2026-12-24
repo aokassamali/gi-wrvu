@@ -589,6 +589,8 @@ def step_message(db, step, fields, *, catalog, prompts, settings):
         return f"{state['manual'][-1]} added"
     if op in {"add", "pick"}:
         return f"{catalog.actions[fields['action']][0].label} added"
+    if op == "dilation":
+        return catalog.actions[fields["action"]][0].label
     if op == "inclusion":
         scope = next(
             pairs[fields["target"]]["scope"]

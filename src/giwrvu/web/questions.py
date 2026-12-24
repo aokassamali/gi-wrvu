@@ -221,6 +221,9 @@ def prepare(card, result, catalog, state):
                 continue
             if key in changes:
                 continue
+            if key == "needs:dilation_technique":
+                add(key, "dilation", subject, line=line)
+                continue
             if key == "check:negated_or_attempted" and line["sweep"]:
                 continue
             title = PLAIN.get(key, flag["message"])
@@ -383,6 +386,8 @@ def _answer_path(item):
         return "attributes", source, "debris_found" if kind == "sweep" else kind
     if kind == "option":
         return "variants", source
+    if kind == "dilation":
+        return "dilations", source
     if kind == "comparison":
         return "comparisons", line["review_key"]
     if kind == "flag":

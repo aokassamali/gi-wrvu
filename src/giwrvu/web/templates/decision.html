@@ -109,6 +109,8 @@
   {% call post(card,"details",source=line.source) %}{{ options([subject],"duct",{"biliary":"Biliary","pancreatic":"Pancreatic"}) }}{% endcall %}
 {% elif kind == "sweep" %}
   {% call post(card,"sweep",line=line) %}{{ options([subject],"sweep_result",{"keep":"Keep line","drop":"Drop line"},field="decision") }}{% endcall %}
+{% elif kind == "dilation" %}
+  {% call post(card,"dilation",line=line) %}{{ options([subject],"dilation_technique",line.dilations,field="action") }}{% endcall %}
 {% elif kind == "option" %}
   {{ variant(card,subject,line.source,line.attribute,line.variant_options,line.current) }}
 {% elif kind == "comparison" %}

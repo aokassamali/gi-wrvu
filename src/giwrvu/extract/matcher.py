@@ -63,6 +63,14 @@ ESOPHAGUS_ONLY = re.compile(r"\b(?:esophagoscopy|esophagus\s+only)\b", re.IGNORE
 BOTH_SIDES = re.compile(
     r"\b(?:right and left|left and right) hepatic ducts\b", re.IGNORECASE
 )
+BALLOON_METHOD = re.compile(
+    r"\b(?:balloon|tts|cre|through[ -]+the[ -]+scope|pneumatic(?:[ \t]+balloon)?)\b",
+    re.IGNORECASE,
+)
+METHOD_JOIN = re.compile(
+    r"(?:[ \t]*,[ \t]*|[ \t]+(?:with|w/)[ \t]+)(?:a[ \t]+)?", re.IGNORECASE
+)
+DILATION_BREAK = re.compile(r"\s+(?:then|before|after|followed by)\s+", re.IGNORECASE)
 MATERIAL = re.compile(r"\b(?:stones?|sludge|debris)\b", re.IGNORECASE)
 NEGATIVE_MATERIAL = re.compile(r"\bno\s+(?:stones?|sludge|debris)\b", re.IGNORECASE)
 NOTHING_REMOVED = re.compile(
@@ -224,6 +232,33 @@ def _qualify(text, phrases):
     adjacent_balloon(text, phrases)
 
 
+def _dilation_span(text, phrase, action):
+    """Keep the local site even when two steps share one phrase."""
+    left, right = phrase.start, phrase.end
+    for boundary in DILATION_BREAK.finditer(text, left, right):
+        if boundary.end() <= action.span[0]:
+            left = boundary.end()
+        elif boundary.start() >= action.span[1]:
+            right = boundary.start()
+            break
+    return left, right
+
+
+def _balloon_method(text, phrases, span):
+    # Longer catalog aliases already supply a separate action. Only use a
+    # technique word that has not been consumed by another match.
+    method = BALLOON_METHOD.search(text, *span)
+    if not method and (join := METHOD_JOIN.match(text, span[1])):
+        method = BALLOON_METHOD.match(text, join.end())
+    if method:
+        for part in phrases:
+            if part.start <= method.start() < part.end:
+                if any(start <= method.start() < end for start, end in part.covered):
+                    return
+                part.covered.append(method.span())
+                return method[0].casefold()
+
+
 def _leftovers(text: str, phrase: Phrase, result: MatchResult, coded: bool):
     used = [
         *phrase.covered,
@@ -285,6 +320,63 @@ class Matcher:
             for hit in self.context_pattern.finditer(text)
             if (site := self.context_sites.get(" ".join(hit[0].casefold().split())))
         }
+
+    def _upper_dilations(self, text, phrases):
+        """Resolve only the catalog's unspecified technique, after timing and negation."""
+        wires = [
+            (p, a)
+            for p in phrases
+            for a in p.actions
+            if a.action_id == "upper_dilation_wire" and not a.not_done
+        ]
+        if not wires:
+            return
+        wire_sites = {
+            a.span: self._sites(text[slice(*_dilation_span(text, p, a))])
+            for p, a in wires
+        }
+        evidence = {}
+        for p in phrases:
+            for action in p.actions.copy():
+                if (
+                    action.action_id != "upper_dilation_balloon"
+                    or action.alias_flag != "check:variant"
+                    or action.not_done
+                ):
+                    continue
+                span = _dilation_span(text, p, action)
+                if method := _balloon_method(text, phrases, span):
+                    name = (
+                        "upper_dilation_balloon_large"
+                        if method.startswith("pneumatic")
+                        else action.action_id
+                    )
+                    p.actions[p.actions.index(action)] = replace(
+                        action, action_id=name, alias_flag=""
+                    )
+                    continue
+                sites = self._sites(text[slice(*span)])
+                matches = [
+                    key
+                    for key, other in wire_sites.items()
+                    if not sites or not other or sites & other
+                ]
+                if not matches:
+                    # Include the site in the question so it points to the right dilation.
+                    p.actions[p.actions.index(action)] = replace(
+                        action, alias_flag="needs:dilation_technique", span=span
+                    )
+                    continue
+                p.actions.remove(action)
+                nearest = min(matches, key=lambda key: abs(key[0] - action.span[0]))
+                evidence.setdefault(nearest, []).append(
+                    Unmapped(text[slice(*action.span)], action.span)
+                )
+        for p, wire in wires:
+            if markers := evidence.get(wire.span):
+                p.actions[p.actions.index(wire)] = replace(
+                    wire, markers=(*wire.markers, *markers)
+                )
 
     def _context(self, text, phrases):
         if not self.context_pattern:
@@ -547,6 +639,7 @@ class Matcher:
                     result, context=next(iter({"eus", "ercp"} & groups.keys()))
                 )
             _qualify(text, phrases)
+            self._upper_dilations(text, phrases)
             for name, group in groups.items():
                 if name == "egd" and ({"eus", "ercp"} & groups.keys()):
                     for phrase in group:

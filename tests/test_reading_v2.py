@@ -191,6 +191,139 @@ def test_separate_dilations_both_survive(steps):
     assert read("egd", "dilation")[1].actions == {"upper_dilation_balloon"}
 
 
+@pytest.mark.parametrize("wire", ["Savary", "bougie"])
+@pytest.mark.parametrize(
+    "words",
+    [
+        "dilation, {wire} 15 mm",
+        "{wire} 15 mm, dilation",
+        "dilation of a stricture with {wire}",
+        "{wire} with dilation of a stricture",
+        "esophageal dilation using {wire} dilators over a wire",
+        "{wire} dilators over a wire for esophageal dilation",
+        "esophageal dilation and {wire} dilation of the esophagus",
+        "{wire} dilation of the esophagus and esophageal dilation",
+        "dilation of the pylorus, {wire}",
+        "{wire}, dilation of the pylorus",
+    ],
+)
+def test_one_wire_dilation_across_phrases(wire, words):
+    text = "EGD with " + words.format(wire=wire)
+    raw, reading = read(None, text)
+    assert reading.actions == {"upper_dilation_wire"}
+    assert not raw.unmapped and not raw.not_coded and not raw.extra
+    (action,) = [a for a in raw.actions if a.action_id in reading.actions]
+    if "dilators" in text:
+        assert "dilators" in text[slice(*action.span)]
+    if "15 mm" in text:
+        assert [s.text for s in action.size_notes] == ["15 mm"]
+    assert len(coded(text, "egd").lines) == 1
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        "dilation, wire-guided dilation, esophageal dilation",
+        "esophageal dilation, dilation, Savary",
+    ],
+)
+def test_repeated_generic_mentions_stay_linked_to_one_wire_action(steps):
+    raw, reading = read("egd", steps)
+    assert reading.actions == {"upper_dilation_wire"}
+    (wire,) = [a for a in raw.actions if a.action_id in reading.actions]
+    assert {steps[slice(*m.span)] for m in wire.markers} == {
+        "dilation",
+        "esophageal dilation",
+    }
+
+
+@pytest.mark.parametrize("wire", ["Savary", "bougie"])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("joiner", [" and ", " then ", " after "])
+def test_different_sites_require_the_missing_technique(wire, reverse, joiner):
+    steps = [f"{wire} dilation of an esophageal ring", "dilation of the pylorus"]
+    text = "EGD with " + joiner.join(steps[::-1] if reverse else steps)
+    raw, reading = read(None, text)
+    assert reading.actions == {"upper_dilation_wire", "upper_dilation_balloon"}
+    (question,) = [a for a in raw.actions if "needs:dilation_technique" in a.flags]
+    assert question.action_id == "upper_dilation_balloon"
+    assert text[slice(*question.span)] == "dilation of the pylorus"
+    case = coded(text, "egd")
+    assert len(case.lines) == 2
+    assert case.level == "needs" and "needs:dilation_technique" in case.flags
+
+
+@pytest.mark.parametrize("wire", ["Savary", "bougie"])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    "named",
+    [
+        "balloon dilation",
+        "TTS dilation",
+        "CRE balloon dilation",
+        "CRE dilation",
+        "through the scope dilation",
+        "pneumatic dilation",
+        "dilation with balloon",
+        "dilation of the pylorus with a balloon",
+        "dilation of the pylorus using a balloon",
+        "dilation, balloon",
+        "dilation using TTS",
+        "dilation using CRE",
+        "dilation with pneumatic balloon",
+        "dilation through the scope",
+    ],
+)
+def test_explicit_balloon_is_separate_from_wire(wire, reverse, named):
+    steps = [f"{wire} dilation", named]
+    text = "EGD with " + " and ".join(steps[::-1] if reverse else steps)
+    raw, reading = read(None, text)
+    balloon = (
+        "upper_dilation_balloon_large"
+        if "pneumatic" in named
+        else "upper_dilation_balloon"
+    )
+    assert reading.actions == {"upper_dilation_wire", balloon}
+    assert "needs:dilation_technique" not in raw.flags
+    assert len(coded(text, "egd").lines) == 2
+
+
+@pytest.mark.parametrize("wire", ["Savary", "bougie"])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    "other,group",
+    [
+        ("{wire} not used", "not_done"),
+        ("{wire} dilators were not used", "not_done"),
+        ("{wire} not done", "not_done"),
+        ("no {wire}", "not_done"),
+        ("{wire} planned", "planned"),
+        ("prior {wire}", "history"),
+    ],
+)
+def test_only_a_performed_wire_technique_can_explain_a_dilation(
+    wire, reverse, other, group
+):
+    steps = ["esophageal dilation done", other.format(wire=wire)]
+    joiner = " | " if group == "history" else ", "
+    text = "EGD with " + joiner.join(steps[::-1] if reverse else steps)
+    _, reading = read(None, text)
+    assert reading.actions == {"upper_dilation_balloon"}
+    assert getattr(reading, group) == {"upper_dilation_wire"}
+    (line,) = coded(text, "egd").lines
+    assert line.action_ids[0] == "upper_dilation_balloon"
+
+
+@pytest.mark.parametrize("wire", ["Savary", "bougie"])
+@pytest.mark.parametrize(
+    "words", ["{wire} planned, dilation", "dilation, {wire} planned"]
+)
+def test_planned_technique_stays_in_its_clause(wire, words):
+    _, reading = read("egd", words.format(wire=wire))
+    assert reading.actions == {"upper_dilation_balloon"}
+    assert reading.planned == {"upper_dilation_wire"}
+
+
 @pytest.mark.parametrize(
     "phrase,duct",
     [

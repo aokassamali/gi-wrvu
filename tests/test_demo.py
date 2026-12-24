@@ -18,6 +18,7 @@ from giwrvu.extract.matcher import Matcher
 from giwrvu.intake import connect, intake
 from giwrvu.privacy import identifiers
 from giwrvu.refdata.fee_schedule import DATABASE_PATH
+from giwrvu.review import Review, ReviewError
 from giwrvu.web.app import create_app
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -104,6 +105,55 @@ def test_review_still_requires_stent_decisions(practice):
         ).previews
         with connect(path) as db:
             assert required in assess(row, lines, catalog, db).questions
+
+
+def test_review_requires_and_applies_the_technique_for_the_other_site(practice):
+    path, catalog, settings = practice
+    (key,) = intake(
+        "EGD with dilation of the pylorus and bougie dilation of the esophagus",
+        1,
+        "2099-01-12",
+        "egd",
+        database=path,
+        catalog=catalog,
+        settings=settings,
+    ).case_ids
+    service = Review(path, catalog, settings)
+    with pytest.raises(ReviewError):
+        service.change(key, "confirm")
+    with TestClient(create_app(path)) as client:
+        url = f"/review/{key}"
+        page = client.get("/review")
+        card = next(c for c in page.context["cards"] if c["id"] == key)
+        assert card["group"] == "needs"
+        (item,) = card["questions"]
+        assert "pylorus" in item["subject"].phrase
+        assert "Which technique" in page.text and f'{url}/dilation"' in page.text
+        line_id = item["line"]["line_id"]
+        with pytest.raises(ReviewError):
+            service.change(key, "dilation", line_id=line_id, action="upper_biopsy")
+        with pytest.raises(ReviewError):
+            service.change(key, "looks_right", line_id=line_id)
+        answer = client.post(
+            f"{url}/dilation",
+            data={"line_id": line_id, "action": "upper_dilation_gastroduodenal"},
+        )
+        updated = next(c for c in answer.context["cards"] if c["id"] == key)
+        assert not updated["questions"]
+        assert {
+            line["action_id"] for line in updated["lines"] if not line["dropped"]
+        } == {"upper_dilation_wire", "upper_dilation_gastroduodenal"}
+        changed = client.post(f"{url}/change_answer", data={"index": "0"})
+        changed_card = next(c for c in changed.context["cards"] if c["id"] == key)
+        (question,) = changed_card["questions"]
+        assert question["key"] == "needs:dilation_technique"
+        service.change(
+            key,
+            "dilation",
+            line_id=question["line"]["line_id"],
+            action="upper_dilation_balloon",
+        )
+        assert service.change(key, "confirm")
 
 
 @pytest.fixture

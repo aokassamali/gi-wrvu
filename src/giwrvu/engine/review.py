@@ -99,6 +99,15 @@ class Decisions:
             _discard(match.reasons, {"needs:incomplete_exam"})
 
     def _attributes(self, action):
+        technique = self.state.get("dilations", {}).get(action.reference)
+        if technique and "needs:dilation_technique" in action.flags:
+            action = replace(
+                action,
+                action_id=technique,
+                review_id=action.reference,
+                alias_flag="",
+                origin="manual" if technique != action.action_id else action.origin,
+            )
         answers = self.state.get("attributes", {}).get(action.reference, {})
         attrs = action.attrs | answers
         clear = set(action.cleared_flags)

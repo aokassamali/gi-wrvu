@@ -40,6 +40,9 @@ SUFFIX = re.compile(
     r"\s+(?:not (?:attempted|performed|done)|deferred|unsuccessful|failed|attempted|aborted)\b",
     re.IGNORECASE,
 )
+WIRE_UNUSED = re.compile(
+    r"\s+(?:(?:was|were)\s+)?not\s+(?:used|done|performed)\b", re.IGNORECASE
+)
 COLUMN = re.compile(
     r"(?<![^|\n\r])[ \t]*(?:no|yes|n|y)[ \t]*(?=[|\r\n]|$)", re.IGNORECASE
 )
@@ -68,7 +71,20 @@ def plan_spans(text):
                 cut = list(re.finditer(r",|\+|\band\b|\bwith\b", before, re.IGNORECASE))
                 left = start + (cut[-1].end() if cut else 0)
                 left += len(text[left:end]) - len(text[left:end].lstrip())
-            spans.append((left, left + len(text[left:end].rstrip())))
+            right = end
+            # A postpositive plan belongs to its technique. A preceding
+            # plan marker needs explicit evidence that work resumed today.
+            following = re.search(
+                r"(?:,|\band\b)\s*(?:esophageal\s+)?dilation\b(\s+(?:done|performed)\b)?",
+                text[hit.end() : end],
+                re.IGNORECASE,
+            )
+            if following:
+                boundary = hit.end() + following.start()
+                prefix = text[left : boundary if following[1] else hit.start()]
+                if re.search(r"\b(?:savary|bougie)\b", prefix, re.IGNORECASE):
+                    right = boundary
+            spans.append((left, left + len(text[left:right].rstrip())))
         start = end + 1
     return spans
 
@@ -225,6 +241,8 @@ def negate(text, phrase):
         )
         prefix = PREFIX.search(text, start, left)
         suffix = SUFFIX.match(text, right, phrase.end)
+        if a.action_id == "upper_dilation_wire" and not suffix:
+            suffix = WIRE_UNUSED.match(text, right, phrase.end)
         marker = prefix or suffix
         if not marker:
             continue
