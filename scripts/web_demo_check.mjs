@@ -5,7 +5,7 @@ import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
-import {checkTimeouts} from "./web_demo_timeouts.mjs";
+import {checkTimeouts, shouldIgnoreWorkerError} from "./web_demo_timeouts.mjs";
 
 const [address, output, part = "all"] = process.argv.slice(2);
 if (!process.env.CHROME || !address || !output || !["all", "core", "summary", "tour"].includes(part)) {
@@ -63,8 +63,10 @@ function monitor(id, worker) {
   commands.push(send("Runtime.runIfWaitingForDebugger", {}, id));
   // Handle each reply separately so a vanished worker cannot mask another error.
   return Promise.all(commands.map(command => command.catch(error => {
-    if (error.message === "Session with given id not found" &&
-        (detachedSessions.has(id) || closingTabSessions.has(worker.parentSessionId))) return;
+    if (shouldIgnoreWorkerError(error, {
+      detached: detachedSessions.has(id),
+      tabClosed: closingTabSessions.has(worker.parentSessionId),
+    })) return;
     throw error;
   })));
 }
@@ -73,7 +75,7 @@ function receive({id, result, error, method, params, sessionId}) {
   if (id) {
     const job = waiting.get(id);
     waiting.delete(id);
-    if (error) job.reject(new Error(error.message));
+    if (error) job.reject(Object.assign(new Error(error.message), {code: error.code}));
     else job.resolve(result);
   } else if (method === "Target.detachedFromTarget") {
     detachedSessions.add(params.sessionId);

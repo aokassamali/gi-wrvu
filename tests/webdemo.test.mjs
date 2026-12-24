@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {checkTimeouts} from "../scripts/web_demo_timeouts.mjs";
+import {checkTimeouts, shouldIgnoreWorkerError} from "../scripts/web_demo_timeouts.mjs";
 
 test("the browser check scales waits up and reports its actual deadline", t => {
   t.mock.timers.enable({apis: ["setTimeout"]});
@@ -22,6 +22,14 @@ test("invalid time limits fail before launching Chrome", () => {
   for (const value of ["0", "-1", "slow", "1e9"]) {
     assert.throws(() => checkTimeouts(value), /DEMO_CHECK_SECONDS/);
   }
+});
+
+test("only a missing session on a detached worker or closed tab is ignored", () => {
+  const missing = {code: -32001, message: "Session with given id not found."};
+  assert.equal(shouldIgnoreWorkerError(missing, {detached: true}), true);
+  assert.equal(shouldIgnoreWorkerError(missing, {tabClosed: true}), true);
+  assert.equal(shouldIgnoreWorkerError(missing, {}), false);
+  assert.equal(shouldIgnoreWorkerError({...missing, code: -32000}, {detached: true}), false);
 });
 
 // Run the real loading page against a worker whose messages we can delay.

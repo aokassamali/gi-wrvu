@@ -1,5 +1,9 @@
 const defaultSeconds = 57;
 
+export function shouldIgnoreWorkerError(error, {detached = false, tabClosed = false}) {
+  return error.code === -32001 && (detached || tabClosed);
+}
+
 export function checkTimeouts(setting) {
   const seconds = Number(setting || defaultSeconds);
   if (!Number.isFinite(seconds) || seconds <= 0 || seconds * 1000 > 2 ** 31 - 1) {
