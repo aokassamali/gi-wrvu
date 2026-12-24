@@ -1,3 +1,4 @@
+import csv
 import json
 import re
 import shutil
@@ -7,13 +8,102 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from giwrvu.catalog import load_catalog
 from giwrvu.cli import main
+from giwrvu.demo import demo_settings, seed
 from giwrvu.engine.resolve import FLAG_MESSAGES
-from giwrvu.intake import connect
+from giwrvu.engine.review_policy import assess
+from giwrvu.extract.display import displayed
+from giwrvu.extract.matcher import Matcher
+from giwrvu.intake import connect, intake
+from giwrvu.privacy import identifiers
 from giwrvu.refdata.fee_schedule import DATABASE_PATH
 from giwrvu.web.app import create_app
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_demo_cases_pass_identifier_check_and_match_each_step_once():
+    catalog = load_catalog()
+    matcher = Matcher(catalog)
+    with (ROOT / "sample/demo_cases.csv").open(newline="") as source:
+        rows = list(csv.DictReader(source))
+    assert len(rows) == 30
+    # Check the corrected readings and every multi-step entry before defaults.
+    expected = {
+        3: {"ercp_sphincterotomy", "ercp_stone_removal", "ercp_stent_place"},
+        7: {"sig_biopsy"},
+        9: {"ercp_stent_exchange", "ercp_brushing"},
+        15: {"colon_snare", "colon_biopsy"},
+        21: {"upper_dilation_wire"},
+        26: {"ercp_sphincterotomy", "ercp_stone_removal"},
+        27: {"ercp_stent_removal", "ercp_stone_removal"},
+        29: {"sig_snare"},
+    }
+    for number, row in enumerate(rows, 1):
+        assert not identifiers(row["text"]), number
+        raw = matcher.match(row["text"], row["context"])
+        done = displayed(raw, catalog).actions
+        if number in expected:
+            assert done == expected[number], number
+        else:
+            assert len(done) == 1, number
+        assert sum(a.action_id in done for a in raw.actions) == len(done), number
+
+
+@pytest.fixture
+def practice(tmp_path):
+    path = tmp_path / "demo.db"
+    seed(path, synthetic_only=True)
+    _, settings = demo_settings(ROOT, path)
+    return path, load_catalog(), settings
+
+
+def test_sig_practice_credit_includes_the_exam_once(practice):
+    path, catalog, settings = practice
+    for phrase, expected in [("with snare", "sig_snare"), ("normal", "sig_diagnostic")]:
+        (key,) = intake(
+            f"Flexible sigmoidoscopy {phrase}",
+            1,
+            "2099-01-12",
+            "sig",
+            database=path,
+            catalog=catalog,
+            settings=settings,
+        ).case_ids
+        with connect(path) as db:
+            lines = db.execute(
+                "SELECT action_id, wrvu_credited FROM case_lines WHERE case_id=? AND NOT dropped",
+                (key,),
+            )
+            assert [tuple(row) for row in lines] == [(expected, "1.00")]
+
+
+def test_review_still_requires_stent_decisions(practice):
+    path, catalog, settings = practice
+    samples = [
+        ("Colonoscopy with colon stent removal", "needs:unmapped"),
+        (
+            "ERCP with biliary stent removal and metal stent placement",
+            "check:removal_plus_placement",
+        ),
+        (
+            "ERCP, old plastic stent removed, new metal stent placed in the bile duct",
+            "check:removal_plus_placement",
+        ),
+    ]
+    for text, required in samples:
+        ((row, lines),) = intake(
+            text,
+            1,
+            "2099-01-12",
+            database=path,
+            catalog=catalog,
+            settings=settings,
+            preview=True,
+        ).previews
+        with connect(path) as db:
+            assert required in assess(row, lines, catalog, db).questions
 
 
 @pytest.fixture

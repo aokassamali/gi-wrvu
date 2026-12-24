@@ -157,6 +157,13 @@ def _family_bases(case, items, catalog):
     for item in items:
         if item.fee and item.fee.endo_base:
             bases[item.row.family].add(item.fee.endo_base)
+        elif (
+            item.fee
+            and item.fee.release == "SAMPLE"
+            and item.row.action_id == "sig_diagnostic"
+        ):
+            # Flat practice prices have no endoscopic base, including in older demos.
+            bases[item.row.family].add(item.row.code)
     for variants in catalog.actions.values():
         for row in variants:
             if "family base" in row.notes.lower() and row.family not in bases:

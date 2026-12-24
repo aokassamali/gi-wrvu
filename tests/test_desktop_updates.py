@@ -46,6 +46,20 @@ def test_install_does_not_extract_traversal_or_tables(tmp_path, name):
     assert not (tmp_path / "escape").exists()
 
 
+@pytest.mark.parametrize(
+    "commit", ["f" * n for n in (39, 40, 41, 63, 64, 65)] + ["G" * 40, "A" * 64]
+)
+def test_release_archive_requires_a_full_git_object_id(tmp_path, commit):
+    archive = tmp_path / "release.tar.gz"
+    with tarfile.open(archive, "w:gz", pax_headers={"comment": commit}) as package:
+        package.addfile(tarfile.TarInfo("project/uv.lock"))
+    if commit in ("f" * 40, "f" * 64):
+        assert unpack(archive, tmp_path / "new") == commit
+    else:
+        with pytest.raises(ValueError, match="Missing release identity"):
+            unpack(archive, tmp_path / "new")
+
+
 def test_launch_bundle_uses_local_paths_and_icon():
     from giwrvu.desktop.install import applet, icon
 

@@ -20,6 +20,7 @@ from nacl.public import PrivateKey, SealedBox
 from giwrvu import feedback_check, labels, usage
 from giwrvu.desktop import messages
 from giwrvu.desktop.sharing import RECIPIENT, REPOSITORY
+from giwrvu.desktop.updates import GIT_OBJECT_ID
 from giwrvu.privacy import identifiers
 from giwrvu.settings import FeedbackCheck, load_settings
 
@@ -82,6 +83,22 @@ def github(path):
     return json.loads(result.stdout)
 
 
+class DeliveryError(ValueError):
+    """An incoming file could not be read or verified."""
+
+
+def _login_failed(error):
+    if not isinstance(error, subprocess.CalledProcessError):
+        return False
+    if error.returncode == 4:  # GitHub CLI requires authentication.
+        return True
+    try:
+        response = json.loads(error.stdout or b"{}")
+    except (TypeError, ValueError):
+        return False
+    return isinstance(response, dict) and response.get("status") in (401, "401")
+
+
 def incoming(seen):
     repo = github("")
     if repo["private"] is not True or repo["full_name"] != REPOSITORY:
@@ -97,15 +114,19 @@ def incoming(seen):
             r"incoming/[0-9a-f]{32}\.sealed", item["path"]
         ):
             continue
-        sha = item["sha"]
-        if sha in seen:
-            continue
-        if not re.fullmatch(r"[0-9a-f]{40}", sha) or item["size"] > 8_000_000:
-            raise ValueError
-        blob = github("/git/blobs/" + sha)
-        if blob["encoding"] != "base64" or blob["sha"] != sha:
-            raise ValueError
-        yield sha, base64.b64decode(blob["content"])
+        try:
+            sha = item["sha"]
+            if not GIT_OBJECT_ID.fullmatch(sha) or item["size"] > 8_000_000:
+                raise ValueError
+            if sha in seen:
+                continue
+            blob = github("/git/blobs/" + sha)
+            if blob["encoding"] != "base64" or blob["sha"] != sha:
+                raise ValueError
+            sealed = base64.b64decode(blob["content"])
+        except Exception as exc:
+            raise DeliveryError from exc
+        yield sha, sealed
 
 
 def ingest(db, row):
@@ -295,8 +316,10 @@ def _receive(root, folder, db, *, counts_only):
     seen = {r[0] for r in db.execute("SELECT sha FROM received")}
     before = db.execute("SELECT coalesce(max(rowid),0) FROM phrases").fetchone()[0]
     interrupted = False
+    problem = "Could not open the private key."
     try:
         box = SealedBox(read_key(root))
+        problem = "Could not read the private repository."
         for sha, sealed in incoming(seen):
             try:
                 added, new_report, new_message, new_usage = _delivery(
@@ -305,17 +328,24 @@ def _receive(root, folder, db, *, counts_only):
             except Exception:  # noqa: BLE001 - Never display untrusted plaintext or exception values.
                 failed += 1
                 continue
+            seen.add(sha)
             reports += new_report
             rows.extend(added)
             message_count += new_message
             usage_count += new_usage
-    except Exception:  # noqa: BLE001 - key and remote errors may include sensitive text
+    except Exception as error:  # noqa: BLE001 - Never print key or remote errors.
         interrupted = True
-        print("Pull failed. Check the private key and GitHub login.", file=sys.stderr)
+        if isinstance(error, DeliveryError):
+            problem = "Could not read a delivery."
+            error = error.__cause__
+        if _login_failed(error):
+            problem = "Check your GitHub login."
+        print("Pull failed.", problem, file=sys.stderr)
     phrases = db.execute("SELECT * FROM phrases WHERE rowid>?", (before,)).fetchall()
     summary(rows, phrases, reports, message_count, usage_count, counts_only=counts_only)
     if failed:
-        print(f"Could not open {failed} deliveries. Kept for retry.", file=sys.stderr)
+        noun = "delivery" if failed == 1 else "deliveries"
+        print(f"Could not open {failed} {noun}. Kept for retry.", file=sys.stderr)
     return {
         "cases": len(rows),
         "phrases": len(phrases),
@@ -373,13 +403,13 @@ def command(root, task, *, show_case=False):
                 )
             return 0
         return pull(root, check=task == "check")
-    except FileExistsError:
-        print("Key or pin already exists. Nothing overwritten.", file=sys.stderr)
-    except Exception:  # noqa: BLE001 - Leave credentials and local data out of errors.
-        print(
-            "Check your local private key, GitHub login and private repository.",
-            file=sys.stderr,
-        )
+    except Exception as error:  # noqa: BLE001 - Keep local file details private.
+        if task == "keygen" and isinstance(error, FileExistsError):
+            print("Key or pin already exists. Nothing overwritten.", file=sys.stderr)
+        elif task == "keygen":
+            print("Could not create the private key.", file=sys.stderr)
+        else:
+            print("Could not use the local inbox.", file=sys.stderr)
     finally:
         os.umask(mask)
     return 1

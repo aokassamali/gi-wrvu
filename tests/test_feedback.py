@@ -5,6 +5,7 @@ import io
 import json
 import os
 import sqlite3
+import subprocess
 from datetime import UTC, datetime, timedelta
 from zipfile import ZipFile
 
@@ -321,8 +322,6 @@ def test_unconfirmed_and_confirmed_csv_from_settings(work, monkeypatch):  # noqa
 
 
 def test_key_tripwire_rejects_renamed_key_without_echoing_it(tmp_path, channel):
-    import subprocess
-
     from giwrvu.settings import PROJECT_ROOT
 
     owner, _ = channel
@@ -405,12 +404,13 @@ def test_work_continues_and_last_minute_cancellation(appdir, monkeypatch, cancel
     assert calls == ["GET"]
 
 
-def test_pull_only_reads_expected_sealed_files_and_rejects_tampering(
-    channel, monkeypatch, capsys
-):
-    owner, _ = channel
-    sha = "a" * 40
-    sealed = sharing.seal(b"[]")
+def mock_inbox(monkeypatch, sha, sealed):
+    downloads = []
+    blob = {
+        "encoding": "base64",
+        "sha": sha,
+        "content": base64.b64encode(sealed).decode(),
+    }
 
     def incoming(path):
         if not path:
@@ -435,20 +435,108 @@ def test_pull_only_reads_expected_sealed_files_and_rejects_tampering(
                 ],
             }
         assert path == "/git/blobs/" + sha
-        return {
-            "encoding": "base64",
-            "sha": sha,
-            "content": base64.b64encode(sealed).decode(),
-        }
+        downloads.append(sha)
+        return blob
 
     monkeypatch.setattr(feedback, "github", incoming)
+    return downloads, blob
+
+
+@pytest.mark.parametrize("length,first", [(40, "pull"), (64, "check")])
+def test_pull_only_reads_expected_sealed_files_and_rejects_tampering(
+    channel, monkeypatch, capsys, length, first
+):
+    owner, _ = channel
+    sha = "a" * length
+    report = io.BytesIO()
+    with ZipFile(report, "w") as archive:
+        archive.writestr("report.json", "{}")
+    sealed = sharing.seal(report.getvalue())
+    downloads, blob = mock_inbox(monkeypatch, sha, sealed)
+    monkeypatch.setattr(feedback.feedback_check, "notify", lambda _: True)
     assert list(feedback.incoming({sha})) == []
-    original = sealed
-    sealed = original[:-1] + bytes([original[-1] ^ 1])
+    original = blob["content"]
+    blob["content"] = base64.b64encode(sealed[:-1] + bytes([sealed[-1] ^ 1])).decode()
     assert main(["feedback", "pull"], root=owner) == 1
     assert "Kept for retry" in capsys.readouterr().err
-    sealed = original
-    assert main(["feedback", "pull"], root=owner) == 0
+    blob["content"] = original
+    downloads.clear()
+    for task, count in [(first, 1), ("check", 0), ("pull", 0)]:
+        assert main(["feedback", task], root=owner) == 0
+        assert f"New problem reports {count}" in capsys.readouterr().out
+    assert downloads == [sha]
+    with feedback.inbox(feedback.directory(owner)) as db:
+        assert db.execute("SELECT sha FROM received").fetchall() == [(sha,)]
+
+
+@pytest.mark.parametrize(
+    "sha",
+    ["a" * n for n in (0, 39, 41, 52, 63, 65)] + ["A" * 40, "g" * 64, "0" * 40 + "\n"],
+)
+def test_invalid_object_id_blocks_download(channel, monkeypatch, capsys, sha):
+    owner, _ = channel
+    downloads, _ = mock_inbox(monkeypatch, sha, sharing.seal(b"[]"))
+    assert main(["feedback", "pull"], root=owner) == 1
+    assert not downloads
+    assert "delivery" in capsys.readouterr().err.lower()
+
+
+@pytest.mark.parametrize(
+    "step", ["private key", "GitHub login", "repository", "delivery"]
+)
+def test_pull_names_only_the_failed_step(channel, monkeypatch, capsys, step):
+    owner, _ = channel
+    secret = "local-error-detail"
+
+    def fail(*args, **kwargs):
+        if step == "GitHub login":
+            raise subprocess.CalledProcessError(4, secret, stderr=secret)
+        raise OSError(secret)
+
+    if step == "private key":
+        monkeypatch.setattr(feedback, "read_key", fail)
+    elif step == "delivery":
+        _, blob = mock_inbox(monkeypatch, "b" * 40, sharing.seal(b"[]"))
+        blob["sha"] = secret
+    else:
+        monkeypatch.setattr(feedback, "github", fail)
+    assert main(["feedback", "pull"], root=owner) == 1
+    output = capsys.readouterr()
+    assert secret not in output.err + output.out
+    for name in ("private key", "GitHub login", "repository", "delivery"):
+        assert (name in output.err) == (name == step)
+
+
+@pytest.mark.parametrize("status,step", [(401, "GitHub login"), (404, "repository")])
+def test_github_error_status_is_reported_without_response_text(
+    channel, monkeypatch, capsys, status, step
+):
+    owner, _ = channel
+
+    def fail(*args, **kwargs):
+        output = json.dumps({"message": "hidden-detail", "status": str(status)})
+        raise subprocess.CalledProcessError(
+            1, "gh", output=output, stderr="hidden-detail"
+        )
+
+    monkeypatch.setattr(subprocess, "run", fail)
+    assert main(["feedback", "check"], root=owner) == 1
+    output = capsys.readouterr()
+    assert step in output.err
+    assert "hidden-detail" not in output.err + output.out
+
+
+def test_inbox_setup_failure_is_separate_from_github(channel, monkeypatch, capsys):
+    owner, _ = channel
+
+    def fail(folder):
+        raise OSError("local-error-detail")
+
+    monkeypatch.setattr(feedback, "inbox", fail)
+    assert main(["feedback", "pull"], root=owner) == 1
+    output = capsys.readouterr()
+    assert "local inbox" in output.err and "GitHub" not in output.err
+    assert "local-error-detail" not in output.err + output.out
 
 
 def test_newly_remembered_phrase_and_legacy_marker(work):  # noqa: F811
