@@ -1,10 +1,10 @@
-{% from "forms.html" import post, pick, variant, options, entry, about, targets, heading with context %}
+{% import "review_parts.html" as parts with context %}
 {% if partial %}<span id="pending" class="count" hx-swap-oob="true" aria-label="{{ pending }} flagged cases">{{ pending or '' }}</span>{% endif %}
-<div id="queue" data-move="{{ move }}"{% if focus %} data-focus="case-{{ focus }}"{% endif %}{% if waiting %} data-reading="/review?case_id={{ selected.latest }}"{% endif %}>
+<div id="queue" data-move="{{ move }}"{% if focus %} data-focus="case-{{ focus }}"{% endif %}{% if waiting %} data-reading="{{ parts.reading_url() }}"{% endif %}>
   <div class="review-top">
     {% if sharing_overdue %}<p role="status">No cases shared in 14 days. <a href="/settings#sharing">Check Sharing</a></p>{% endif %}
     <div class="review-title">
-      <h1>{% if practice_card %}Practice case{% elif not cards %}Review{% elif remaining %}{{ remaining }} case{{ 's' if remaining != 1 }} to review{% else %}All caught up{% endif %}</h1>
+      <h1>{{ parts.title() }}</h1>
       {% if cards %}<a class="month-credit" href="/month?month={{ month }}">{{ month_total }} confirmed this month</a>{% endif %}
     </div>
     {% if cards %}
@@ -39,41 +39,19 @@
   {% elif not remaining %}
     <div class="panel all-done">Everything you added is confirmed and counted. <a href="/month?month={{ month }}">View Month</a></div>
   {% endif %}
-  {% for key, label in groups.items() if counts[key] and (not practice_card or key==practice_card.group) and (not tour or tour.step!=6 or key=="clear") %}
-    {% if key=="clear" and not practice_card %}
-      <div class="ready-group" id="ready-group">
-        <h2>{{ counts[key] }} case{{ 's are' if counts[key]!=1 else ' is' }} ready</h2>
-        {% if ready %}
-        <form method="post" action="/review/{{ selected.latest }}/confirm_clear" hx-post="/review/{{ selected.latest }}/confirm_clear" hx-target="#queue" hx-swap="outerHTML">
-          <input type="hidden" name="expected" value="{{ ready }}">
-          <button>Confirm all {{ ready }}</button>
-        </form>
-        {% endif %}
-      </div>
+  {% for key, label in groups.items() if (counts[key] or (waiting and key in levels)) and (not practice_card or key==practice_card.group) and (not tour or tour.step!=6 or key=="clear") %}
+    {% if key!="confirmed" %}<div data-review-group="{{ key }}">{% endif %}
+    {% if key=="clear" and counts[key] and not practice_card %}
+      {{ parts.ready_group() }}
     {% elif key=="review_later" %}<h2>Set aside · {{ counts[key] }}</h2>
     {% elif key=="confirmed" %}
       <details class="confirmed-group"{% if opened and cards|selectattr('id','equalto',opened)|selectattr('status','equalto','confirmed')|list %} open{% endif %}>
       <summary>Confirmed · {{ counts[key] }}</summary>
     {% endif %}
     {% for card in cards if card.group==key and (not practice_card or card.id==practice_card.id) %}
-      <section class="card {{ card.level }}" id="case-{{ card.id }}" tabindex="-1" aria-label="Case {{ card.number }}"
-        {% if desktop and not desktop.usage.disabled and card.status!="confirmed" %}data-shown="/review/{{ card.id }}/shown"{% endif %}>
-        <details class="compact" name="open-case"{% if opened == card.id %} open{% endif %}>
-          <summary class="case-title">
-            <span class="case-type">{{ card.family }}</span>
-            <span class="summary-text">{{ card.raw }}</span>
-            <span class="level {{ card.level }}">{% if key=="confirmed" %}Confirmed{% elif key=="review_later" %}Set aside{% elif card.waiting %}Comparing…{% elif card.needs %}{{ card.needs }} question{{ 's' if card.needs!=1 }}{% elif key=="check" %}Take a look{% else %}{{ card.codes }} · {{ card.total|replace(" wRVU","") }}{% endif %}</span>
-          </summary>
-          {% include "review_case.html" %}
-        </details>
-        {% if key=="clear" and not card.waiting %}
-          {% call post(card,"confirm",css="quick-confirm") %}
-            <button class="link" aria-label="Confirm case {{ card.number }}">Confirm</button>
-          {% endcall %}
-        {% endif %}
-      </section>
+      {{ parts.review_card(card) }}
     {% endfor %}
-    {% if key=="confirmed" %}</details>{% endif %}
+    {% if key=="confirmed" %}</details>{% else %}</div>{% endif %}
   {% endfor %}
   {% if cards %}
   <div class="day-info">

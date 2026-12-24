@@ -1,0 +1,40 @@
+{% from "forms.html" import post, pick, variant, options, entry, about, targets, heading with context %}
+
+{% macro reading_url() -%}
+{% if waiting %}/review/readings?case_id={{ selected.latest }}{% for card in cards if card.waiting %}&amp;waiting={{ card.id }}{% endfor %}{% endif %}
+{%- endmacro %}
+
+{% macro title() -%}
+{% if practice_card %}Practice case{% elif not cards %}Review{% elif remaining %}{{ remaining }} case{{ 's' if remaining != 1 }} to review{% else %}All caught up{% endif %}
+{%- endmacro %}
+
+{% macro ready_group() %}
+<div class="ready-group" id="ready-group">
+  <h2>{{ counts["clear"] }} case{{ 's are' if counts["clear"]!=1 else ' is' }} ready</h2>
+  {% if ready %}
+  <form method="post" action="/review/{{ selected.latest }}/confirm_clear" hx-post="/review/{{ selected.latest }}/confirm_clear" hx-target="#queue" hx-swap="outerHTML">
+    <input type="hidden" name="expected" value="{{ ready }}">
+    <button>Confirm all {{ ready }}</button>
+  </form>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{% macro review_card(card) %}
+<section class="card {{ card.level }}" id="case-{{ card.id }}" tabindex="-1" data-group="{{ card.group }}" aria-label="Case {{ card.number }}"
+  {% if desktop and not desktop.usage.disabled and card.status!="confirmed" %}data-shown="/review/{{ card.id }}/shown"{% endif %}>
+  <details class="compact" name="open-case"{% if opened == card.id %} open{% endif %}>
+    <summary class="case-title">
+      <span class="case-type">{{ card.family }}</span>
+      <span class="summary-text">{{ card.raw }}</span>
+      <span class="level {{ card.level }}">{% if card.group=="confirmed" %}Confirmed{% elif card.group=="review_later" %}Set aside{% elif card.waiting %}Loading…{% elif card.needs %}{{ card.needs }} question{{ 's' if card.needs!=1 }}{% elif card.group=="check" %}Take a look{% else %}{{ card.codes }} · {{ card.total|replace(" wRVU","") }}{% endif %}</span>
+    </summary>
+    {% include "review_case.html" %}
+  </details>
+  {% if card.group=="clear" and not card.waiting %}
+    {% call post(card,"confirm",css="quick-confirm") %}
+      <button class="link" aria-label="Confirm case {{ card.number }}">Confirm</button>
+    {% endcall %}
+  {% endif %}
+</section>
+{% endmacro %}

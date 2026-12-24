@@ -1,0 +1,8 @@
+{% import "review_parts.html" as parts with context %}
+<span id="pending" class="count" aria-label="{{ pending }} flagged cases">{{ pending or '' }}</span>
+<h1 data-reading="{{ parts.reading_url() }}">{{ parts.title() }}</h1>
+{% if counts["clear"] and not practice_card %}{{ parts.ready_group() }}{% endif %}
+{% if tour and tour.step==6 %}{% include "tour_ready.html" %}{% endif %}
+{% for card in finished if (not practice_card or card.id==tour.target) and (not tour or tour.step!=6 or card.group=="clear") %}
+  {{ parts.review_card(card) }}
+{% endfor %}

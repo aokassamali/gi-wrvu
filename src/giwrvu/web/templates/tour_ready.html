@@ -1,0 +1,9 @@
+<p id="tour-ready">
+  {% if ready %}
+    Find <a href="#ready-group">the ready cases</a>. Choose <strong>Confirm all {{ ready }}</strong> to count them together.
+  {% elif waiting %}
+    Loading…
+  {% else %}
+    You already confirmed the ready cases. Choose <strong>Skip this step</strong> to continue.
+  {% endif %}
+</p>

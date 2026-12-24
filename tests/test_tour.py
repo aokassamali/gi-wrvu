@@ -1,11 +1,15 @@
-"""Walk the real practice forms with plain HTTP, including the Mac restart."""
+"""Walk the real practice forms with plain HTTP, including the two installed apps."""
 
-import json
+import asyncio
 import re
 from html import unescape
+from threading import Event
+from unittest.mock import AsyncMock, Mock
 
+import pytest
 from fastapi.testclient import TestClient
 from test_desktop_web import appdir  # noqa: F401
+from test_web import form
 
 from giwrvu.desktop.preview import preview
 from giwrvu.desktop.server import session
@@ -150,47 +154,214 @@ def test_preview_skip_back_resume_and_reset(tmp_path):
         assert page.url.path == "/review" and 'id="tour"' not in page.text
 
 
-def test_installed_start_and_end_use_demo_restart_and_never_write_real_log(appdir):  # noqa: F811
-    home = appdir.home
+def test_tour_waits_for_its_practice_card_without_opening_another(tmp_path):
+    with TestClient(preview(tmp_path)) as web:
+        web.post("/desktop/later")
+        start(web)
+        web.post("/tour/skip")
+        with connect(tmp_path / "demo/demo.sqlite3") as db:
+            db.execute(
+                "UPDATE case_readings SET reader_state='pending' WHERE case_id=7"
+            )
+        page = web.post("/tour/next")
+        stage(page, 3)
+        assert page.context["opened"] is None and "Loading…" in page.text
+        assert re.findall(r'id="case-(\d+)"', page.text) == ["7"]
+        with connect(tmp_path / "demo/demo.sqlite3") as db:
+            db.execute(
+                "UPDATE case_readings SET reader_state='unavailable' WHERE case_id=7"
+            )
+        update = web.get("/review/readings?case_id=10&waiting=7")
+        assert "Same lesion" in update.text and "Loading…" not in update.text
+        assert 'name="open-case" open' not in update.text
+        assert 'id="queue"' not in update.text and "Confirm all" not in update.text
+        stage(web.get("/review"), 3)
 
-    def state(**options):
-        return Desktop(appdir, home, options, lambda: None)
 
-    with TestClient(session(state(demo=True))) as web:
-        web.post("/review/7/later", data={"reason": "parked"})
-        web.post("/review/1/confirm")
-    with TestClient(session(state())) as web:
-        assert "Start tour" in web.get("/review").text
-        web.post("/tour/dismiss")
-        assert "Start tour" not in web.get("/review").text
-        assert "Start tour" in web.get("/help").text
-        assert web.post("/tour/reset").status_code == 403
-        assert start(web, "/review?case_id=1").is_success
-    request = json.loads((home / "request.json").read_text())
-    assert request["operation"] == "demo" and request["tour"] == "start"
-    before = appdir.db.read_bytes()
-    log = (home / "logs/usage.sqlite3").read_bytes()
-    with TestClient(session(state(demo=True, **request))) as web:
-        page = web.get("/")
-        page = add(web, page)
-        stage(page, 2)
-        stage(web.post("/tour/reset"), 1)
-        assert appdir.db.read_bytes() == before
-        assert len(web.get("/review").context["cards"]) == 10
-        assert web.post("/tour/end").is_success
-    assert log == (home / "logs/usage.sqlite3").read_bytes()
-    request = json.loads((home / "request.json").read_text())
-    assert (
-        request["operation"] == "demo" and request["return_to"] == "/review?case_id=1"
+LOG = "http://127.0.0.1:8101"
+DEMO = "http://127.0.0.1:8102"
+
+
+def destination(response):
+    # Both pages restrict form submissions to their own origin. Follow the
+    # subsequent same-tab navigation as a browser would.
+    assert response.is_success
+    assert "form-action 'self'" in response.headers["content-security-policy"]
+    return unescape(
+        re.search(r'<meta http-equiv="refresh" content="0;url=([^"]+)"', response.text)[
+            1
+        ]
     )
-    with TestClient(session(state(**request))) as web:
-        assert web.get("/", headers={"X-GI-Probe": "1"}).is_success
-        page = web.get("/")
-        assert page.url.path == "/review" and page.url.query == b"case_id=1"
-        assert "Start tour" not in page.text
-        assert web.get("/").url.query == b""
-    with connect(home / "demo/demo.sqlite3") as db:
+
+
+@pytest.fixture
+def installed(appdir, monkeypatch):  # noqa: F811
+    # Exercise Uvicorn startup and shutdown, replacing only the listening socket.
+    listener = Mock(wait_closed=AsyncMock())
+    listener.sockets = [Mock()]
+    listener.sockets[0].getsockname.return_value = ("127.0.0.1", 8102)
+    bind = AsyncMock(return_value=listener)
+    monkeypatch.setattr(asyncio.BaseEventLoop, "create_server", bind)
+    quit_request = Mock()
+    state = Desktop(appdir, appdir.home, {"demo": False}, quit_request)
+    with TestClient(session(state), base_url=LOG) as web:
+        assert not (appdir.home / "demo").exists()
+        bind.assert_not_called()
+        yield web, state
+        quit_request.assert_not_called()
+        assert not state.quitting and not (appdir.home / "request.json").exists()
+    bind.assert_awaited_once()
+    assert (
+        bind.call_args.kwargs["host"] == "127.0.0.1"
+        and bind.call_args.kwargs["port"] == 0
+    )
+    listener.close.assert_called_once()
+    listener.wait_closed.assert_awaited_once()
+    assert (
+        web.app.state.reader.stopped
+        and state.demo_server.server.config.app.state.reader.stopped
+    )
+
+
+def test_installed_tour_uses_the_same_demo_and_returns_to_the_original_page(installed):
+    web, state = installed
+    assert "Start tour" in web.get("/review").text
+    web.post("/tour/dismiss")
+    assert "Start tour" not in web.get("/review").text
+    assert "Start tour" in web.get("/help").text
+    assert web.post("/tour/reset").status_code == 403
+    assert destination(web.post("/desktop/demo")) == DEMO + "/review"
+    demo = TestClient(state.demo_server.server.config.app, base_url=DEMO)
+    demo.post("/review/7/later", data={"reason": "parked"})
+    demo.post("/review/1/confirm")
+    origin = "/review?case_id=1&move=open"
+    state.usage.wait()
+    before = state.store.db.read_bytes(), state.usage.path.read_bytes()
+    assert destination(start(web, origin)) == DEMO + "/add"
+    page = demo.get("/add")
+    assert "Back to my log" in page.text
+    page = add(demo, page)
+    stage(page, 2)
+    stage(demo.post("/tour/reset"), 1)
+    assert len(demo.get("/review").context["cards"]) == 10
+    assert destination(demo.post("/tour/end")) == LOG + origin
+    assert before == (state.store.db.read_bytes(), state.usage.path.read_bytes())
+    assert "Continue tour" in web.get("/help").text
+    assert (
+        destination(web.post("/tour/resume", data={"return_to": "/help"}))
+        == DEMO + "/add"
+    )
+    for _ in range(7):
+        demo.post("/tour/skip")
+    demo.get("/help")
+    assert "Leave demo" in stage(demo.get("/feedback"), 8)
+    assert destination(demo.post("/tour/end")) == LOG + "/help"
+    assert "Continue tour" not in web.get("/help").text
+    with connect(state.store.home / "demo/demo.sqlite3") as db:
         assert not db.execute("SELECT 1 FROM cases WHERE status!='draft'").fetchone()
+
+
+def test_demo_beside_running_log_isolates_same_id_posts_and_background_work(installed):
+    web, state = installed
+    started, finish = Event(), Event()
+
+    def read(*args):
+        started.set()
+        finish.wait(10)
+
+    reader = web.app.state.reader
+    reader.injected = Mock(version="a" * 64, read=read)
+    sharing = state.sharing
+    try:
+        web.post("/add", data=form("colonoscopy"))
+        assert started.wait(2)
+        for path in ("/setup", "/settings"):
+            page = web.get(path)
+            assert (
+                f'name="return_to" value="{path}"'
+                in page.text.split('action="/desktop/demo"')[1].split("</form>")[0]
+            )
+        with state.medicare.lock:
+            enter = web.post(
+                "/desktop/demo", data={"return_to": "/settings?saved=contract"}
+            )
+            assert destination(enter) == DEMO + "/review"
+            assert not state.medicare.stopping.is_set()
+        assert not reader.stopped and not state.quitting
+        assert state.store.usage is state.usage and state.sharing is sharing
+        demo = TestClient(state.demo_server.server.config.app, base_url=DEMO)
+        other = demo.app.state.desktop
+        assert other.store.db == state.store.home / "demo/demo.sqlite3"
+        assert other.store.db == demo.app.state.reader.database
+        assert other.demo and other.usage.disabled and other.messages.disabled
+        assert other.sharing.preview and not hasattr(other, "medicare")
+        assert not other.can_check_updates()
+        for path in (
+            "/review",
+            "/settings",
+            "/add",
+            "/help",
+            "/month/print?month=2099-01",
+        ):
+            page = demo.get(path)
+            assert "Demo. Made-up cases. Your own log is not changed." in page.text
+            assert "Back to my log" in page.text
+        assert "Back to my log" not in web.get("/review").text
+        assert web.get("/open").url.path == "/setup"
+        for client, foreign in ((web, DEMO), (demo, LOG)):
+            assert (
+                client.get("/review", headers={"Host": "untrusted.test"}).status_code
+                == 400
+            )
+            assert (
+                client.post(
+                    "/review/1/note",
+                    data={"note": "wrong"},
+                    headers={"Origin": foreign},
+                ).status_code
+                == 403
+            )
+        assert web.post(
+            "/review/1/note", data={"note": "local"}, headers={"Origin": LOG}
+        ).is_success
+        assert demo.post(
+            "/review/1/note", data={"note": "practice"}, headers={"Origin": DEMO}
+        ).is_success
+        assert web.get("/review").context["cards"][0]["note"] == "local"
+        with connect(state.store.home / "demo/demo.sqlite3") as db:
+            assert (
+                db.execute("SELECT note FROM cases WHERE case_id=1").fetchone()[0]
+                == "practice"
+            )
+        assert demo.post("/sharing/consent", data={"choice": "on"}).status_code == 403
+        assert (
+            destination(demo.post("/desktop/demo")) == LOG + "/settings?saved=contract"
+        )
+        assert (
+            destination(
+                web.post("/desktop/demo", data={"return_to": "//elsewhere.test"})
+            )
+            == DEMO + "/review"
+        )
+        assert destination(demo.post("/desktop/demo")) == LOG + "/"
+        with connect(state.store.db) as db:
+            assert (
+                db.execute("SELECT reader_state FROM case_readings").fetchone()[0]
+                == "pending"
+            )
+    finally:
+        finish.set()
+    reader.drain()
+    assert not web.get("/review").context["waiting"]
+
+
+def test_tour_can_start_the_demo_and_the_banner_returns_to_setup(installed):
+    web, state = installed
+    assert destination(start(web, "/setup")) == DEMO + "/add"
+    demo = TestClient(state.demo_server.server.config.app, base_url=DEMO)
+    stage(demo.get("/add"), 1)
+    assert destination(demo.post("/desktop/demo")) == LOG + "/setup"
+    assert "Continue tour" in web.get("/help").text
 
 
 def test_new_practice_log_clears_undo_without_resetting_the_other_log(tmp_path):

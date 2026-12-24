@@ -145,7 +145,7 @@ def practice(store, *, reset=False):
     if (
         folder.is_symlink()
         or database.is_symlink()
-        or (database.exists() and database.samefile(store.db))
+        or (database.exists() and database.stat().st_nlink > 1)
     ):
         raise ValueError("Use a separate demo database.")
     if database.exists() and not reset:

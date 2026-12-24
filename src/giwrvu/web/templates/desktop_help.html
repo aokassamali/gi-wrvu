@@ -4,7 +4,10 @@
   <div class="fields">{% for label,value in support.checks.items() %}<span>{{ label }} · <strong>{{ value }}</strong></span>{% endfor %}</div>
   <div class="bar">
     <form action="/desktop/setup" method="post"><button name="step" value="1">Open setup</button></form>
-    <form action="/desktop/demo" method="post"><button>Try demo</button></form>
+    <form action="/desktop/demo" method="post">
+      <input type="hidden" name="return_to" value="{{ return_to }}">
+      <button>Try demo</button>
+    </form>
   </div>
 </div>
 <h2 class="group" id="feedback">My feedback</h2>

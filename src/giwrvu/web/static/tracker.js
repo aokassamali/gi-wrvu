@@ -347,8 +347,7 @@ function activateQueue() {
   if (!queue) return;
   reviewTop.disconnect();
   reviewTop.observe(queue.querySelector(".review-top"));
-  // The live region stays outside the swapped queue. Reader polling can
-  // replace the entire form without causing another announcement.
+  // The live region stays outside the swapped queue.
   const undo = queue.querySelector(".undo");
   const token = undo?.elements.undo.value;
   if (token !== announcedUndo) {
@@ -362,7 +361,7 @@ function activateQueue() {
     fold.open = false;
   }
   if (document.getElementById("tour")) {
-    const more = queue.querySelector("[data-tour-reset]");
+    const more = queue.querySelector(".compact[open] [data-tour-reset]");
     if (more) showPanel(more.closest(".card"), "more", false, false);
     return;
   }
@@ -417,26 +416,126 @@ document.addEventListener("htmx:afterSettle", event => {
   }
 });
 
-// Only poll while inference is pending. Leave unsaved edits and selections alone.
+// Only the finished card changes. An action that replaces the queue also
+// invalidates any response or deferred card belonging to the previous queue.
+function finishReading(queue, card) {
+  if (!queue.isConnected) return;
+  const old = queue.querySelector("#" + card.id);
+  const open = old?.querySelector(".compact[open]");
+  const selection = window.getSelection();
+  const selected = old && !selection.isCollapsed && selection.containsNode(old, true);
+  if (!open && selected) {
+    document.addEventListener("selectionchange", () => finishReading(queue, card), {once: true});
+    return;
+  }
+  if (old) old.querySelector(".case-title .level").replaceWith(card.querySelector(".case-title .level"));
+  if (open) {
+    const notice = open.querySelector(".reading-finished");
+    open.addEventListener("toggle", function closed() {
+      if (open.open) return;
+      open.removeEventListener("toggle", closed);
+      if (!queue.isConnected) return;
+      // Show result replaces the notice. Closing without clicking it also applies the result.
+      if (notice.isConnected) updateReading(old, card);
+      moveReading(queue, old, card.dataset.group);
+    });
+    const panel = open.querySelector('[data-toggle][aria-expanded="true"], .look[open], .ask details[open]');
+    const field = open.querySelector(":is(input, textarea, select, [contenteditable]):focus");
+    if (selected || panel || field) {
+      open.querySelector("[data-loading]").hidden = true;
+      notice.hidden = false;
+      notice.querySelector("button").addEventListener("click", () => updateReading(old, card), {once: true});
+      return;
+    }
+  } else {
+    moveReading(queue, old || card, card.dataset.group);
+  }
+  updateReading(old, card);
+}
+
+function updateReading(old, card) {
+  const focused = old?.querySelector("button:focus");
+  for (const field of card.querySelectorAll("[hx-preserve]")) {
+    const saved = old?.querySelector("#" + field.id);
+    if (saved) field.replaceWith(saved);
+  }
+  lightQuestion(card);
+  for (const fold of card.querySelectorAll(".included[data-editable]")) fold.open = false;
+  // Keep the native disclosure and its summary, including keyboard focus.
+  if (old) {
+    old.className = card.className;
+    // The note may have been saved after the result arrived.
+    card.querySelector(".private-note").replaceWith(old.querySelector(".private-note"));
+    for (const part of [".case-body", ".case-actions", ".case-more"]) {
+      old.querySelector(part).replaceWith(card.querySelector(part));
+    }
+    const confirm = card.querySelector(".quick-confirm");
+    if (confirm) old.append(confirm);
+    card = old;
+  }
+  htmx.process(card);
+  if (focused) {
+    const same = [...card.querySelectorAll("button")].find(button =>
+      button.isEqualNode(focused) && button.form?.action === focused.form?.action);
+    same?.focus({preventScroll: true});
+  }
+}
+
+function moveReading(queue, card, destination) {
+  card.dataset.group = destination;
+  const group = queue.querySelector('[data-review-group="' + destination + '"]');
+  if (group && group !== card.parentElement) {
+    const next = [...group.querySelectorAll(".card")].find(c => +c.id.slice(5) > +card.id.slice(5));
+    if (card.isConnected && group.moveBefore) group.moveBefore(card, next || null);
+    else group.insertBefore(card, next || null);
+  }
+}
+
+function applyReadings(queue, updates) {
+  const title = updates.querySelector("h1[data-reading]");
+  if (!title) return;
+  const heading = queue.querySelector("h1");
+  if (heading.textContent !== title.textContent) heading.textContent = title.textContent;
+  const pending = updates.querySelector("#pending");
+  const badge = document.getElementById("pending");
+  if (badge.textContent !== pending.textContent) badge.replaceWith(pending);
+  const ready = updates.querySelector("#ready-group");
+  const previous = queue.querySelector("#ready-group");
+  if (!ready) {
+    previous?.remove();
+  } else if (!previous || !!ready.querySelector("button") !== !!previous.querySelector("button")) {
+    previous?.remove();
+    queue.querySelector('[data-review-group="clear"]').prepend(ready);
+    htmx.process(ready);
+  } else if (ready.textContent !== previous.textContent) {
+    previous.querySelector("h2").textContent = ready.querySelector("h2").textContent;
+    const button = previous.querySelector("button");
+    if (button) {
+      button.textContent = ready.querySelector("button").textContent;
+      button.form.elements.expected.value = ready.querySelector("[name=expected]").value;
+    }
+  }
+  const hint = updates.querySelector("#tour-ready");
+  const current = document.getElementById("tour-ready");
+  if (hint && current && hint.textContent !== current.textContent) current.replaceWith(hint);
+  for (const card of updates.querySelectorAll(".card")) finishReading(queue, card);
+  queue.dataset.reading = title.dataset.reading;
+}
+
 if (document.getElementById("queue")) {
   let polling = false;
-  function busy(queue) {
-    return document.hidden || !window.getSelection().isCollapsed ||
-        document.activeElement.matches("input,textarea,select") || picker?.open ||
-        queue.querySelector('.card [aria-expanded="true"], .look[open], form.htmx-request');
-  }
-  document.addEventListener("htmx:beforeSwap", event => {
-    const queue = event.detail.target;
-    if (event.detail.elt === queue && queue?.dataset.reading && busy(queue)) {
-      event.detail.shouldSwap = false;
-    }
-  });
   setInterval(async () => {
-    const queue = document.querySelector("#queue[data-reading]");
-    if (polling || !queue || busy(queue)) return;
+    const queue = document.getElementById("queue");
+    if (polling || !queue?.dataset.reading || document.hidden || queue.querySelector(".htmx-request")) return;
     polling = true;
     try {
-      await htmx.ajax("GET", queue.dataset.reading, {source:queue, target:queue, swap:"outerHTML"});
+      const response = await fetch(queue.dataset.reading);
+      if (response.status !== 200) return;
+      const fragment = document.createElement("template");
+      fragment.innerHTML = await response.text();
+      if (queue.isConnected && !queue.querySelector(".htmx-request")) applyReadings(queue, fragment.content);
+    } catch {
+      // Retry on the next tick if the local server was unavailable.
     } finally {
       polling = false;
     }

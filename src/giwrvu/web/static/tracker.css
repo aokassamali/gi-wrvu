@@ -690,6 +690,7 @@ details.included { color: var(--accent); font-size: 13px; }
 .review-page button.primary:disabled { color: var(--muted); background: #e3e8ee; border-color: transparent; opacity: 1; }
 .review-page :is(small, .subtle, .hint, label, .edit-line, .included, .effort, .banner, .more summary, .choice label, .subject, .question .document, .question .explanation) { font-size: 15px; }
 .review-page :is([role=alert], .danger) { color: var(--needs); }
+.review-page:has(#queue[data-reading]) { overflow-anchor: none; }
 #queue :is(.card, input, summary, button, .question, .line, .answer-row, .edit-line, .editor, .case-more, .park) { scroll-margin-block: 145px 105px; }
 #queue summary { cursor: pointer; color: var(--accent); border: 0; }
 #queue :is(.link, .look summary span:last-child, .included summary, .explanation summary) {
@@ -709,7 +710,7 @@ details.included { color: var(--accent); font-size: 13px; }
 .undo { color: var(--clear); justify-content: start; gap: 0 10px; }
 #undo-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #queue h2 { font-size: 20px; margin: 0; }
-#queue > h2, .ready-group, .confirmed-group { margin: 30px 0 10px; }
+#queue [data-review-group] > h2, .ready-group, .confirmed-group { margin: 30px 0 10px; }
 .ready-group button { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .confirmed-group > summary { padding-block: 12px; }
 .day-info { font-size: 15px; margin-top: 24px; justify-content: flex-end; }
@@ -826,6 +827,7 @@ details.included { color: var(--accent); font-size: 13px; }
   position: sticky; bottom: 0; top: var(--review-top, 145px); z-index: 2; background: white; border-top: 1px solid var(--line);
   border-radius: 0 0 14px 14px; padding: 14px var(--inset); gap: 8px; flex-wrap: wrap;
 }
+.case-actions .reading-finished { flex-basis: 100%; }
 .case-actions .total { font-weight: 650; font-size: 20px; margin-right: auto; }
 #queue .case-actions :is([data-toggle], [data-reopen]) { background: transparent; border-color: transparent; color: var(--accent); padding-inline: 9px; }
 .case-actions [data-toggle=more]::after { content: " ▾"; }

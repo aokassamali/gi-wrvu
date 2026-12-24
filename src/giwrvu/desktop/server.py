@@ -5,7 +5,7 @@ import logging
 import os
 import sys
 from pathlib import Path
-from threading import Thread
+from threading import Lock, Thread
 from time import sleep
 from urllib.request import ProxyHandler, Request, build_opener
 
@@ -29,6 +29,62 @@ def session(state):
     return create_app(database, desktop=state)
 
 
+def local_server(app, port):
+    return uvicorn.Server(
+        uvicorn.Config(
+            app,
+            host="127.0.0.1",
+            port=port,
+            log_config=None,
+            access_log=False,
+            proxy_headers=False,
+            timeout_graceful_shutdown=15,
+        )
+    )
+
+
+class DemoServer:
+    """One lazy loopback listener owned by the installed app, never the launcher."""
+
+    def __init__(self, desktop):
+        self.desktop = desktop
+        self.lock = Lock()
+        self.server = None
+
+    def open(self, log_port, return_to, mode=None):
+        with self.lock:
+            if not self.server:
+                self.demo = Desktop(
+                    self.desktop.store,
+                    self.desktop.release,
+                    {"demo": True, "tour": mode, "return_to": return_to},
+                    lambda: None,
+                )
+                self.demo.log_origin = f"http://127.0.0.1:{log_port}"
+                server = local_server(session(self.demo), 0)
+                self.thread = Thread(target=server.run, daemon=True)
+                self.thread.start()
+                while not server.started:
+                    if not self.thread.is_alive():
+                        raise RuntimeError("Could not open the practice log.")
+                    sleep(0.01)
+                self.server = server
+            elif mode:
+                self.demo.tour.begin(mode, return_to)
+            if not mode:
+                self.demo.tour.active = False
+                self.demo.tour.return_to = return_to
+            port = self.server.servers[0].sockets[0].getsockname()[1]
+            path = self.demo.tour.destination if mode else "/review"
+            return f"http://127.0.0.1:{port}{path}"
+
+    def close(self):
+        with self.lock:
+            if self.server:
+                self.server.should_exit = True
+                self.thread.join()
+
+
 def main():
     os.umask(0o077)
     if sys.platform == "darwin":
@@ -46,17 +102,7 @@ def main():
             store, PROJECT_ROOT, json.loads((home / "open.json").read_text()), stop
         )
         app = session(state)
-        server = uvicorn.Server(
-            uvicorn.Config(
-                app,
-                host="127.0.0.1",
-                port=port,
-                log_config=None,
-                access_log=False,
-                proxy_headers=False,
-                timeout_graceful_shutdown=15,
-            )
-        )
+        server = local_server(app, port)
 
         def ready():
             client = build_opener(ProxyHandler({}))

@@ -678,6 +678,34 @@ def test_only_open_cards_are_timed_from_first_open(installed, monkeypatch, open_
             assert "seconds" not in row and "capped" not in row
 
 
+def test_reading_poll_does_not_time_a_case_or_show_a_question(installed):
+    desktop, _ = installed
+    finish = Event()
+
+    class Reader:
+        version = "a" * 64
+
+        def read(self, text, context):
+            finish.wait(5)
+            return Reading(frozenset(["piece"]))
+
+    with open_log(desktop, Reader(), timeout=6) as web:
+        try:
+            page = web.post("/add", data=form("colonoscopy"))
+            assert page.context["opened"] is None
+        finally:
+            finish.set()
+        web.app.state.reader.drain()
+        log = desktop.usage
+        before = entries(log)
+        response = web.get("/review/readings?case_id=1&waiting=1")
+        assert "Which is right?" in response.text and entries(log) == before
+        with connect(log.path, read_only=True) as db:
+            assert not db.execute("SELECT 1 FROM timers").fetchone()
+        web.post("/review/1/shown")
+        assert entries(log)[-1]["question"] == "needs:readers_disagree"
+
+
 def test_first_confirmation_controls_unopened_count_and_timing_threshold(capsys):
     rows = [
         event("case_confirmed", case=f"{i:032x}", seconds=i, capped=False)

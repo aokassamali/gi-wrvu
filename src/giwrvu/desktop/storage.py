@@ -114,10 +114,10 @@ def snapshot(database, output, *, temporary=False):
 
 
 class Store:
-    def __init__(self, home=DEFAULT_HOME):
+    def __init__(self, home=DEFAULT_HOME, *, demo=False):
         self.home = Path(home).absolute()
-        self.data = self.home / "data"
-        self.db = self.data / DATABASE
+        self.data = self.home / ("demo" if demo else "data")
+        self.db = self.data / ("demo.sqlite3" if demo else DATABASE)
         self.spare = self.home / "previous-data"
         self.usage = None
 

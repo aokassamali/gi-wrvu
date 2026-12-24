@@ -6,7 +6,10 @@
     <h1>Welcome to GI Log</h1>
     <p>Keep your daily procedure log, review how each case was read and see the work you’ve confirmed this month.</p>
     <p>Your log is stored on this Mac. Sharing is optional. You can quit at any point and pick up here next time.</p>
-    <form method="post" action="/desktop/demo"><button>Try demo</button> <span class="subtle">Practice with made-up entries in a separate log.</span></form>
+    <form method="post" action="/desktop/demo">
+      <input type="hidden" name="return_to" value="{{ return_to }}">
+      <button>Try demo</button> <span class="subtle">Practice with made-up entries in a separate log.</span>
+    </form>
   {% elif step == 2 %}
     <h1>What to paste</h1>
     <p>Use one case per line. Give the procedure type and the steps you did. Pick the date and site separately.</p>

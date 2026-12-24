@@ -10,10 +10,10 @@ from fastapi.testclient import TestClient
 from test_web import form
 
 from giwrvu.desktop import launch, updates
+from giwrvu.desktop.server import session
 from giwrvu.desktop.storage import Store
 from giwrvu.desktop.web import Desktop
 from giwrvu.intake import connect
-from giwrvu.web.app import create_app
 
 
 @pytest.fixture
@@ -55,7 +55,7 @@ def test_native_folder_dialog_saves_one_copy(appdir, monkeypatch):
 
 def client(store, **options):
     state = Desktop(store, store.home, options, lambda: None)
-    return TestClient(create_app(store.db, desktop=state))
+    return TestClient(session(state))
 
 
 SAVE_FIRST = "Save anything you are typing in another GI Log tab first."
@@ -333,12 +333,13 @@ def test_open_only_update_and_resume_wizard(appdir, monkeypatch):
 
 
 def test_demo_has_separate_data_and_cannot_restore_or_export_real_data(appdir):
-    from giwrvu.desktop.server import session
-
-    state = Desktop(appdir, appdir.home, {"demo": True}, lambda: None)
+    # Even reading the setup step from the main database must be unnecessary.
+    isolated = Store(appdir.home)
+    isolated.db = appdir.home / "absent" / "log.sqlite3"
+    state = Desktop(isolated, appdir.home, {"demo": True}, lambda: None)
     with TestClient(session(state)) as web:
         start = web.get("/")
-        assert start.url.path == "/review" and "Synthetic examples" in start.text
+        assert start.url.path == "/review" and "Made-up cases" in start.text
         assert start.text.count('name="open-case"') == 10
         assert start.text.count('name="open-case" open') == 1
         assert "Take a look" in start.text and "Confirm all 3" in start.text
@@ -347,6 +348,7 @@ def test_demo_has_separate_data_and_cannot_restore_or_export_real_data(appdir):
     with connect(appdir.db) as db:
         assert not db.execute("SELECT 1 FROM cases").fetchone()
     assert (appdir.home / "demo" / "demo.sqlite3").is_file()
+    assert not isolated.db.exists()
 
 
 def test_identifier_guard_in_installed_app(appdir):
@@ -623,8 +625,6 @@ def test_restore_does_not_enable_or_inherit_consent(appdir):
 def test_installed_practice_can_finish_every_card_using_review_controls(appdir):
     import re
 
-    from giwrvu.desktop.server import session
-
     state = Desktop(appdir, appdir.home, {"demo": True}, lambda: None)
     with TestClient(session(state)) as web:
         page = web.get("/review").text
@@ -680,7 +680,6 @@ def test_existing_installed_demo_reprices_drafts_without_resetting_edits(
     appdir, monkeypatch
 ):
     from giwrvu import demo
-    from giwrvu.desktop.server import session
 
     path = appdir.home / "demo/demo.sqlite3"
     with monkeypatch.context() as patch:

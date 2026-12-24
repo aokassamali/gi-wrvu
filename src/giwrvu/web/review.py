@@ -454,12 +454,13 @@ def review_page(db, case_id=None, catalog=None, *, contract=None):
     cards = []
     warnings = set()
     default_count = assume_one(db)
+    # Number cases in entry order. Grouping happens below and can change
+    # as a reading finishes without renumbering the other cards on screen.
     for row in db.execute(
         """SELECT cases.*, feedback_receipts.reference
            FROM cases LEFT JOIN feedback_receipts USING(case_id)
            WHERE site_id=? AND service_date=?
-           ORDER BY CASE status WHEN 'draft' THEN 0 WHEN 'confirmed' THEN 1 ELSE 2 END,
-           CASE flag_level WHEN 'needs' THEN 0 WHEN 'check' THEN 1 ELSE 2 END, case_id""",
+           ORDER BY case_id""",
         (selected["site_id"], selected["service_date"]),
     ):
         lines = db.execute(
