@@ -49,11 +49,7 @@
       <p>Check <a href="#case-{{ tour.target }}">the open card</a> and choose <strong>Confirm</strong>. Look for the change at the top of Review.</p>
     {% endif %}
   {% elif tour.step==6 %}
-    {% if ready %}
-    <p>Find <a href="#ready-group">the ready cases</a>. Choose <strong>Confirm all {{ ready }}</strong> to count them together.</p>
-    {% else %}
-    <p>You already confirmed the ready cases. Choose <strong>Skip this step</strong> to continue.</p>
-    {% endif %}
+    {% include "tour_ready.html" %}
   {% elif tour.step==7 %}
     <p>Open <a href="/month?month={{ month }}">Month</a> to see the credit for those cases.</p>
   {% endif %}

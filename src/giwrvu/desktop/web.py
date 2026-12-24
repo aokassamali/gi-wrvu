@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
 from giwrvu.desktop import launch, messages, sharing
-from giwrvu.desktop.storage import atomic
+from giwrvu.desktop.storage import Store, atomic
 from giwrvu.desktop.support import checks, log, report
 from giwrvu.desktop.usage import UsageLog, now
 from giwrvu.intake import connect
@@ -79,10 +79,15 @@ class Desktop:
     feedback_page = staticmethod(messages.page_name)
 
     def __init__(self, store, release, options, quit_request):
-        self.store = store
         self.release = release
         self.demo = options.get("demo", False)
+        # Keep the database and usage writer bound to a single app.
+        if self.demo:
+            store = Store(store.home, demo=True)
+        self.store = store
         self.preview = options.get("preview", False)
+        self.demo_server = None
+        self.log_origin = ""
         self.tour = Tour(store)
         self.start_tour = options.get("tour")
         self.return_to = app_path(options.get("return_to", "/"))
@@ -107,7 +112,7 @@ class Desktop:
         self.quitting = False
         self.quit_request = quit_request
         self.reader = None
-        self.step = int(self.prefs().get("desktop.step", "1"))
+        self.step = 1 if self.demo else int(self.prefs().get("desktop.step", "1"))
 
     def can_check_updates(self):
         return not (
@@ -210,7 +215,9 @@ class Desktop:
             )
         if (
             self.demo
-            and path.startswith(("/desktop/", "/reader/", "/sharing/", "/feedback"))
+            and path.startswith(
+                ("/desktop/", "/reader/", "/settings/reader", "/sharing/", "/feedback")
+            )
             and path != "/desktop/demo"
             and not (path == "/feedback" and request.method == "GET")
         ):
@@ -236,6 +243,10 @@ class Desktop:
         return None
 
     def register(self, app, render, worker, reviewer):
+        if not self.demo and not self.preview:
+            from giwrvu.desktop.server import DemoServer
+
+            self.demo_server = DemoServer(self)
         if not self.demo:
             from giwrvu.desktop.reader import SHA, ReaderSetup
 
@@ -358,6 +369,30 @@ class Desktop:
             )
             return redirect(app_path(return_to))
 
+        def switch(request, url):
+            # Finish the POST on this origin. A form redirect to another port
+            # can be blocked by the browser's form-action 'self' policy.
+            return render(request, "switch.html", "GI Log", destination=url)
+
+        def enter_demo(request, origin, mode=None):
+            port = request.scope["server"][1]
+            return switch(request, self.demo_server.open(port, origin, mode))
+
+        def leave_demo(request, *, skip=False):
+            if self.tour.active:
+                self.tour.end(skip=skip)
+            if not self.log_origin:
+                return redirect(self.tour.return_to)
+            return switch(request, self.log_origin + self.tour.return_to)
+
+        @app.post("/desktop/demo")
+        def demo(request: Request, return_to: str = Form("/")):
+            if self.demo:
+                return leave_demo(request)
+            if self.preview:
+                return redirect("/review")
+            return enter_demo(request, app_path(return_to))
+
         @app.post("/tour/{action}")
         def tour_action(
             request: Request, action: str, return_to: str = Form("/review")
@@ -368,20 +403,17 @@ class Desktop:
                 tour.dismiss()
                 return redirect(origin)
             if action in {"start", "resume"} and not tour.active:
-                if not self.demo and not self.preview:
-                    return restart(request, "demo", tour=action, return_to=origin)
+                if self.demo_server:
+                    return enter_demo(request, origin, action)
                 practice = self.preview_tour or tour
-                practice.begin(action, origin)
+                practice.begin(action, tour.return_to if self.log_origin else origin)
                 return redirect(practice.destination)
             if not self.demo or not tour.active:
                 return PlainTextResponse("Start the practice tour first.", 403)
             if action == "reset":
                 tour.begin("start", tour.return_to)
             elif action == "end" or (tour.step, action) in {(1, "back"), (8, "skip")}:
-                tour.end(skip=action == "skip")
-                if self.preview:
-                    return redirect(tour.return_to)
-                return restart(request, "demo", return_to=tour.return_to)
+                return leave_demo(request, skip=action == "skip")
             elif action == "back":
                 tour.move(tour.step - 1)
             elif action == "skip" or (
@@ -605,11 +637,6 @@ class Desktop:
                 and (self.store.home / "rollback.json").is_file()
             ):
                 return restart(request, "rollback")
-            if operation == "demo":
-                if self.preview:
-                    # The preview already has an isolated log of practice cases.
-                    return redirect("/review")
-                return restart(request, "demo")
             if operation in {"folder", "models"} and sys.platform == "darwin":
                 folder = "refdata" if operation == "folder" else "models"
                 await run_in_threadpool(

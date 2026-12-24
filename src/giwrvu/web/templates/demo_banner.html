@@ -1,0 +1,9 @@
+<div class="banner screen-only">
+  <div class="wrap bar">
+    <strong>Demo. Made-up cases. Your own log is not changed.</strong>
+    <span>{{ "Practice values" if release == "SAMPLE" else release }}</span>
+    {% if desktop %}
+      <form method="post" action="/desktop/demo"><button>Back to my log</button></form>
+    {% endif %}
+  </div>
+</div>

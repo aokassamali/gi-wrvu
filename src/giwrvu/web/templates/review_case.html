@@ -3,7 +3,7 @@
   <div class="words">{% for word in card.words %}{% if word.kind %}<span class="sp {{ word.kind }}"{% if word.words %} data-words="{{ word.words }}"{% endif %}{% if word.links %} data-lines="{{ word.links }}"{% endif %}>{{ word.text }}</span>{% else %}{{ word.text }}{% endif %}{% endfor %}</div>
   {% set look_first = card.group=="check" %}
   {% if look_first %}{% include "review_notices.html" %}{% endif %}
-  {% if card.waiting %}<p class="subtle" role="status">Comparing readings locally…</p>{% endif %}
+  {% if card.waiting %}<p class="subtle" role="status" data-loading>Loading…</p>{% endif %}
   {% if card.later_reason %}<p>Set aside · {{ card.later_reason }}</p>{% endif %}
   <p class="private-note"{% if not card.note %} hidden{% endif %}>Private note · <span>{{ card.note }}</span></p>
   {% if editable %}
@@ -63,6 +63,11 @@
 </div>
 {% set open_item = move if focus==card.id and move in ("note","complexity","later") else "" %}
 <div class="case-actions">
+  {% if card.waiting %}
+    <div class="reading-finished" role="status" hidden>
+      The AI has finished reading this case. <button type="button" class="link">Show result</button>
+    </div>
+  {% endif %}
   {% if card.shared_family and guidebook.family %}<a class="total" href="/guide#{{ guidebook.family }}">{{ card.total }}</a>{% else %}<span class="total">{{ card.total }}</span>{% endif %}
   {% if editable %}
     <button type="button" data-toggle="edit" aria-controls="edit-{{ card.id }}" aria-expanded="{{ 'true' if card.editing else 'false' }}">{{ 'Done editing' if card.editing else 'Edit' }}</button>
@@ -72,7 +77,7 @@
   <button type="button" data-toggle="more" aria-controls="more-{{ card.id }}" aria-expanded="{{ 'true' if open_item else 'false' }}">More</button>
   {% if editable %}
     {% call post(card,"confirm") %}
-      <button class="primary" data-confirm{% if card.needs or card.waiting %} disabled{% endif %}>{{ "Answer to confirm" if card.needs else "Comparing…" if card.waiting else "Confirm" }}</button>
+      <button class="primary" data-confirm{% if card.needs or card.waiting %} disabled{% endif %}>{{ "Loading…" if card.waiting else "Answer to confirm" if card.needs else "Confirm" }}</button>
     {% endcall %}
   {% endif %}
 </div>

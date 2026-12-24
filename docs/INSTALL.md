@@ -30,7 +30,7 @@ An update to Medicare files leaves the release on your confirmed work in place. 
 
 ![Try demo and Continue on the welcome screen in an earlier preview](screenshots/m11b-welcome.png)
 
-Choose **Try demo** to open Review with ten made-up cases. **Practice values** means each unit is worth a pretend 1.00 wRVU in this separate log. **Leave demo** returns you to your own log. You can quit during setup and continue next time. **More → Settings → Help → Open setup** restarts setup.
+Choose **Try demo** to open Review with ten made-up cases. **Practice values** means each unit is worth a pretend 1.00 wRVU in this separate log. **Back to my log** returns you to the page you left. You can quit during setup and continue next time. **More → Settings → Help → Open setup** restarts setup.
 
 ![What to paste in an earlier preview](screenshots/m11b-paste.png)
 

@@ -1,5 +1,6 @@
 """Server-rendered case entry and review on the local loopback interface."""
 
+import json
 import sqlite3
 from calendar import month_name
 from contextlib import asynccontextmanager
@@ -11,7 +12,7 @@ from tempfile import TemporaryDirectory
 from typing import Annotated
 
 import uvicorn
-from fastapi import FastAPI, Form, Request
+from fastapi import FastAPI, Form, Query, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -139,6 +140,8 @@ def create_app(
             yield
         finally:
             reviewer.history.clear()
+            if desktop and desktop.demo_server:
+                await run_in_threadpool(desktop.demo_server.close)
             if desktop and desktop.reader:
                 await run_in_threadpool(desktop.reader.close)
             await run_in_threadpool(worker.close)
@@ -436,15 +439,25 @@ def create_app(
                         card["matches"] = picker.matches(query, card["context"])
                         card["query"] = query
         cards = snapshot["cards"]
-        pending = [c for c in cards if c["status"] != "confirmed"]
-        next_id = pending[0]["id"] if pending else None
+        next_id = next(
+            (
+                c["id"]
+                for c in cards
+                if c["status"] != "confirmed" and not c.get("waiting")
+            ),
+            None,
+        )
         if move == "next":
             focus = next_id
         practice_card = None
-        if tour and tour.active and tour.step in (3, 4, 5):
-            practice_card = next((c for c in cards if c["id"] == tour.target), None)
-            if practice_card:
-                focus = tour.target
+        if tour and tour.active:
+            if tour.step in (3, 4, 5):
+                practice_card = next((c for c in cards if c["id"] == tour.target), None)
+                if practice_card:
+                    focus = tour.target
+                    next_id = None
+            if any(c["id"] == focus and c.get("waiting") for c in cards):
+                focus = None
         opened = focus or next_id
         if usage_log and "x-gi-probe" not in request.headers:
             usage_log.review(cards, opened)
@@ -470,6 +483,43 @@ def create_app(
     @app.get("/review")
     def review(request: Request, case_id: int | None = None, move: str = ""):
         return queue(request, case_id, focus=case_id if move else None, move=move)
+
+    @app.get("/review/readings")
+    def readings(
+        request: Request, case_id: int, waiting: Annotated[list[int], Query()]
+    ):
+        # Most ticks need only a state check. Read the result and group counts
+        # from the same snapshot when one or more readings are complete.
+        with connect(database, read_only=True) as db:
+            db.execute("BEGIN")
+            if not db.execute(
+                """SELECT 1 FROM case_readings
+                   WHERE case_id IN (SELECT value FROM json_each(?))
+                     AND reader_state!='pending' LIMIT 1""",
+                (json.dumps(waiting),),
+            ).fetchone():
+                return Response(status_code=204)
+            snapshot = review_page(
+                db, case_id, catalog, contract=read_contract(db, settings)
+            )
+        requested = set(waiting)
+        finished = [
+            card
+            for card in snapshot["cards"]
+            if card["id"] in requested and not card.get("waiting")
+        ]
+        for card in finished:
+            card["checklist"] = prompts.checklist(card["asked"])
+        if usage_log:
+            usage_log.review(finished, opened=None)
+        return render(
+            request,
+            "readings.html",
+            "Review",
+            finished=finished,
+            practice_card=tour and tour.active and tour.step in (3, 4, 5),
+            **snapshot,
+        )
 
     @app.get("/accuracy")
     def accuracy(request: Request):
