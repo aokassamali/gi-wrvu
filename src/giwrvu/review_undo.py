@@ -12,11 +12,12 @@ from giwrvu.intake import _insert, connect
 
 # Notes and effort have their own Save. Never replace the case or reading row:
 # deletion would cascade to receipts and other records outside Review.
-INDEPENDENT = {"raw_text", "note", "duration_minutes", "complex", "complex_reason"}
+INDEPENDENT = {"note", "duration_minutes", "complex", "complex_reason"}
 SAVED = {
     "always": "reviewed_rows",
     "sp_always": "reviewed_rows",
     "remember_phrase": "personal_aliases",
+    "edit": "personal_aliases",
     "hospital_value": "hospital_values",
     "comparison": "comparison_answers",
 }
@@ -62,12 +63,19 @@ class Case:
             row = row | labels.reading_flags(row, result["audit"])
         return replace(self, row=row, reading=self.reading | result)
 
-    def correction(self):
+    def correction(self, *, words_changed):
         # Keep the existing correction format separate from the in-memory copy.
         row = self.row
         return json.dumps(
             {
                 "status": row["status"],
+                "service_date": row["service_date"],
+                "site_id": row["site_id"],
+                **(
+                    {"raw_text": row["raw_text"], "reading": self.reading}
+                    if words_changed
+                    else {}
+                ),
                 "family": row["family"],
                 "screening": row["screening"],
                 "extent_reached": row["extent_reached"],
@@ -84,15 +92,24 @@ class Case:
         )
 
     def record(self, db, after):
+        changed = self.row["raw_text"] != after.row["raw_text"]
         db.execute(
             "INSERT INTO corrections(case_id,before,after) VALUES (?,?,?)",
-            (self.row["case_id"], self.correction(), after.correction()),
+            (
+                self.row["case_id"],
+                self.correction(words_changed=changed),
+                after.correction(words_changed=changed),
+            ),
         )
 
     def restore(self, db, current):
         row = dict(self.row, revision=current.row["revision"] + 1)
         _update(db, "cases", row, current.row)
-        _update(db, "case_readings", self.reading, current.reading)
+        if not self.reading and current.reading:
+            # Undo a fresh reading on an older case that had none.
+            db.execute("DELETE FROM case_readings WHERE case_id=?", (row["case_id"],))
+        else:
+            _update(db, "case_readings", self.reading, current.reading)
         if self.lines != current.lines:
             db.execute("DELETE FROM case_lines WHERE case_id=?", (row["case_id"],))
             for line in self.lines:
@@ -255,7 +272,14 @@ class History:
                     previous[key] = current
                 step.restore_saved(db)
                 for key, current in previous.items():
-                    case = step.before[key].with_reader(current.reading)
+                    case = step.before[key]
+                    if case.row["raw_text"] == current.row["raw_text"]:
+                        case = case.with_reader(current.reading)
+                    elif case.reading.get("reader_state") == "pending":
+                        # The old job may already have finished on different words.
+                        case = replace(
+                            case, reading=case.reading | {"reader_state": "unavailable"}
+                        )
                     restored = case.restore(db, current)
                     # Advance only a matching predecessor. A gap can be a
                     # Medicare refresh, even when the numbers didn't change.

@@ -1,22 +1,18 @@
 <div class="manual-reading">
   {% if not line %}<strong>{{ item.label }}</strong>{% endif %}
-  {% call post(card,"written") %}
-    <input type="hidden" name="action" value="{{ item.action_id }}">
-    <span>Written in the note?</span>
-    {% for value in ['no','yes'] %}
-      <button class="small answer" name="decision" value="{{ value }}"
-              aria-pressed="{{ 'true' if item.written == (value == 'yes') else 'false' }}">{{ value|capitalize }}</button>
-    {% endfor %}
-  {% endcall %}
-  {% if item.written and item.remembered %}
+  <label>Written in the note?
+    <select name="written_{{ item.action_id }}">
+      {% for value in ("no","yes") %}
+        <option value="{{ value }}"{% if value==form.get("written_" ~ item.action_id, "yes" if item.written else "no") %} selected{% endif %}>{{ value|capitalize }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  {% if item.remembered %}
     <small>Saved in <a href="/settings#aliases">My saved phrases</a>.</small>
-  {% elif item.written %}
-    {% call post(card,"remember_phrase") %}
-      <input type="hidden" name="action" value="{{ item.action_id }}">
-      <label>Select the words above or type them here
-        <input name="phrase" maxlength="160" required autocomplete="off">
-      </label>
-      <button class="small">Remember this phrase</button>
-    {% endcall %}
+  {% else %}
+    <div class="phrase">
+      <label><input type="checkbox" name="remember_{{ item.action_id }}"{% if form.get("remember_" ~ item.action_id) %} checked{% endif %}> Remember this phrase</label>
+      <label>Words from this case <input name="phrase_{{ item.action_id }}" maxlength="160" value="{{ form.get('phrase_' ~ item.action_id,'') }}"></label>
+    </div>
   {% endif %}
 </div>

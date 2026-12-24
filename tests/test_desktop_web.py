@@ -410,8 +410,7 @@ def test_open_only_update_and_resume_wizard(appdir, monkeypatch):
                     "Take a look",
                     "Ready",
                     "Change",
-                    "More",
-                    "Later",
+                    "More → Set aside for later",
                     "Undo",
                     "Edit",
                 ):

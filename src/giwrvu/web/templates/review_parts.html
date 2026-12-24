@@ -21,20 +21,17 @@
 {% endmacro %}
 
 {% macro review_card(card) %}
-<section class="card {{ card.level }}" id="case-{{ card.id }}" tabindex="-1" data-group="{{ card.group }}" aria-label="Case {{ card.number }}"
+<section class="card {{ card.level }}" id="case-{{ card.id }}" tabindex="-1" data-group="{{ card.group }}"{% if desktop and card.reference %} data-reference="{{ card.reference }}"{% endif %} aria-label="Case {{ card.number }}"
   {% if desktop and not desktop.usage.disabled and card.status!="confirmed" %}data-shown="/review/{{ card.id }}/shown"{% endif %}>
   <details class="compact" name="open-case"{% if opened == card.id %} open{% endif %}>
     <summary class="case-title">
+      <span class="case-arrow" aria-hidden="true"></span>
       <span class="case-type">{{ card.family }}</span>
       <span class="summary-text">{{ card.raw }}</span>
-      <span class="level {{ card.level }}">{% if card.group=="confirmed" %}Confirmed{% elif card.group=="review_later" %}Set aside{% elif card.waiting %}Loading…{% elif card.needs %}{{ card.needs }} question{{ 's' if card.needs!=1 }}{% elif card.group=="check" %}Take a look{% else %}{{ card.codes }} · {{ card.total|replace(" wRVU","") }}{% endif %}</span>
+      <span class="level {{ card.level }}">{% if card.group=="confirmed" %}Confirmed{% elif card.group=="review_later" %}Set aside{% elif card.waiting %}Loading…{% elif card.needs %}{{ card.needs }} question{{ 's' if card.needs!=1 }}{% elif card.group=="check" %}Take a look{% else %}Ready{% endif %}</span>
+      {% if card.value is not none %}<span class="row-credit">{{ card.total }}</span>{% endif %}
     </summary>
     {% include "review_case.html" %}
   </details>
-  {% if card.group=="clear" and not card.waiting %}
-    {% call post(card,"confirm",css="quick-confirm") %}
-      <button class="link" aria-label="Confirm case {{ card.number }}">Confirm</button>
-    {% endcall %}
-  {% endif %}
 </section>
 {% endmacro %}

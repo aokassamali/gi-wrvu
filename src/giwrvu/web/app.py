@@ -255,7 +255,6 @@ def create_app(
                 "update.html",
                 "outgoing.html",
                 "feedback.html",
-                "delete_case.html",
                 "hospital_lines.html",
             }
         )
@@ -443,7 +442,18 @@ def create_app(
             return Response(headers={"HX-Redirect": target})
         return RedirectResponse(target, 303)
 
-    def queue(request, case_id, *, error="", focus=None, move="", query=None):
+    def queue(
+        request,
+        case_id,
+        *,
+        error="",
+        focus=None,
+        move="",
+        query=None,
+        edit=None,
+        findings=(),
+        deletion=None,
+    ):
         partial = request.headers.get("HX-Request") == "true"
         with reviewer.history.lock, connect(database) as db:
             db.execute("BEGIN")
@@ -465,9 +475,26 @@ def create_app(
                 }
             for card in snapshot["cards"]:
                 card["checklist"] = prompts.checklist(card["asked"])
-                if card["id"] == focus and card["status"] != "confirmed":
+                if card["id"] == focus:
                     card["editing"] = move.partition("-")[0] in {"edit", "modifier"}
+                    card["deletion"] = deletion
                     focus_change(card, move, step)
+                    if edit is not None:
+                        card["form"] = edit
+                        card["findings"] = findings
+                        card["warning_parts"] = _warning_parts(
+                            edit.get("text", ""), findings
+                        )
+                        card["additions"] = [
+                            (
+                                value,
+                                catalog.actions[value[7:]][0].label
+                                if value.startswith("action:")
+                                and value[7:] in catalog.actions
+                                else value[5:],
+                            )
+                            for value in edit["addition"]
+                        ]
                     if query is not None:
                         card["matches"] = picker.matches(query, card["context"])
                         card["query"] = query
@@ -491,7 +518,7 @@ def create_app(
                     next_id = None
             if any(c["id"] == focus and c.get("waiting") for c in cards):
                 focus = None
-        opened = focus or next_id
+        opened = None if move == "closed" else focus or next_id
         if usage_log and "x-gi-probe" not in request.headers:
             usage_log.review(cards, opened)
         return render(
@@ -502,6 +529,9 @@ def create_app(
             error=error,
             focus=focus,
             opened=opened,
+            feedback_case=next(
+                (c["reference"] for c in cards if c["id"] == opened), None
+            ),
             practice_card=practice_card,
             move=move,
             undo=undo,
@@ -846,7 +876,7 @@ def create_app(
             case = reviewer.deletion(case_id)
         except ReviewError as exc:
             return PlainTextResponse(str(exc), 409)
-        return render(request, "delete_case.html", "Delete case", **case)
+        return queue(request, case_id, focus=case_id, move="delete", deletion=case)
 
     @app.post("/review/{case_id}/delete")
     def delete_case(
@@ -861,6 +891,83 @@ def create_app(
                 "Could not delete this case. Return to Review and try again.", 409
             )
         return RedirectResponse("/review?move=open", 303)
+
+    @app.post("/review/{case_id}/edit")
+    async def edit_case(request: Request, case_id: int):
+        form = await request.form()
+        fields = {k: v for k, v in form.items() if isinstance(v, str)}
+        for name in ("accepted", "addition"):
+            fields[name] = [v for v in form.getlist(name) if isinstance(v, str)]
+        move = "open"
+        intent = fields.pop("intent", "")
+        query = fields.pop("query", "").strip()
+        action = fields.pop("action", "")
+        render_edit = partial(
+            queue, request, case_id, focus=case_id, move="edit", edit=fields
+        )
+        try:
+            if intent == "cancel":
+                pass
+            elif intent == "reset":
+                fields.update(reset="yes", addition=[])
+                return await run_in_threadpool(render_edit)
+            elif intent.startswith(("remove_", "change_", "discard_")):
+                kind, number = intent.split("_", 1)
+                if not number.isdecimal():
+                    raise ValueError
+                if kind == "discard":
+                    fields["addition"].pop(int(number))
+                elif kind == "change":
+                    fields["change"] = number
+                else:
+                    fields[intent] = "yes"
+                return await run_in_threadpool(render_edit)
+            else:
+                if action:
+                    if action not in catalog.actions:
+                        raise ReviewError("Choose a listed procedure.")
+                    fields["addition"].append("action:" + action)
+                elif query and not fields.get("reset"):
+                    if CODE.fullmatch(query.upper()) and (
+                        not query.isalpha()
+                        or "code" in fields
+                        or not picker.matches(query, None)
+                    ):
+                        fields["addition"].append("code:" + query.upper())
+                    else:
+                        return await run_in_threadpool(render_edit, query=query)
+                if intent != "save":
+                    return await run_in_threadpool(render_edit)
+                result = await run_in_threadpool(reviewer.save_edit, case_id, fields)
+                if isinstance(result, list):
+                    return await run_in_threadpool(render_edit, findings=result)
+                if result == "reread":
+                    await run_in_threadpool(worker.enqueue, [case_id])
+                elif result == "saved" and fields.get("change"):
+                    move = f"change-{int(fields['change'])}"
+                if tour and tour.active:
+                    if result != "unchanged":
+                        units = next(
+                            (v for k, v in fields.items() if k.startswith("units_")),
+                            None,
+                        )
+                        tour.reviewed(
+                            case_id, "reset" if fields.get("reset") else "units", units
+                        )
+                    return RedirectResponse(tour.destination, 303)
+        except ReviewError as exc:
+            return await run_in_threadpool(render_edit, error=str(exc))
+        except (IndexError, ValueError, OverflowError):
+            return await run_in_threadpool(
+                render_edit, error="Check the values and try again."
+            )
+        if request.headers.get("HX-Request") != "true":
+            return RedirectResponse(
+                f"/review?case_id={case_id}&move={move}#case-{case_id}", 303
+            )
+        return await run_in_threadpool(
+            queue, request, case_id, focus=case_id, move=move
+        )
 
     @app.post("/review/{case_id}/{operation}")
     async def change(request: Request, case_id: int, operation: str):
@@ -898,6 +1005,12 @@ def create_app(
                 if undone is None:
                     return RedirectResponse("/review", 303)
                 case_id, editor = undone.key, undone.editor
+                before = undone.before[case_id]
+                if (
+                    before.row["raw_text"] != undone.after[case_id].row["raw_text"]
+                    and before.reading.get("reader_state") == "pending"
+                ):
+                    await run_in_threadpool(worker.enqueue, [case_id])
             elif operation == "confirm_clear":
                 await run_in_threadpool(
                     reviewer.confirm_clear, case_id, int(fields.get("expected", ""))

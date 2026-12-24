@@ -8,7 +8,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 
-from giwrvu import hospital_credit, labels
+from giwrvu import hospital_credit, labels, review_edit
 from giwrvu.agreements import line_key, read_agreements, save_agreement
 from giwrvu.catalog import Catalog
 from giwrvu.contract import read_contract
@@ -85,8 +85,6 @@ class Review:
 
     def _deletion(self, db, case_id):
         row = _case(db, case_id)
-        if row["status"] not in {"draft", "review_later"}:
-            raise ReviewError("Reopen this case before deleting it.")
         # Notes and effort edits intentionally leave the coding revision alone.
         # Bind the confirmation to those fields too, without sending them back.
         token = hmac.digest(
@@ -374,6 +372,50 @@ class Review:
                 self.usage_log.case(row["case_id"], "case_confirmed")
         return len(clear)
 
+    def save_edit(self, case_id, fields):
+        """Only Save commits, with one revision and one correction for the whole form."""
+        with self.history.record(self, "edit", {}) as (db, step):
+            row = _case(db, case_id)
+            if str(row["revision"]) != fields.get("revision"):
+                raise ReviewError("This case changed. Reload it before editing.")
+            day = review_edit.service_date(
+                fields.get("service_date", ""), row["service_date"]
+            )
+            site = int(fields.get("site_id", ""))
+            if not db.execute(
+                "SELECT 1 FROM sites WHERE site_id=?", (site,)
+            ).fetchone():
+                raise ReviewError("Choose a site.")
+            raw = fields.get("text", "")
+            reread = raw != row["raw_text"]
+            if reread:
+                if not raw.strip() or raw.splitlines() != [raw]:
+                    raise ReviewError("Enter one case on one line.")
+                findings = identifiers(raw)
+                if any(f.token not in fields.get("accepted", ()) for f in findings):
+                    return findings
+            step.capture(db, row)
+            if reread:
+                state = review_edit.original(
+                    json.loads(row["review_state"]), row["family"]
+                )
+            else:
+                state, changed = review_edit.edit_state(
+                    db, row, _lines(db, row), fields, self.catalog, self.database
+                )
+                if not changed and (day, site) == (row["service_date"], row["site_id"]):
+                    step.before.clear()
+                    return "unchanged"
+            db.execute(
+                """UPDATE cases SET service_date=?,site_id=?,raw_text=?,status='draft',
+                   later_reason='',revision=revision+1 WHERE case_id=?""",
+                (day, site, raw, case_id),
+            )
+            self._recalculate(db, _case(db, case_id), state, reread=reread)
+        if self.usage_log:
+            self.usage_log.case(case_id, "case_edited")
+        return "reread" if reread else "saved"
+
     def change(self, case_id, operation, *, revision=None, **fields):
         question, confirmed = self._change(case_id, operation, revision, fields)
         if self.usage_log:
@@ -402,7 +444,9 @@ class Review:
                 row = self._current(db, row)
             lines = _lines(db, row)
             if row["status"] == "confirmed":
-                raise ReviewError("Reopen the case before editing it.")
+                raise ReviewError(
+                    "This case is confirmed. Choose Edit and save your changes."
+                )
             if operation == "confirm":
                 reading = labels.get(db, case_id)
                 if reading and (
@@ -471,15 +515,7 @@ class Review:
         state["asked"] = controls(row, lines, self.catalog)["asked"]
         old = json.loads(row["review_state"])
         if operation == "reset":
-            self._recalculate(
-                db,
-                row,
-                {
-                    "context": state.get(
-                        "original_context", state.get("context", row["family"])
-                    )
-                },
-            )
+            self._recalculate(db, row, review_edit.original(state, row["family"]))
             return
         if operation == "change_answer":
             index = fields.get("index", "")
@@ -562,21 +598,29 @@ class Review:
                 )
         return question
 
-    def _recalculate(self, db, row, state):
+    def _recalculate(self, db, row, state, *, reread=False):
         decisions = Decisions(state, self.catalog)
         raw = row["raw_text"]
-        record = labels.get(db, row["case_id"])
-        personal = json.loads(record["personal_matches"]) if record else []
-        _, match = next(
-            _read_cases(
-                Matcher(labels.augmented(self.catalog, raw, personal)),
-                raw,
-                state.get("context", row["family"]),
-                identifiers(raw),
-                split=False,
-                case_year=int(row["service_date"][:4]),
-            )
+        record = None if reread else labels.get(db, row["case_id"])
+        if reread:
+            saved = db.execute("""SELECT context,phrase,action_id,from_holdout
+                FROM personal_aliases ORDER BY alias_id DESC""").fetchall()
+            personal = labels.personal(saved, self.catalog, raw)
+        else:
+            personal = json.loads(record["personal_matches"]) if record else []
+        readings = _read_cases(
+            Matcher(labels.augmented(self.catalog, raw, personal)),
+            raw,
+            state.get("context", row["family"]),
+            identifiers(raw),
+            split=reread,
+            case_year=int(row["service_date"][:4]),
         )
+        _, match = next(readings)
+        if next(readings, None):
+            raise ReviewError(
+                "These words make two cases. Keep one here and use Add cases for the other."
+            )
         if record and state.get("reader_choice") == "second":
             match = labels.apply_second(match, record)
         if (
@@ -613,6 +657,10 @@ class Review:
             hospital_rules=hospital_credit.rules(db),
             review_state=state,
         )
+        if reread:
+            labels.begin(
+                db, row["case_id"], case, labels.version(self.catalog, saved), personal
+            )
         labels.update(db, row["case_id"], case, match, self.catalog, state)
         save_case(
             db,

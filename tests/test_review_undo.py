@@ -111,13 +111,31 @@ def check_step(work, web, key, operation, expected="", **fields):
     with connect(work.database) as db, connect(baseline.database) as copy:
         db.backup(copy)
     baseline.change(key, operation, **fields)
-    route, data = operation, fields
-    if operation == "manual":
-        route, data = "add", {"query": fields["code"]}
     html = web.get(f"/review?case_id={key}").text
-    if operation == "add":
-        html = submit(web, html, "add", key=key, query=fields["action"]).text
-    page = submit(web, html, route, key=key, **data)
+    if (
+        operation
+        in {
+            "add",
+            "manual",
+            "reset",
+            "units",
+            "remove",
+            "modifier_add",
+            "modifier_remove",
+            "written",
+            "remember_phrase",
+            "reopen",
+        }
+        or (operation == "details" and "lesion" in fields)
+        or (operation == "variant" and f'action="/review/{key}/variant"' not in html)
+    ):
+        # Existing individual commands remain compatible with older open pages.
+        # The single-form route and its combined Undo are covered in test_review_edit.
+        page = web.post(
+            f"/review/{key}/{operation}", data=dict(fields, revision=revision)
+        )
+    else:
+        page = submit(web, html, operation, key=key, **fields)
     assert page.is_success
     assert stored_case(work, key) == stored_case(baseline, key)
     assert page.context["undo"] and page.text.count("data-undo") == 1
@@ -324,7 +342,7 @@ def test_reading_and_spot_check(work, web, decision):
         check_step(work, web, key, "reader_audit", decision=decision)
 
 
-def test_set_aside_is_directly_editable_and_start_over_is_in_more(work, web):
+def test_set_aside_is_directly_editable_and_start_over_is_in_edit(work, web):
     key = add(work)
     check_step(work, web, key, "later", "Set aside", reason="violet marker")
     parked = web.post(f"/review/{key}/later", data={"reason": "violet marker"})
@@ -334,8 +352,7 @@ def test_set_aside_is_directly_editable_and_start_over_is_in_more(work, web):
         and "Reset to suggestion" not in parked.text
     )
     assert (
-        "Start this case over"
-        in parked.text.split('class="case-more"')[1].split('class="case-actions"')[0]
+        "Start over" in parked.text.split('<form class="editor"')[1].split("</form>")[0]
     )
     for operation, fields in [
         ("resume", {}),

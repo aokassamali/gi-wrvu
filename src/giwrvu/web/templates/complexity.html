@@ -1,5 +1,5 @@
 <details class="effort" name="more-{{ card.id }}"{% if open_panel %} open{% endif %}>
-  <summary>This was more complex</summary>
+  <summary>Harder than usual</summary>
   {% if card.complex or card.duration %}
     <div class="subtle">{% if card.complex %}Marked complex{% endif %}{% if card.complex and card.duration %} · {% endif %}{% if card.duration %}{{ card.duration }} min{% endif %}</div>
   {% endif %}

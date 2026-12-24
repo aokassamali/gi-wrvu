@@ -1,46 +1,46 @@
 {% set editable = card.status != "confirmed" %}
 <div class="case-body">
   <div class="words">{% for word in card.words %}{% if word.kind %}<span class="sp {{ word.kind }}"{% if word.words %} data-words="{{ word.words }}"{% endif %}{% if word.links %} data-lines="{{ word.links }}"{% endif %}>{{ word.text }}</span>{% else %}{{ word.text }}{% endif %}{% endfor %}</div>
+  {% if not card.deletion %}
   {% set look_first = card.group=="check" %}
   {% if look_first %}{% include "review_notices.html" %}{% endif %}
   {% if card.waiting %}<p class="subtle" role="status" data-loading>Loading…</p>{% endif %}
   {% if card.later_reason %}<p>Set aside · {{ card.later_reason }}</p>{% endif %}
   <p class="private-note"{% if not card.note %} hidden{% endif %}>Private note · <span>{{ card.note }}</span></p>
   {% if editable %}
-    {% for answer_index in range(card.answers|length + 1) %}
-      {% if card.changing and card.change_index == answer_index %}
-        {% set item = card.changing %}
-        {% set _ = card.update(question_key=item.key) %}
-        <div class="ask">{% include "decision.html" %}</div>
-        {% set _ = card.update(question_key=none) %}
-      {% endif %}
-      {% if not loop.last %}
-        {% set answer = card.answers[answer_index] %}
-        <div class="answer-row" id="answer-{{ card.id }}-{{ answer_index }}"><span>{{ answer.label }}</span>
-          {% call post(card,"change_answer") %}<button name="index" value="{{ answer_index }}" class="link">Change</button>{% endcall %}
-        </div>
-      {% endif %}
-    {% endfor %}
-    {% for item in card.questions if item is not sameas card.changing %}
+    {% set pending = [card.changing] if card.changing else card.questions %}
+    {% set total = card.answers|length + [card.questions|length, pending|length]|max %}
+    {% for item in pending %}
       {% set _ = card.update(question_key=item.key) %}
-      <div class="ask"{% if card.changing or not loop.first %} hidden{% endif %}>
-        {% if card.questions|length + card.answers|length > 1 %}<div class="q-number">Question {{ loop.index + card.answers|length }} of {{ card.questions|length + card.answers|length }}</div>{% endif %}
+      {% set number = card.change_index + 1 if card.changing else loop.index + card.answers|length %}
+      <div class="ask"{% if not loop.first %} hidden{% endif %}>
+        <div class="q-number">Question {{ number }} of {{ total }}</div>
         {% include "decision.html" %}
       </div>
     {% endfor %}
+    {% set _ = card.update(question_key=none) %}
+  {% endif %}
+  {% for answer in card.answers %}
+    <div class="answer-row" id="answer-{{ card.id }}-{{ loop.index0 }}"><span>{{ answer.label }}</span>
+      {% set answer_index = loop.index0 %}
+      {% if editable %}
+        {% call post(card,"change_answer") %}<button name="index" value="{{ answer_index }}">Change</button>{% endcall %}
+      {% else %}
+        {% call post(card,"edit") %}<button name="intent" value="change_{{ answer_index }}">Change</button>{% endcall %}
+      {% endif %}
+    </div>
+  {% endfor %}
+  {% if editable %}
     {% if not look_first %}{% include "review_notices.html" %}{% endif %}
   {% else %}
     {% for flag in card.flags %}<p class="subtle">{{ flag.message }}</p>{% endfor %}
   {% endif %}
   {% if card.extent %}<p class="subtle">Extent reached · {{ card.extent }}</p>{% endif %}
   {% if not card.lines %}<p>No lines to review.</p>{% endif %}
-  {% if editable and (card.unplaced or (card.edit_screening and not card.screening_line)) %}
-    {% with line=none %}{% include "edit_line.html" %}{% endwith %}
-  {% endif %}
   {% for folded in (false, true) %}
     {% set shown_lines = card.lines|selectattr("fold","equalto",folded)|list %}
     {% if shown_lines %}
-      {% if folded %}<details class="included"{% if editable and shown_lines|selectattr("editable")|first %} data-editable open{% endif %}><summary>{{ shown_lines|length }} code{{ 's' if shown_lines|length!=1 }} already included</summary>{% endif %}
+      {% if folded %}<details class="included"><summary>{{ shown_lines|length }} code{{ 's' if shown_lines|length!=1 }} already included</summary>{% endif %}
       {% for line in shown_lines %}
       <div class="line{% if line.dropped %} omitted{% endif %}" data-lines="{{ line.line_id }}" tabindex="0">
         <div><span class="label">{{ line.label }}</span>
@@ -53,14 +53,17 @@
           {% if line.sweep_note %}<div class="subtle">{{ line.sweep_note }}</div>{% endif %}
         </div>
         {% if not line.dropped %}<span class="amount">{{ line.credit }}</span>{% endif %}
-        {% if editable and line.editable %}{% include "edit_line.html" %}{% endif %}
       </div>
       {% endfor %}
       {% if folded %}</details>{% endif %}
     {% endif %}
   {% endfor %}
-  {% if editable %}{% include "edit.html" %}{% endif %}
+  {% endif %}
 </div>
+{% if card.deletion %}
+  {% include "delete_case.html" %}
+{% else %}
+{% include "edit.html" %}
 {% set open_item = move if focus==card.id and move in ("note","complexity","later") else "" %}
 <div class="case-actions">
   {% if card.waiting %}
@@ -69,28 +72,35 @@
     </div>
   {% endif %}
   {% if card.shared_family and guidebook.family %}<a class="total" href="/guide#{{ guidebook.family }}">{{ card.total }}</a>{% else %}<span class="total">{{ card.total }}</span>{% endif %}
-  {% if editable %}
-    <button type="button" data-toggle="edit" aria-controls="edit-{{ card.id }}" aria-expanded="{{ 'true' if card.editing else 'false' }}">{{ 'Done editing' if card.editing else 'Edit' }}</button>
-  {% else %}
-    {% call post(card,"reopen") %}<button data-reopen>Edit</button>{% endcall %}
-  {% endif %}
+  <button type="button" data-toggle="edit" aria-controls="edit-{{ card.id }}" aria-expanded="{{ 'true' if card.editing else 'false' }}">Edit</button>
+  <noscript><a href="/review?case_id={{ card.id }}&amp;move=edit#edit-{{ card.id }}">Edit</a></noscript>
+  <form method="get" action="/review/{{ card.id }}/delete" hx-get="/review/{{ card.id }}/delete" hx-target="#queue" hx-swap="outerHTML">
+    <button class="danger">Delete</button>
+  </form>
   <button type="button" data-toggle="more" aria-controls="more-{{ card.id }}" aria-expanded="{{ 'true' if open_item else 'false' }}">More</button>
-  {% if editable %}
+  {% if not editable %}
+    <button type="button" class="primary" data-close-case>✓ Confirmed</button>
+    <noscript><a href="/review?case_id={{ card.id }}&amp;move=closed#case-{{ card.id }}">✓ Confirmed</a></noscript>
+  {% elif card.needs and not card.waiting %}
+    <span class="answer-count">Answer {{ card.needs }} to confirm</span>
+  {% else %}
     {% call post(card,"confirm") %}
-      <button class="primary" data-confirm{% if card.needs or card.waiting %} disabled{% endif %}>{{ "Loading…" if card.waiting else "Answer to confirm" if card.needs else "Confirm" }}</button>
+      <button class="primary" data-confirm{% if card.waiting %} disabled{% endif %}>{{ "Loading…" if card.waiting else "Confirm" }}</button>
     {% endcall %}
   {% endif %}
 </div>
-<div id="more-{{ card.id }}" class="case-more"{% if not open_item %} hidden{% endif %}{% if tour and tour.phase=="reset" and card.id==tour.target %} data-tour-reset{% endif %}>
+<div id="more-{{ card.id }}" class="case-more"{% if not open_item %} hidden{% endif %}>
   <ul class="more-list">
     {% if editable %}
       <li><details name="more-{{ card.id }}" class="park"{% if open_item=="later" %} open{% endif %}>
-        <summary>Later</summary>
+        <summary>Set aside for later</summary>
         {% call post(card, "later") %}
           <label>Reason <input type="text" name="reason" value="{{ card.later_reason or '' }}" required maxlength="240" autocomplete="off" placeholder="Leave out identifiers"></label>
           <button>Set aside</button>
         {% endcall %}
       </details></li>
+    {% else %}
+      <li><button class="more-action" disabled>Set aside for later</button></li>
     {% endif %}
     <li><details name="more-{{ card.id }}"{% if open_item=="note" %} open{% endif %}>
       <summary>Private note</summary>
@@ -106,23 +116,12 @@
       <span class="copy-status subtle" role="status"></span>
       <noscript><label>Copy codes <textarea readonly>{{ card.copy_codes }}</textarea></label></noscript>
     </li>
-    <li><details class="report-checklist" name="more-{{ card.id }}">
-      <summary>Report checklist</summary>
-      {% if card.checklist %}<ul>{% for sentence in card.checklist %}<li>{{ sentence }}</li>{% endfor %}</ul>{% else %}<p>No report reminders for this case.</p>{% endif %}
-    </details></li>
-    {% if desktop and card.reference %}
-      <li><a class="more-action" href="/feedback?page=Review&amp;case={{ card.reference }}">Give feedback on this case</a></li>
-    {% endif %}
-    {% if editable %}
-      <li>{% call post(card, "reset") %}<button class="more-action">Start this case over</button>{% endcall %}</li>
-      <li><a class="more-action danger" href="/review/{{ card.id }}/delete">Delete case</a></li>
+    {% if card.checklist %}
+      <li><details class="report-checklist" name="more-{{ card.id }}">
+        <summary>Report reminders</summary>
+        <ul>{% for sentence in card.checklist %}<li>{{ sentence }}</li>{% endfor %}</ul>
+      </details></li>
     {% endif %}
   </ul>
-  <div class="case-reading">
-    {% if card.reading and not card.comparison %}
-      <strong>How GI Log read it</strong>
-      <dl class="reading">{% for title,names in card.reading.items() if names %}<div><dt>{{ title }}</dt><dd>{{ names|join(" · ") }}</dd></div>{% endfor %}</dl>
-    {% endif %}
-    <small class="subtle">Fee schedule {{ card.release }}</small>
-  </div>
 </div>
+{% endif %}

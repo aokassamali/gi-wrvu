@@ -454,8 +454,7 @@ def review_page(db, case_id=None, catalog=None, *, contract=None):
     cards = []
     warnings = set()
     default_count = assume_one(db)
-    # Number cases in entry order. Grouping happens below and can change
-    # as a reading finishes without renumbering the other cards on screen.
+    # The accessible case number follows the case across dates and sites.
     for row in db.execute(
         """SELECT cases.*, feedback_receipts.reference
            FROM cases LEFT JOIN feedback_receipts USING(case_id)
@@ -477,7 +476,7 @@ def review_page(db, case_id=None, catalog=None, *, contract=None):
             for line in lines:
                 if line["label"] == "Her own reading of the ERCP fluoroscopy images":
                     line["label"] = "Your own reading of the ERCP images"
-        card = _card(row, lines, len(cards) + 1, catalog)
+        card = _card(row, lines, row["case_id"], catalog)
         card["reference"] = row["reference"]
         card.update(_readings(labels.get(db, row["case_id"]), row, catalog))
         if catalog:
@@ -502,6 +501,9 @@ def review_page(db, case_id=None, catalog=None, *, contract=None):
         "missing_fees": "check:fees_unavailable" in warnings,
         "period": period,
         "sessions": sessions,
+        "sites": db.execute(
+            "SELECT site_id,name FROM sites ORDER BY site_id"
+        ).fetchall(),
         "selected": selected,
         "cards": cards,
         "waiting": any(card.get("waiting") for card in cards),
@@ -575,6 +577,10 @@ def step_message(db, step, fields, *, catalog, prompts, settings):
         )
         prefix = "Spot check · Not now. " if op == "reader_audit" else ""
         return f"{prefix}{PROCEDURES.get(row['family'], 'Case')} confirmed{total}"
+    if op == "edit":
+        if before.row["status"] == "confirmed":
+            return "Taken out of your total until you confirm it again"
+        return "Case edited"
     if op in {"remove", "units", "modifier_add", "modifier_remove"}:
         code = line["code"]
         if op == "remove":

@@ -39,9 +39,9 @@
   <div class="question" data-prompt="{{ attr }}" {{ targets(subjects) }}>
     {{ about(subjects) }}
     <strong>{{ prompt.about(subjects) }}</strong>
-    {% if prompt.why or prompt.document %}
-      <details class="explanation"><summary>Why this matters</summary>
-        {% if prompt.why %}<p>{{ prompt.why }}</p>{% endif %}
+    {% if prompt.why %}<p class="reason">{{ prompt.why }}</p>{% endif %}
+    {% if prompt.document %}
+      <details class="explanation"><summary>For your report</summary>
         {% if prompt.document %}<p class="document">In your report · {{ prompt.document }}</p>{% endif %}
       </details>
     {% endif %}

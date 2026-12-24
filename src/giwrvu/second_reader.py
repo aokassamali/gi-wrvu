@@ -177,6 +177,7 @@ class BackgroundReader:
         start = perf_counter()
         outcome = "reader_unavailable"
         details = {}
+        row = None
         try:
             if self.stopped:
                 return
@@ -208,7 +209,14 @@ class BackgroundReader:
                     and (record := labels.get(db, key))
                     and record["reader_state"] == "pending"
                 ):
-                    labels.receive(db, key, answer, reader.version, self.catalog)
+                    labels.receive(
+                        db,
+                        key,
+                        answer,
+                        reader.version,
+                        self.catalog,
+                        expected=tuple(row),
+                    )
                     if (
                         self.usage_log
                         and (saved := labels.get(db, key))
@@ -225,12 +233,19 @@ class BackgroundReader:
                 self.usage_log.case(
                     key, outcome, seconds=round(perf_counter() - start, 3), **details
                 )
-            with connect(self.database) as db:
-                db.execute(
-                    """UPDATE case_readings SET reader_state='unavailable'
-                              WHERE case_id=? AND reader_state='pending'""",
-                    (key,),
-                )
+            if row:
+                self._clear_pending(key, row)
+
+    def _clear_pending(self, key, row):
+        # An edit can queue a new reading under the same case number.
+        with connect(self.database) as db:
+            db.execute(
+                """UPDATE case_readings SET reader_state='unavailable'
+                              WHERE case_id=? AND reader_state='pending'
+                              AND EXISTS (SELECT 1 FROM cases WHERE case_id=?
+                                          AND family IS ? AND raw_text=?)""",
+                (key, key, *row),
+            )
 
     def drain(self):
         self.executor.submit(lambda: None).result()

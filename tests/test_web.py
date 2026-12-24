@@ -177,9 +177,11 @@ def test_review_order_escaping_line_links_and_confirmation_controls(client, proj
     assert "<details" in html and "<summary" in html
     assert "Confirm all 1" in html
     # The two script tags are distinct unmapped spans with separate decisions.
-    assert re.search(r"<button[^>]*disabled[^>]*>Answer to confirm", html)
+    assert re.search(r"<span[^>]*>Answer \d+ to confirm", html)
     assert re.search(r"<button[^>]*data-confirm[^>]*>Confirm</button>", html)
-    assert "Add a procedure" in html and "<summary>Later</summary>" in html
+    assert (
+        "Add a procedure" in html and "<summary>Set aside for later</summary>" in html
+    )
     assert "It was done today, add it" in html
     assert "Pick a procedure" in html and "Not a procedure" in html
     spans = re.findall(r'<span class="sp coded"[^>]*data-lines="([^"]+)"', html)
@@ -284,7 +286,7 @@ def test_review_htmx_choices_and_conflicts(client, project):
     assert client.post("/review/1/confirm", data={"revision": "0"}).status_code == 409
     assert client.post("/review/1/screening", data={"screening": "none"}).is_success
     assert "1.00 wRVU confirmed this month" in client.post("/review/1/confirm").text
-    assert 'action="/review/1/reopen"' in client.get("/review").text
+    assert 'action="/review/1/edit"' in client.get("/review").text
     assert "0.00 wRVU confirmed this month" in client.post("/review/1/reopen").text
     later = client.post("/review/1/later", data={"reason": "<script>ask</script>"})
     assert "Set aside" in later.text and "&lt;script&gt;ask" in later.text
@@ -317,7 +319,7 @@ def test_review_has_targeted_controls_and_catalog_search(client):
         "Reduced",
         "Discontinued",
         "Looks right",
-        "Add a procedure or code",
+        "Add a procedure",
         "Another modifier",
     ):
         assert item in page
@@ -366,22 +368,23 @@ def test_missing_question_falls_back_to_catalog_labels(client):
     assert "Omit this action" in html
 
 
-def test_prompt_uses_matching_rows_with_why_and_immediate_save(client, project):
+def test_prompt_uses_matching_rows_with_visible_reason_and_save(client, project):
     page = client.post("/add", data={**form("shape"), "context": "eus"}).text
     for label in (
         "How much of the shape?",
         "Entire shape",
         "One corner",
-        "Why this matters",
         "The shape can change.",
     ):
         assert label in page
-    assert "Apply " not in page and 'name="variant" value="limited"' in page
-    result = client.post(
-        "/review/1/variant",
-        data={"source": "shape@0", "variant": "limited"},
-        headers={"HX-Request": "true"},
+    from test_review_edit import edit_case
+
+    variant = re.search(r'<select name="(variant_\d+)"', page)[1]
+    assert (
+        'value="limited"' in page
+        and '<p class="reason">The shape can change.</p>' in page
     )
+    result = edit_case(client, hx=True, **{variant: "limited"})
     assert "Z0008" in result.text and "<html" not in result.text
     with connect(project[1]) as db:
         assert (
@@ -542,7 +545,7 @@ def test_supplied_review_questions(client, text, context, question, answer, why)
     page = client.post("/add", data={**form(text), "context": context}).text
     assert question in page and answer in page and why in page
     if "triangle" in text:
-        assert page.index("Apart") < page.index('name="lesion"')
+        assert page.index("Apart") < page.index('name="lesion_')
         assert 'value="different"' in page and 'name="target"' in page
 
 
@@ -579,7 +582,7 @@ def questions(html):
 
 def checklist(html):
     return re.search(
-        r'<details class="report-checklist"[^>]*>\s*<summary>Report checklist</summary>(.*?)</details>',
+        r'<details class="report-checklist"[^>]*>\s*<summary>Report reminders</summary>(.*?)</details>',
         html,
         re.DOTALL,
     )[1]
@@ -609,9 +612,7 @@ def test_pair_uses_original_phrases_and_labels_not_the_absorbed_spans(client):
     assert checklist(updated).count("Record both shapes.") == 1
     assert client.post("/review/1/screening", data={"screening": "none"}).is_success
     confirmed = client.post("/review/1/confirm")
-    assert (
-        confirmed.status_code == 200 and 'action="/review/1/reopen"' in confirmed.text
-    )
+    assert confirmed.status_code == 200 and 'action="/review/1/edit"' in confirmed.text
     assert checklist(confirmed.text).count("Record both shapes.") == 1
 
 
@@ -640,7 +641,7 @@ def test_question_without_document_has_no_report_sentence(client):
     page = client.post("/add", data={**form("shape"), "context": "eus"}).text
     assert questions(page)
     assert all("For your report:" not in q for q in questions(page))
-    assert not re.search(r"<li>", checklist(page))
+    assert "Report reminders" not in page
 
 
 def test_guide_keeps_help_first_and_all_entries_grouped_in_file_order(client):

@@ -275,7 +275,9 @@ def test_task_instructions_explain_choices_and_locations():
     assert "base salary" in " ".join(steps["read-month"])
     written = " ".join(steps["add-procedure"])
     assert all(term in written for term in ("Yes", "No", "original words"))
-    assert all(sign in " ".join(steps["change-count"]) for sign in ("+", "−", "line"))
+    assert all(
+        sign in " ".join(steps["change-count"]) for sign in ("type", "[Save]", "line")
+    )
     assert all(term in steps["credit-modes"][0] for term in ("Full", "adjusted"))
 
 
@@ -432,6 +434,8 @@ def test_old_review_names_are_gone():
     docs = PROJECT_ROOT / "docs"
     sources = [
         *(WEB / "templates").rglob("*.html"),
+        WEB / "wording.py",
+        WEB.parent / "review.py",
         *WEB.glob("howto*.csv"),
         PROJECT_ROOT / "catalog/learn.csv",
         *PROJECT_ROOT.glob("*.md"),
@@ -444,7 +448,8 @@ def test_old_review_names_are_gone():
         ),
     ]
     retired = re.compile(
-        r"\b(Reopen|Resume|Reset to suggestion|Enter a code or modifier|How to review a day)\b"
+        r"\b(Reopen|Resume|Reset to suggestion|Enter a code or modifier|How to review a day"
+        r"|Done editing|[Ee]dit codes|More → Later)\b"
     )
     assert not [
         (str(path.relative_to(PROJECT_ROOT)), name)
@@ -461,9 +466,10 @@ def test_undo_and_modifier_help(help_index):
         "50",
         "again",
         "GI Log closes",
-        "[More]",
-        "[Start this case over]",
-        "[Delete case]",
+        "[Edit]",
+        "[Start over]",
+        "[Save]",
+        "[Delete]",
     ):
         assert phrase in copy
     modifier = help_index.pages["modifiers"]

@@ -140,9 +140,7 @@ document.addEventListener("htmx:afterSwap", () => {
 });
 
 function firstEditControl(card) {
-  const line = card.querySelector(".line .edit-line") || card.querySelector(".edit-line");
-  return line?.querySelector("button:enabled, input:enabled:not([hidden], [type=hidden]), summary") ||
-    card.querySelector("[data-procedure]");
+  return card.querySelector(".editor [name=service_date]");
 }
 
 function showPanel(card, name, toggle = false, focus = true) {
@@ -156,42 +154,40 @@ function showPanel(card, name, toggle = false, focus = true) {
   card.querySelector(".compact").open = true;
   const opening = !toggle || button.getAttribute("aria-expanded") !== "true";
   const editing = opening && name === "edit";
-  for (const line of card.querySelectorAll(".edit-line")) line.hidden = !editing;
-  const included = card.querySelector(".included[data-editable]");
-  if (included && editing && !included.open) {
-    included.open = true;
-    included.dataset.autoOpened = "true";
-  } else if (included?.dataset.autoOpened && !editing) {
-    included.open = false;
-    delete included.dataset.autoOpened;
-  }
   for (const control of card.querySelectorAll("[data-toggle]")) {
     const panel = document.getElementById(control.getAttribute("aria-controls"));
     panel.hidden = control !== button || !opening;
     control.setAttribute("aria-expanded", String(!panel.hidden));
-    if (control.dataset.toggle === "edit") control.textContent = panel.hidden ? "Edit" : "Done editing";
   }
   if (!opening || !focus) return;
   if (editing) {
     firstEditControl(card)?.focus({preventScroll: true});
+    card.scrollIntoView({block: "start"});
   } else {
     if (later) later.open = true;
     const target = later ? later.querySelector("input[name=reason]") : card.querySelector(".case-more summary");
     target.focus({preventScroll: true});
-    target.scrollIntoView({block: "nearest"});
+    const visible = later ? target : card.querySelector(".more-list");
+    visible.scrollIntoView({block: "nearest"});
   }
 }
 
 function openCase(card) {
-  const group = card.closest(".confirmed-group");
-  if (group) group.open = true;
   card.querySelector(".compact").open = true;
+}
+
+function feedbackForOpenCase() {
+  const link = document.querySelector(".review-page .give-feedback");
+  if (!link) return;
+  const reference = document.querySelector("#queue .compact[open]")?.closest(".card").dataset.reference;
+  link.href = "/feedback?page=Review" + (reference ? "&case=" + encodeURIComponent(reference) : "");
 }
 
 // Expanding a different case or a folded question does not reload Review.
 // The server knows which questions it rendered. No text from the card is read.
 document.addEventListener("toggle", event => {
   const panel = event.target;
+  if (panel.matches(".compact")) feedbackForOpenCase();
   if (!panel.open || !panel.matches(".compact, .look")) return;
   const card = panel.closest("[data-shown]");
   if (!card) return;
@@ -210,6 +206,7 @@ document.addEventListener("keydown", event => {
   if (!queue || queue.querySelector("form.htmx-request")) return;
   const key = event.key.toLowerCase();
   const card = event.target.closest(".card") || queue.querySelector(".compact[open]")?.closest(".card");
+  if (card?.querySelector(".compact[open] .editor:not([hidden]), .compact[open] .delete-case")) return;
   if (key === "z") {
     queue.querySelector("[data-undo]")?.click();
     return;
@@ -228,13 +225,12 @@ document.addEventListener("keydown", event => {
     answerControls(card)[Number(key)-1]?.click();
   } else if (card && (key === "e" || key === "l")) {
     event.preventDefault();
-    const reopen = key === "e" && card.querySelector("[data-reopen]");
-    if (reopen) reopen.click();
-    else showPanel(card, key === "e" ? "edit" : "later");
+    showPanel(card, key === "e" ? "edit" : "later");
   } else if (card && key === "enter" && card.getClientRects().length &&
              !event.target.closest("button, a, summary")) {
     event.preventDefault();
-    card.querySelector("[data-confirm]:enabled")?.click();
+    if (!card.querySelector(".compact").open) openCase(card);
+    else card.querySelector("[data-confirm]:enabled, [data-close-case]")?.click();
   }
 });
 
@@ -254,6 +250,7 @@ document.addEventListener("input", event => {
     .sort((a,b) => Number(local(b)) - Number(local(a)));
   for (const option of matches) {
     const choice = document.createElement("button");
+    choice.formNoValidate = true;
     choice.name = "action";
     choice.value = option.dataset.action;
     choice.textContent = option.firstChild.textContent.trim();
@@ -261,6 +258,7 @@ document.addEventListener("input", event => {
   }
   if (/^[a-z]{5}$/.test(search)) {
     const code = document.createElement("button");
+    code.formNoValidate = true;
     code.name = "code";
     code.textContent = "Add as code";
     results.append(code);
@@ -268,11 +266,9 @@ document.addEventListener("input", event => {
 });
 document.addEventListener("keydown", event => {
   if (event.key === "Enter" && event.target.matches("[data-procedure]")) {
-    const choice = event.target.form.querySelector(".results button");
-    if (choice) {
-      event.preventDefault();
-      choice.click();
-    }
+    event.preventDefault();
+    const form = event.target.form;
+    (form.querySelector(".results button") || form.querySelector("[value=add]")).click();
   }
 });
 let opener;
@@ -313,7 +309,11 @@ picker?.addEventListener("input", filterCatalog);
 document.addEventListener("click", event => {
   const button = event.target.closest("button");
   if (!button) return;
-  if (button.dataset.toggle) {
+  if (button.matches("[data-close-case]")) {
+    const disclosure = button.closest(".compact");
+    disclosure.open = false;
+    disclosure.querySelector(".case-title").focus();
+  } else if (button.dataset.toggle) {
     showPanel(button.closest(".card"), button.dataset.toggle, true);
   } else if (button.matches("[data-edit]")) {
     showPanel(button.closest(".card"), "edit");
@@ -334,19 +334,23 @@ document.addEventListener("click", event => {
 });
 
 let announcedUndo;
-// More can extend beyond the viewport. Keep its card actions below the sticky
-// Review heading even when the Undo message or session picker wraps.
+// A new Undo message or date selector can wrap before the observer runs.
+function measureReviewTop(header) {
+  header.closest("#queue")?.style.setProperty("--review-top", Math.ceil(header.getBoundingClientRect().height) + "px");
+}
+
 const reviewTop = new ResizeObserver(entries => {
-  for (const {target} of entries) {
-    target.closest("#queue")?.style.setProperty("--review-top", target.offsetHeight + "px");
-  }
+  for (const {target} of entries) measureReviewTop(target);
 });
 
 function activateQueue() {
   const queue = document.getElementById("queue");
   if (!queue) return;
+  feedbackForOpenCase();
   reviewTop.disconnect();
-  reviewTop.observe(queue.querySelector(".review-top"));
+  const header = queue.querySelector(".review-top");
+  measureReviewTop(header);
+  reviewTop.observe(header);
   // The live region stays outside the swapped queue.
   const undo = queue.querySelector(".undo");
   const token = undo?.elements.undo.value;
@@ -356,36 +360,9 @@ function activateQueue() {
       undo ? undo.querySelector("span").textContent + " Undo." : "";
   }
   queue.querySelectorAll(".card").forEach(lightQuestion);
-  // Editable inclusions start open for an ordinary form with scripts off.
-  for (const fold of queue.querySelectorAll(".included[data-editable]")) {
-    fold.open = false;
-  }
-  if (document.getElementById("tour")) {
-    const more = queue.querySelector(".compact[open] [data-tour-reset]");
-    if (more) showPanel(more.closest(".card"), "more", false, false);
-    return;
-  }
-  const card = document.getElementById(queue.dataset.focus);
   const move = queue.dataset.move;
-  if (card && /^(edit|modifier)(-|$)/.test(move)) {
-    openCase(card);
-    showPanel(card, "edit", false, false);
-    const line = card.querySelector("[data-edit-focus]");
-    const target = line?.querySelector(".modifiers[open] > summary") || line?.querySelector("input[name=units]") ||
-      line?.querySelector("input:not([type=hidden]), button:enabled") ||
-      (move === "edit" ? firstEditControl(card) : card.querySelector("[data-procedure]"));
-    if (!queue.querySelector("[role=alert]")) {
-      target?.focus({preventScroll:true});
-      if (move === "edit") card.scrollIntoView({block: "start"});
-      else target?.scrollIntoView({block:"nearest"});
-    }
-    return;
-  }
-  if (card && (move === "note" || move === "complexity")) {
-    card.querySelector(".case-more details[open] > summary")?.focus();
-    return;
-  }
-  if (queue.querySelector("[role=alert]")) return;
+  if (move === "closed" || (!move && document.getElementById("tour"))) return;
+  const card = document.getElementById(queue.dataset.focus);
   if (!card) {
     if (move === "next") queue.querySelector(".all-done a")?.focus();
     else if (location.hash.startsWith("#case-")) {
@@ -397,12 +374,27 @@ function activateQueue() {
     }
     return;
   }
+  // During an outerHTML swap the old disclosure can close its replacement
+  // because both belong to the same native details group.
   openCase(card);
-  const target = [...card.querySelectorAll(".ask:not([hidden]) :is(input,button):enabled")]
-    .find(node => node.getClientRects().length) || card.querySelector("[data-confirm]:enabled") || card;
-  card.scrollIntoView({block:"start"});
-  target.focus({preventScroll:true});
-  if (target !== card) target.scrollIntoView({block:"nearest"});
+  let target = queue.querySelector("[role=alert]");
+  if (move === "delete") {
+    target = card.querySelector(".delete-case button[form]");
+  } else if (/^(edit|modifier)(-|$)/.test(move)) {
+    showPanel(card, "edit", false, false);
+    const line = card.querySelector("[data-edit-focus]");
+    target = card.querySelector(".editor .warning") || target ||
+      line?.querySelector(".modifiers[open] > summary") || line?.querySelector("input[name^=units_]") ||
+      line?.querySelector("input:not([type=hidden]), button:enabled") ||
+      (move === "edit" ? firstEditControl(card) : card.querySelector("[data-procedure]"));
+  } else if (move === "note" || move === "complexity") {
+    target = card.querySelector(".case-more details[open] > summary");
+  } else if (!target) {
+    target = [...card.querySelectorAll(".ask:not([hidden]) :is(input,button):enabled")]
+      .find(node => node.getClientRects().length) || card.querySelector("[data-confirm]:enabled");
+  }
+  (target || card).focus({preventScroll: true});
+  card.scrollIntoView({block: "start"});
 }
 activateQueue();
 document.addEventListener("htmx:afterSettle", event => {
@@ -428,7 +420,10 @@ function finishReading(queue, card) {
     document.addEventListener("selectionchange", () => finishReading(queue, card), {once: true});
     return;
   }
-  if (old) old.querySelector(".case-title .level").replaceWith(card.querySelector(".case-title .level"));
+  if (old) {
+    old.querySelector(".case-title .level").replaceWith(card.querySelector(".case-title .level"));
+    if (old.querySelector(".delete-case")) return;
+  }
   if (open) {
     const notice = open.querySelector(".reading-finished");
     open.addEventListener("toggle", function closed() {
@@ -460,7 +455,6 @@ function updateReading(old, card) {
     if (saved) field.replaceWith(saved);
   }
   lightQuestion(card);
-  for (const fold of card.querySelectorAll(".included[data-editable]")) fold.open = false;
   // Keep the native disclosure and its summary, including keyboard focus.
   if (old) {
     old.className = card.className;
@@ -469,8 +463,14 @@ function updateReading(old, card) {
     for (const part of [".case-body", ".case-actions", ".case-more"]) {
       old.querySelector(part).replaceWith(card.querySelector(part));
     }
-    const confirm = card.querySelector(".quick-confirm");
-    if (confirm) old.append(confirm);
+    const editor = old.querySelector(".editor");
+    if (editor.hidden) {
+      editor.replaceWith(card.querySelector(".editor"));
+    } else {
+      // Show result leaves unsaved fields available on Edit. The original
+      // revision still protects against a conflicting change in another tab.
+      editor.hidden = true;
+    }
     card = old;
   }
   htmx.process(card);
@@ -546,8 +546,9 @@ document.addEventListener("selectionchange", () => {
   const selection = window.getSelection();
   if (!selection.rangeCount || selection.isCollapsed) return;
   const words = selection.anchorNode.parentElement?.closest(".words");
-  if (!words || !words.contains(selection.focusNode)) return;
-  for (const input of words.closest(".card").querySelectorAll("input[name=phrase]")) {
+  const card = words?.closest(".card");
+  if (!card || !words.contains(selection.focusNode)) return;
+  for (const input of card.querySelectorAll("input[name^=phrase_]")) {
     input.value = selection.toString().trim();
   }
 });

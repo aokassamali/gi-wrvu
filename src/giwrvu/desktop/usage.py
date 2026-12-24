@@ -1,12 +1,15 @@
 """Local usage events. Only the writer thread touches this log during review."""
 
+import errno
 import json
+import socket
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from functools import wraps
 from threading import Lock
+from urllib.error import HTTPError, URLError
 
 from giwrvu import errors, usage
 from giwrvu.engine.answers import CAPTIONS
@@ -35,9 +38,17 @@ def best_effort(function):
 
 
 def error_type(exc):
+    # urlopen wraps the socket exception. A response with an HTTP error
+    # status is still a failure to investigate.
+    if isinstance(exc, URLError) and not isinstance(exc, HTTPError):
+        exc = exc.reason
     if isinstance(exc, TimeoutError):
         return "timeout"
-    if isinstance(exc, ConnectionError):
+    if isinstance(exc, (ConnectionError, socket.gaierror)) or (
+        isinstance(exc, OSError)
+        and exc.errno
+        in {errno.ENETDOWN, errno.ENETUNREACH, errno.EHOSTUNREACH, errno.EHOSTDOWN}
+    ):
         return "connection"
     if isinstance(exc, (OSError, sqlite3.Error)):
         return "storage"
@@ -165,6 +176,11 @@ class UsageLog:
     def error(self, page, exc):
         # Drop the exception (including its locals) before queueing anything.
         details = errors.details(exc)
+        if page in {"Update", "Sharing", "Give feedback"} and error_type(exc) in {
+            "connection",
+            "timeout",
+        }:
+            return details
         self._submit(self._error, now(), page, details)
         return details
 
