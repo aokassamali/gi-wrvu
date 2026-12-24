@@ -36,6 +36,7 @@ FLAG_MESSAGES = {
     "check:removal_plus_placement": "Check for a possible exchange in the same duct.",
     "check:variant": "Check the selected option.",
     "needs:choice": "A choice is still required.",
+    "needs:dilation_technique": "Which technique did you use for this dilation?",
     "needs:no_code": "No dedicated code is supplied.",
     "needs:incomplete_exam": "Choose reduced or discontinued exam and record the extent reached.",
     "needs:screening_risk": "Choose the screening risk from the catalog.",

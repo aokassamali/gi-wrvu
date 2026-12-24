@@ -18,6 +18,7 @@ CAPTIONS = {
     "today": "Done today",
     "not_procedure": "Not a procedure",
     "pick": "Procedure",
+    "dilation": "Dilation technique",
     "looks_right": "Checked",
     "variant": "Option",
     "details": "Choice",
@@ -99,7 +100,7 @@ def remember_answer(state, old, operation, fields, catalog):
         )
     elif operation == "context":
         answer = state["context"].upper()
-    elif operation == "pick":
+    elif operation in {"pick", "dilation"}:
         answer = catalog.actions[fields["action"]][0].label
     elif operation == "incomplete":
         answer = state.get("extent_reached", "")

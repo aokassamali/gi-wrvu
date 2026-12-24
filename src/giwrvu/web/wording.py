@@ -131,6 +131,7 @@ ACTIONS = {
     "needs:incomplete_exam": "Choose an option, enter how far the exam got and save.",
     "needs:variant": "Choose one of the options on the card.",
     "needs:choice": "Answer the question or use Looks right if no options are shown.",
+    "needs:dilation_technique": "Choose the technique for the highlighted dilation.",
     "needs:count": "Enter the count and save.",
     "needs:screening_risk": "Answer the risk question on the card.",
     "needs:sedation_confirmation": "Choose who gave it and enter minutes if asked.",

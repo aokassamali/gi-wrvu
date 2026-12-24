@@ -34,7 +34,9 @@ SAMPLING = re.compile(
     re.IGNORECASE,
 )
 WIRE_DILATION = re.compile(
-    r"\b(?:wire[ -]+guided\s+)?(?:(?:savary|bougie)\s+)+dilation\b", re.IGNORECASE
+    r"\b(?:wire[ -]+guided\s+)?(?:(?:savary|bougie)\s+)+"
+    r"(?:dilation|dilators?(?:\s+over\s+(?:(?:a|the)\s+)?wire)?)\b",
+    re.IGNORECASE,
 )
 
 
