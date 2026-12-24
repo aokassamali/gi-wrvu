@@ -5,6 +5,7 @@ import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
+import {checkTimeouts} from "./web_demo_timeouts.mjs";
 
 const [address, output, part = "all"] = process.argv.slice(2);
 if (!process.env.CHROME || !address || !output || !["all", "core", "summary", "tour"].includes(part)) {
@@ -12,6 +13,7 @@ if (!process.env.CHROME || !address || !output || !["all", "core", "summary", "t
   process.exit(1);
 }
 const site = new URL(address);
+const limit = checkTimeouts(process.env.DEMO_CHECK_SECONDS);
 const includes = name => part === "all" || part === name;
 const confirmedCount = 'Number(find(".summary-stats > div:nth-child(3) strong").textContent.replaceAll(",", ""))';
 const install = "https://github.com/aokassamali/gi-wrvu/blob/main/docs/INSTALL.md";
@@ -32,7 +34,7 @@ let phase = "starting Chromium";
 let buffer = "";
 let fail;
 const failure = new Promise((_, reject) => { fail = message => reject(new Error(message)); });
-const deadline = setTimeout(() => fail("Exceeded the 57 second limit"), 57000);
+const deadline = limit.start(fail);
 chrome.on("error", error => fail("Could not start CHROME (" + error.code + ")"));
 chrome.on("exit", () => fail("Chromium exited early. Check CHROME and its system libraries."));
 chrome.stderr.resume();
@@ -116,7 +118,7 @@ async function tab(width) {
     return r.result.value;
   }
   async function until(condition, label, timeout = 4500) {
-    const end = Date.now() + timeout;
+    const end = Date.now() + limit.wait(timeout);
     while (Date.now() < end) {
       const state = await js(`document.querySelector("#actions:not([hidden])")
         ? document.querySelector("#status").textContent : Boolean(${condition})`).catch(error => {

@@ -8,6 +8,7 @@ const interrupted = "The download stopped. Check your connection and try again."
 const crashed = "GI Log stopped working. Try again to open a fresh practice log.";
 let worker;
 let timer;
+let downloading = true;
 
 function problem(message) {
   clearTimeout(timer);
@@ -23,7 +24,9 @@ function problem(message) {
 
 function watch() {
   clearTimeout(timer);
-  timer = setTimeout(() => problem(interrupted), 30000);
+  timer = downloading
+    ? setTimeout(() => problem(interrupted), 30000)
+    : setTimeout(() => problem(crashed), 120000);
 }
 
 async function session() {
@@ -54,21 +57,23 @@ async function openDemo() {
   worker = new Worker(new URL("worker.js", import.meta.url), {type: "module"});
   worker.onerror = event => {
     event.preventDefault();
-    problem(frame.hidden ? interrupted : crashed);
+    problem(downloading ? interrupted : crashed);
   };
   worker.onmessage = ({data}) => {
     if (data.error) {
-      problem(data.error === "download" ? interrupted : crashed);
+      problem(downloading && data.error === "download" ? interrupted : crashed);
       return;
     }
-    watch();
     if (data.step) status.textContent = data.step;
-    if (data.total) {
+    if (downloading && data.total && data.loaded > progress.value) {
       progress.max = data.total;
       progress.value = data.loaded;
+      downloading = data.loaded < data.total;
+      watch();
     }
     if (data.ready) {
       frame.addEventListener("load", () => {
+        if (!worker) return;
         if (!frame.contentDocument?.querySelector("#queue")) return problem(crashed);
         clearTimeout(timer);
         loading.hidden = true;
