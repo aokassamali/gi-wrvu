@@ -56,7 +56,7 @@ class Statement:
     entered_at: str
 
 
-def statements(db, period):
+def statements(db, period, first=None):
     return {
         row["month"]: Statement(
             row["case_count"],
@@ -67,7 +67,10 @@ def statements(db, period):
         )
         for row in db.execute(
             "SELECT * FROM hospital_months WHERE month BETWEEN ? AND ? ORDER BY month",
-            (period.start.isoformat()[:7], period.month.isoformat()[:7]),
+            (
+                min(first or period.start, period.start).isoformat()[:7],
+                period.month.isoformat()[:7],
+            ),
         )
     }
 
@@ -109,6 +112,7 @@ class Hospital:
     ytd: Comparison | None
     missing_months: list[str]
     possible: Possible
+    missing_ytd: list[str] = field(default_factory=list)
 
 
 def _compare(totals, entries, rate):
@@ -141,22 +145,42 @@ def _compare(totals, entries, rate):
     )
 
 
-def compare(report, entries, matched_ytd, rate, mode_difference):
+def compare(
+    report,
+    entries,
+    matched_ytd,
+    rate,
+    mode_difference,
+    *,
+    first=None,
+    matched_period=None,
+):
     period = report.period
     entry = entries.get(period.month.isoformat()[:7])
-    missing = []
-    current = period.start
-    while current <= period.month:
-        key = current.isoformat()[:7]
-        if key not in entries:
-            missing.append(key)
-        current = shift(current, 1)
+
+    def missing_since(start):
+        missing = []
+        current = start.replace(day=1)
+        while current <= period.month:
+            key = current.isoformat()[:7]
+            if key not in entries:
+                missing.append(key)
+            current = shift(current, 1)
+        return missing
+
+    if first:
+        selected = [v for k, v in entries.items() if k >= first.isoformat()[:7]]
+        comparison = _compare(matched_period, selected, rate) if selected else None
+    else:
+        comparison = _compare(report.month, [entry], rate) if entry else None
+    ytd = [v for k, v in entries.items() if k >= period.start.isoformat()[:7]]
+    missing_ytd = missing_since(period.start)
     pending = report.drafts + report.later
     return Hospital(
         entry,
-        _compare(report.month, [entry], rate) if entry else None,
-        _compare(matched_ytd, entries.values(), rate) if entries else None,
-        missing,
+        comparison,
+        _compare(matched_ytd, ytd, rate) if ytd else None,
+        missing_since(first) if first else missing_ytd,
         Possible(
             report.unlisted_estimate,
             len(report.unvalued) + len(report.unvalued_visits),
@@ -165,4 +189,5 @@ def compare(report, entries, matched_ytd, rate, mode_difference):
             report.month.uplift,
             mode_difference,
         ),
+        missing_ytd,
     )

@@ -226,10 +226,13 @@ def desktop_screens(browser, monkeypatch):
             ).text,
         ],
         "backup-restore": [settings],
-        "credit-modes": [browser.get("/month").text, settings],
-        "print-month": [browser.get("/month").text, browser.get("/month/print").text],
+        "credit-modes": [browser.get("/summary/pay").text, settings],
+        "print-month": [
+            browser.get("/summary/detail").text,
+            browser.get("/summary/print").text,
+        ],
         "compare-hospital": [
-            browser.get("/month").text,
+            browser.get("/summary/hospital").text,
             browser.post(
                 "/month/hospital",
                 data={"month": "2099-01", "case_count": "1", "wrvu": "1.5"},

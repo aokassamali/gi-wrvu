@@ -1,12 +1,22 @@
 {% set h = r.hospital %}
 {% set f = hospital_fields %}
 {% set show_dollars = pay and (not printing or include_pay) %}
-{% if not printing or h.ytd %}
+{% set saved_entry = r.statements.get(month) if summary else h.entry %}
+{% if not printing or h.ytd or h.month %}
 <section class="ledger hospital" id="hospital">
-  <h2>What the hospital reported <span>{{ p.month.strftime('%B %Y') }}</span></h2>
+  <h2>What the hospital reported <span>{{ month if summary else p.month.strftime('%B %Y') }}</span></h2>
   {% if not printing %}
+    {% if summary and months|length>1 %}
+      <form class="bar" action="/summary/hospital">
+        {% for name,value in options.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+        <label>Report month
+          <select name="entry">{% for m in months %}<option{% if m==month %} selected{% endif %}>{{ m }}</option>{% endfor %}</select>
+        </label>
+        <button>Show</button>
+      </form>
+    {% endif %}
     {% if hospital_error %}<p role="alert" class="resolve">{{ hospital_error }}</p>{% endif %}
-    <form action="/month/hospital#hospital" method="post" class="hospital-form preferences" autocomplete="off">
+    <form action="{{ link('hospital',entry=month) if summary else '/month/hospital#hospital' }}" method="post" class="hospital-form preferences" autocomplete="off">
       <input type="hidden" name="month" value="{{ month }}">
       <label>Cases
         <input name="case_count" type="number" required min="0" value="{{ f.case_count if f else '' }}">
@@ -20,23 +30,23 @@
       <label>Source
         <input name="source" value="{{ f.source if f else '' }}" placeholder="Monthly productivity report" spellcheck="false">
       </label>
-      <button class="primary">{{ 'Update figures' if h.entry else 'Save figures' }}</button>
+      <button class="primary">{{ 'Update figures' if saved_entry else 'Save figures' }}</button>
     </form>
-    <p class="subtle">{% if h.entry %}Saved {{ h.entry.entered_at }} UTC · {% endif %}Leave out names and identifiers. These figures do not change your credit.</p>
+    <p class="subtle">{% if saved_entry %}Saved {{ saved_entry.entered_at }} UTC · {% endif %}Leave out names and identifiers. These figures do not change your credit.</p>
     <p class="subtle"><a href="/month/lines?period={{ month }}">Compare individual lines or import a CSV</a> · Optional</p>
   {% endif %}
 
-  {% if h.ytd %}
+  {% if h.ytd or h.month %}
   <div class="scroll-table">
     <table class="numbers hospital-gaps">
       <thead>
         <tr><th>Period</th><th>Measure</th><th>My log</th><th>Hospital</th><th>Gap</th>
           {% if show_dollars %}<th>Gap at my rate{% if printing %} · estimate{% endif %}</th>{% endif %}</tr>
       </thead>
-      {% for label, item in [('Month',h.month), ('Contract YTD',h.ytd)] if item %}
+      {% for label, item in [(period_name,h.month), ('Contract YTD',h.ytd)] if item %}
       <tbody>
         <tr>
-          <th scope="rowgroup" rowspan="{{ 4 if item.hospital_visits is not none else 3 }}">{{ label }}{% if loop.last and h.missing_months %}<small>Reported months only</small>{% endif %}</th>
+          <th scope="rowgroup" rowspan="{{ 4 if item.hospital_visits is not none else 3 }}">{{ label }}{% if (label==period_name and summary and h.missing_months) or (label=="Contract YTD" and h.missing_ytd) %}<small>Reported months only</small>{% endif %}</th>
           <th>Confirmed cases</th><td>{{ item.log_cases }}</td><td>{{ item.hospital_cases }}</td><td>{{ '%+d'|format(item.case_gap) if item.case_gap else '0' }}</td>
           {% if show_dollars %}<td>—</td>{% endif %}
         </tr>
@@ -59,9 +69,12 @@
   {% if h.missing_months %}<p class="subtle">Months without a report are excluded from both sides of this comparison. Missing reports · {{ h.missing_months|join(', ') }}</p>{% endif %}
   {% endif %}
 
+  {% if summary and h.ytd and h.missing_ytd and h.missing_ytd != h.missing_months %}
+    <p class="subtle">Contract year to date excludes missing reports · {{ h.missing_ytd|join(', ') }}</p>
+  {% endif %}
   {% if h.month %}
     {% set why = h.possible %}
-    <h3>Possible explanations <span class="subtle">This month</span></h3>
+    <h3>Possible explanations <span class="subtle">{{ this_period|capitalize }}</span></h3>
     <dl class="possible">
       <div><dt>Estimate of unvalued work · unlisted</dt><dd>{{ number(why.unlisted) }} wRVUs</dd></div>
       <div><dt>Other lines with no value</dt><dd>{{ why.unvalued }} {{ 'line' if why.unvalued == 1 else 'lines' }}</dd></div>

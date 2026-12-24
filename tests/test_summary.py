@@ -1,0 +1,588 @@
+"""Synthetic periods, dated credit and the Summary workspace."""
+
+import re
+import sqlite3
+from dataclasses import replace
+from datetime import date, timedelta
+from decimal import Decimal as D
+from html import unescape
+from time import perf_counter
+
+import pytest
+from fastapi.testclient import TestClient
+from test_month import SAMPLE, log  # noqa: F401
+from test_web import client, form, project  # noqa: F401
+
+from giwrvu.contract import Contract, read_contract, save_contract
+from giwrvu.engine.pay import Span, target_for, weekdays
+from giwrvu.engine.visits import VisitInput, evaluate, load_visits
+from giwrvu.intake import connect
+from giwrvu.reports.month import month_report
+from giwrvu.reports.summary import charts
+from giwrvu.visits import save_visit
+from giwrvu.web import month
+from giwrvu.web.app import create_app
+
+TODAY = date(2024, 2, 15)
+HX = {"HX-Request": "true"}
+
+
+def summary(log, contract, kind="month", today=TODAY, anchor=""):  # noqa: F811
+    db, _, catalog, _ = log
+    span = Span.select(kind, contract, today, anchor)
+    report = month_report(db, span.month, contract, catalog, today=today, span=span)
+    return report, charts(report, span, contract)
+
+
+def test_contract_optional_values_round_trip_and_validation(log):  # noqa: F811
+    db, _, _, settings = log
+    blank = read_contract(db, settings)
+    assert blank.start_date is blank.length_years is blank.yearly_target is None
+    saved = save_contract(
+        db,
+        settings,
+        {
+            "start_month": "8",
+            "start_date": "2023-09-14",
+            "length_years": "2",
+            "yearly_target": "526.5",
+        },
+    )
+    assert read_contract(db, settings) == saved
+    assert saved.start_date == date(2023, 9, 14)
+    assert saved.length_years == 2 and saved.yearly_target == D("526.5")
+    for changes in (
+        {"start_date": "2024-02-30"},
+        {"length_years": "1.2"},
+        {"length_years": "0"},
+        {"yearly_target": "-1"},
+        {"start_date": ""},
+    ):
+        with pytest.raises(ValueError):
+            save_contract(db, settings, changes)
+        assert read_contract(db, settings) == saved
+    assert save_contract(db, settings, {"yearly_target": ""}).yearly_target is None
+
+
+def test_contract_periods_leap_day_and_weekdays():
+    contract = Contract(start_month=8, start_date=date(2024, 2, 29), length_years=2)
+    today = date(2024, 6, 9)
+    for kind, first in [
+        ("month", date(2024, 6, 1)),
+        ("quarter", date(2024, 5, 1)),
+        ("half", date(2024, 2, 1)),
+        ("year", date(2023, 8, 1)),
+        ("contract", date(2024, 2, 29)),
+    ]:
+        period = Span.select(kind, contract, today)
+        assert period.first == first and period.through == today
+    previous = Span.select("quarter", contract, today, "2024-04")
+    assert previous.first == date(2024, 2, 1) and previous.through == date(2024, 4, 30)
+    assert previous.label == "Full quarter"
+    assert Span.select("year", contract, today, "2023-07").through == date(2023, 7, 31)
+    assert weekdays(date(2024, 1, 1), date(2024, 12, 31)) == 262
+    assert weekdays(date(2024, 2, 29), date(2024, 3, 3)) == 2
+    assert target_for(D(262), date(2024, 2, 1), date(2024, 2, 29), 1) == 21
+
+
+def test_empty_log_identical_gap_and_pay_targets(log):  # noqa: F811
+    db, add, _, settings = log
+    contract = replace(read_contract(db, settings), start_month=2)
+    report, view = summary(log, contract)
+    assert report.month.total == 0 and report.rows == []
+    assert view.value is None and view.pace is None
+    add("2024-02-02")
+    contract = replace(contract, rate_per_wrvu=D(10), base_salary=D(2620))
+    for kind in ("month", "quarter", "half", "year"):
+        report, view = summary(log, contract, kind)
+        assert view.pace.salary and view.pace.expected == 11
+        assert report.pay.month_gap == report.pay.ytd_gap == view.pace.gap == -10
+        assert view.value == 10 and view.pace.points[0] == (D(0), D(0))
+        assert view.pace.points[-1] == (D(1), D(11))
+    _, view = summary(log, replace(contract, yearly_target=D(524)), "year")
+    assert not view.pace.salary and view.pace.gap == -21
+    assert view.pace.average == D(5) / 11 and view.pace.needed == D(523) * 5 / 251
+    assert view.pace.projected == D(262) / 11
+
+
+def test_contract_sums_each_year_and_recomputes_call_source(log):  # noqa: F811
+    db, add, _, settings = log
+    contract = replace(
+        read_contract(db, settings),
+        start_date=date(2023, 1, 1),
+        length_years=2,
+        yearly_target=D(260),
+        benchmark_weekly=D(8),
+    )
+    for m in range(1, 13):
+        add(f"2023-{m:02}-05", "Colonoscopy | snare")
+    db.executemany(
+        "INSERT INTO call_weeks VALUES (?)", [("2023-01-01",), ("2024-01-01",)]
+    )
+    report, view = summary(log, contract, "contract", date(2024, 1, 2))
+    assert report.month.calls == D("6.69")
+    assert view.pace.expected == D(260) + D(520) / 262
+    assert view.pace.target == 520
+    assert view.pace.points[-1][0] == report.month.total == D("54.69")
+
+
+def visit(db, contract, day):
+    book = load_visits(SAMPLE / "catalog/visits.csv")
+    entry = VisitInput(day, "office", "new", "time", "other", minutes=10)
+    save_visit(
+        db,
+        entry,
+        evaluate(db, book, contract, entry),
+        1,
+        "month" if len(day) == 7 else "day",
+    )
+
+
+@pytest.mark.parametrize("with_days", [False, True])
+def test_edges_of_period_all_sources_split_case_and_stacks(log, with_days):  # noqa: F811
+    db, add, catalog, settings = log
+    contract = replace(
+        read_contract(db, settings),
+        hospital_weekly=D(8),
+        start_month=2,
+        credit_mode="modifier_adjusted",
+        credit_date_basis="claim_posted",
+        rate_per_wrvu=D(5),
+        incentive=D("0.02"),
+        yearly_target=D(262),
+    )
+    left, right = ("2024-02-01", "2024-04-19") if with_days else ("2024-02", "2024-04")
+    split = add("2023-12-12", "Colonoscopy | token | snare")
+    for day in ("2024-01-31", left, right, "2024-04-20"):
+        key = add(day if with_days or len(day) == 10 else day + "-01")
+        db.execute("UPDATE cases SET service_date=? WHERE case_id=?", (day, key))
+        visit(db, contract, day)
+        db.execute("INSERT INTO call_weeks VALUES (?)", (day,))
+        db.commit()
+    add("2024-04-08", status="review_later")
+    add("2024-04-08", status="draft")
+    db.execute("INSERT INTO hospital_imports DEFAULT VALUES")
+    db.executemany(
+        """INSERT INTO hospital_lines
+        (import_id,service_date,site,billed_code,modifiers,units,wrvu,claim_posted)
+        VALUES (1,'2023-12-12','','Z0002','[]',1,'0',?),
+               (1,'2023-12-12','','Z0004','[]',1,'0',?)""",
+        [(left, right)],
+    )
+    today = date(2024, 4, 19)
+    report, view = summary(log, contract, "quarter", today)
+    assert report.month.case_count == 3 and len(report.rows) == 5
+    assert (
+        report.month.cases == 7
+        and report.month.visits == 4
+        and report.month.calls == 12
+    )
+    assert report.month.total == report.ytd.total == 23
+    assert [c.credit for c in report.rows if c.case_id == split] == [5]
+    assert view.value == D("117.30")
+    assert view.weekly is with_days
+    assert sum(b.total for b in view.bars) == view.pace.points[-1][0] == 23
+    assert sum(b.dollars for b in view.bars) == view.value
+    assert all(sum(b.parts.values()) == b.total for b in view.bars)
+    assert set(view.legend) == {"colon", "visits", "calls"}
+    if with_days:
+        assert view.bars[0].first == date(2024, 2, 1)
+        assert view.bars[0].last == date(2024, 2, 4)
+        assert view.bars[-1].last == today
+        assert all(b.first.weekday() == 0 for b in view.bars[1:])
+        assert all(b.last.weekday() == 6 for b in view.bars[:-1])
+    else:
+        assert [b.total for b in view.bars] == [10, 0, 13]
+        assert view.pace.points[28][0] == 0 and view.pace.points[29][0] == 10
+        assert view.pace.points[-2][0] == 10
+        assert month_report(db, "2024-02", contract, catalog).month.total == 10
+    feb, _ = summary(log, contract, "month", today, "2024-02")
+    assert feb.month.cases == 2 and feb.month.case_count == 2
+
+
+@pytest.fixture
+def web(client, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(month, "local_today", lambda: TODAY)
+    return client
+
+
+def test_navigation_settings_periods_detail_pages_and_future_contract(web):
+    assert 'href="/summary"' in web.get("/review").text
+    page = web.get("/summary")
+    assert "Add your rate" in page.text and "Contract</a>" not in page.text
+    assert "Feb 1 – Feb 15, 2024" in page.text
+    assert web.get("/summary?period=quarter&month=2023-12").is_success
+    assert web.get("/summary?period=bad").status_code == 400
+    settings = web.post(
+        "/settings/contract",
+        data={
+            "start_date": "2024-07-01",
+            "length_years": "2",
+            "yearly_target": "500",
+            "rate_per_wrvu": "10",
+            "base_salary": "900",
+            "incentive": "0.01",
+        },
+    )
+    assert "Use the number in your contract" in settings.text
+    future = web.get("/summary?period=contract")
+    assert "Starts on" in future.text and "Pace to target" not in future.text
+    page = web.get("/summary?period=year")
+    assert "Projected" in page.text and "Year to date" in page.text
+    assert "Pace to target" in page.text and "<svg" in page.text
+    assert "stroke-dasharray" in page.text and "Show more" not in page.text
+    for path, content in (
+        ("pay", "Break-even"),
+        ("hospital", "Save figures"),
+        ("weeks", "Add week"),
+        ("detail", "Most frequent codes"),
+        ("print", "Procedure summary"),
+    ):
+        child = web.get(f"/summary/{path}?period=quarter&month=2023-12")
+        assert (
+            child.is_success
+            and content in child.text
+            and "Oct 1 – Dec 31, 2023" in child.text
+        )
+        assert "Add week" not in child.text or path == "weeks"
+    assert web.get("/month?month=2023-10").is_success
+
+
+def test_date_switch_applies_immediately_and_survives_restart(web, project):  # noqa: F811
+    data = dict(form("Colonoscopy"), service_date="2024-02-10")
+    web.post("/add", data=data)
+    assert "Save full dates from now on" in web.get("/summary").text
+    page = web.post("/summary/dates?period=year")
+    assert page.url.path == "/summary" and "Year to date" in page.text
+    assert "Save full dates from now on" not in page.text
+    assert "saved to the day" in web.get("/add").text
+    web.post("/add", data=data)
+    root, path = project
+    with TestClient(create_app(path, root=root)) as restarted:
+        assert "saved to the day" in restarted.get("/add").text
+    with connect(path) as db:
+        assert [
+            row[0]
+            for row in db.execute("SELECT service_date FROM cases ORDER BY case_id")
+        ] == ["2024-02", "2024-02-10"]
+
+
+def test_review_forms_refresh_summary_preserve_state_and_undo(web, project):  # noqa: F811
+    web.post("/add", data=dict(form("Colonoscopy"), service_date="2024-02-10"))
+    with connect(project[1]) as db:
+        db.execute("UPDATE cases SET status='confirmed'")
+    web.post("/settings/contract", data={"yearly_target": "262", "rate_per_wrvu": "10"})
+    url = "/summary?period=year&sort=credit&order=asc&status=all&limit=100&edit=1"
+    page = web.get(url, headers=HX)
+    assert 'id="edit-1"' in page.text and 'id="summary"' in page.text
+    assert "Saving changes takes this case out" in page.text
+
+    def submit(page, operation, data):
+        action = unescape(
+            re.search(rf'action="(/review/1/{operation}[^"]*)"', page.text)[1]
+        )
+        response = web.post(action, data=data, headers=HX)
+        assert response.is_success and 'id="summary"' in response.text
+        assert (
+            "sort=credit" in response.text
+            and "order=asc" in response.text
+            and "limit=100" in response.text
+        )
+        return response
+
+    revision = re.search('name="revision" value="(.*?)"', page.text)[1]
+    fields = {
+        "revision": revision,
+        "site_id": "1",
+        "service_date": "2024-02",
+        "text": "Colonoscopy",
+    }
+    staged = submit(page, "edit", dict(fields, intent="add", query="double tok"))
+    assert 'name="action" value="stamp"' in staged.text and 'id="edit-1"' in staged.text
+    changed = submit(
+        staged, "edit", dict(fields, intent="save", text="Colonoscopy | token")
+    )
+    assert changed.context["report"].month.total == 0
+    assert changed.context["view"].pace.gap == -34
+    assert 'id="edit-1"' in changed.text and "Undo" in changed.text
+    restored = submit(changed, "undo", {"undo": changed.context["undo"]["token"]})
+    assert restored.context["report"].month.total == 1
+    assert restored.context["view"].pace.gap == -33
+    assert restored.context["view"].bars[-1].total == 1
+    delete = web.get(url.replace("edit=", "delete="), headers=HX)
+    assert "Keep it" in delete.text and "Delete case" in delete.text
+    stale = submit(delete, "delete", {"revision": "-1", "confirmation": "old"})
+    assert 'id="case-1"' in stale.text and 'role="alert"' in stale.text
+    assert "Keep it" in stale.text and stale.context["report"].month.total == 1
+    deleted = submit(
+        delete,
+        "delete",
+        {
+            k: re.search(f'name="{k}" value="(.*?)"', delete.text)[1]
+            for k in ["revision", "confirmation"]
+        },
+    )
+    assert (
+        deleted.context["report"].month.total == 0
+        and deleted.context["report"].rows == []
+    )
+
+
+def test_year_with_1500_cases_is_one_pass_and_paged(web, project, monkeypatch):  # noqa: F811
+    with connect(project[1]) as db:
+        db.executemany(
+            """INSERT INTO cases
+            (service_date,site_id,family,raw_text,status,flag_level,release,credit_mode,details)
+            VALUES (?,1,'colon',?,?,'clear','SAMPLE','full','[]')""",
+            [
+                (
+                    (date(2023, 1, 1) + timedelta(days=i % 365)).isoformat(),
+                    f"Shape {i:04}",
+                    "draft" if i % 3 == 0 else "confirmed",
+                )
+                for i in range(1500)
+            ],
+        )
+        db.execute("""INSERT INTO case_lines
+            (case_id,code,modifiers,units,wrvu_full,wrvu_adjusted,release,origin,action_id,label,flag_level)
+            SELECT case_id,'Z0001','[]',1,'1','1','SAMPLE','suggested','piece','Shape','clear' FROM cases""")
+    web.post(
+        "/settings/contract",
+        data={"yearly_target": "1200", "rate_per_wrvu": "10", "base_salary": "9000"},
+    )
+    queries = []
+    original = sqlite3.connect
+
+    def traced(*args, **kwargs):
+        db = original(*args, **kwargs)
+        db.set_trace_callback(queries.append)
+        return db
+
+    monkeypatch.setattr(sqlite3, "connect", traced)
+    url = "/summary?period=year&month=2023-12"
+    start = perf_counter()
+    page = web.get(url)
+    print(f"Summary GET, 1500 synthetic cases: {perf_counter() - start:.3f}s")
+    for table in (
+        "cases",
+        "case_lines",
+        "visits",
+        "call_weeks",
+        "hospital_months",
+        "fee_schedule",
+    ):
+        assert (
+            sum(
+                bool(re.search(rf"\b(?:FROM|JOIN) {table}\b", q, re.IGNORECASE))
+                for q in queries
+            )
+            == 1
+        )
+    assert page.context["report"].month.total == 1000
+    assert page.text.count("data-case-row=") == 50 and "Show more" in page.text
+    more = web.get(url + "&limit=100&sort=case&order=desc&status=review")
+    assert more.text.count("data-case-row=") == 100 and "Shape 1497" in more.text
+    assert "Shape 1499" not in more.text
+    assert 'aria-sort="descending"' in more.text and "order=asc" in more.text
+
+
+def test_detail_posts_stay_in_period_and_print_does_not_leak_money(web):
+    options = "?period=quarter&month=2023-12"
+    web.post(
+        "/settings/contract",
+        data={"rate_per_wrvu": "10", "base_salary": "9000", "hospital_weekly": "4"},
+    )
+    calls = web.post("/summary/weeks" + options, data={"week_start": "2023-10-15"})
+    assert (
+        calls.context["report"].month.total == 3
+        and "Oct 1 – Dec 31, 2023" in calls.text
+    )
+    for month_name in ("2023-10", "2023-12"):
+        page = web.post(
+            "/summary/hospital" + options,
+            data={"month": month_name, "case_count": 0, "wrvu": "1"},
+        )
+        assert (
+            page.context["month"] == month_name and page.url.path == "/summary/hospital"
+        )
+    assert page.context["report"].hospital.month.full.gap == 1
+    assert "2023-11" in page.context["report"].hospital.missing_months
+    assert "Update figures" in page.text
+    for include in (False, True):
+        printed = web.get(
+            "/summary/print" + options + ("&include_pay=1" if include else "")
+        )
+        assert (
+            "Complex cases" in printed.text
+            and "What the hospital reported" in printed.text
+        )
+        assert ("$10.00" in printed.text) == include
+
+
+def test_short_first_month_and_weekend_start(log):  # noqa: F811
+    db, add, _, settings = log
+    contract = replace(
+        read_contract(db, settings),
+        start_date=date(2024, 1, 20),
+        length_years=1,
+        rate_per_wrvu=D(5),
+        base_salary=D(1310),
+    )
+    add("2024-01-19")
+    add("2024-01-20")
+    add("2024-01-21")
+    report, view = summary(log, contract, "contract", date(2024, 1, 21))
+    assert report.month.total == 2 and report.ytd.total == 3
+    assert view.pace.target == D(247) + D(262) * 13 / 261
+    assert (
+        view.pace.expected == 0
+        and view.pace.average is None
+        and view.pace.projected is None
+    )
+    assert report.pay.month_line == 0 and report.pay.month_gap == view.pace.gap == 2
+    assert report.trend[-1][1] == 2
+
+
+def test_fractional_credit_display_and_missing_call_credit(log):  # noqa: F811
+    db, add, _, settings = log
+    for day in (1, 8):
+        add(f"2024-02-{day:02}")
+    db.execute("UPDATE case_lines SET wrvu_full='0.075'")
+    contract = replace(
+        read_contract(db, settings), rate_per_wrvu=D(1), yearly_target=D(262)
+    )
+    report, view = summary(log, contract)
+    assert sum(b.display for b in view.bars) == report.month.total == D("0.15")
+    assert sum(b.dollars for b in view.bars) == view.value == D("0.15")
+    db.execute("INSERT INTO call_weeks VALUES ('2024-02')")
+    report, view = summary(log, contract)
+    assert report.month.total is view.value is view.pace is None
+    assert view.missing_days and not view.weekly
+
+
+def test_bar_breakdowns_add_up_after_rounding(web, project):  # noqa: F811
+    web.post("/summary/dates")
+    for day in ("01", "08"):
+        web.post("/add", data=dict(form("Colonoscopy"), service_date=f"2024-02-{day}"))
+    with connect(project[1]) as db:
+        db.execute("UPDATE cases SET status='confirmed'")
+        db.execute("UPDATE case_lines SET wrvu_full='0.075'")
+    web.post("/settings/contract", data={"rate_per_wrvu": "3"})
+    for unit, expected in (("work", ["0.08", "0.07"]), ("dollars", ["0.23", "0.22"])):
+        page = web.get("/summary?units=" + unit)
+        bars = page.text.split('class="credit-bars"')[1].split("</ul>")[0]
+        for amount in expected:
+            assert bars.count(amount) == 2  # Label and single-type breakdown.
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_editor_focus_in_browser(web, project, width):  # noqa: F811
+    """Optional Playwright check. The test client handles every request locally."""
+    from test_review_card import reading_page
+
+    web.post("/add", data=dict(form("Colonoscopy\n" * 12), service_date="2024-02-02"))
+    with connect(project[1]) as db:
+        db.execute("UPDATE cases SET status='confirmed'")
+    web.post("/settings/contract", data={"yearly_target": "262", "rate_per_wrvu": "10"})
+    with reading_page(web) as page:
+        page.set_viewport_size({"width": width, "height": 800})
+        page.goto("http://testserver/summary?period=year&sort=case&order=asc")
+
+        def fits():
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+        fits()
+        page.locator("#row-9 button").click()
+
+        def check(move):
+            page.wait_for_selector(f'#summary[data-move="{move}"]:not(.htmx-settling)')
+            fits()
+            assert page.locator("#case-9").evaluate("""card => {
+                const header = document.querySelector(".case-tools").getBoundingClientRect();
+                const row = document.querySelector("#row-9").getBoundingClientRect();
+                const field = document.activeElement.getBoundingClientRect();
+                return card.contains(document.activeElement) && row.top >= header.bottom - 1 &&
+                    field.top >= row.bottom - 1 && field.bottom <= innerHeight;
+            }""")
+
+        check("edit")
+        page.locator("#case-9 [value=reset]").click()
+        page.wait_for_selector("#case-9 [name=reset]")
+        check("edit")
+        page.locator("#case-9 input[name=service_date]").fill("2024-01")
+        page.locator("#case-9 button[value=save]").click()
+        check("saved")
+        page.locator("[data-undo]").click()
+        check("undo")
+        page.locator("#case-9 .danger").first.click()
+        check("delete")
+        page.get_by_role("button", name="Keep it").click()
+        check("edit")
+        page.locator("#case-9 .danger").first.click()
+        check("delete")
+        page.get_by_role("button", name="Delete case", exact=True).click()
+        page.wait_for_selector('#summary[data-move="deleted"]:not(.htmx-settling)')
+        assert page.locator("#row-10 button").evaluate("e=>e===document.activeElement")
+        fits()
+
+
+def test_past_contract_stops_on_its_final_day(log):  # noqa: F811
+    db, add, _, settings = log
+    contract = replace(
+        read_contract(db, settings),
+        start_date=date(2023, 2, 14),
+        length_years=1,
+        base_salary=D(262),
+        rate_per_wrvu=D(1),
+    )
+    add("2024-02-13")
+    add("2024-02-14")
+    report, view = summary(log, contract, "contract")
+    assert report.period.through == date(2024, 2, 13)
+    assert report.ytd.total == report.month.total == 1
+    assert report.pay.month_gap == view.pace.gap
+
+
+def test_moving_out_of_filter_keeps_undo_and_date_change_out_of_old_total(web, project):  # noqa: F811
+    web.post(
+        "/add", data=dict(form("Colonoscopy\nColonoscopy"), service_date="2024-02-05")
+    )
+    with connect(project[1]) as db:
+        db.execute("UPDATE cases SET status='confirmed'")
+    page = web.get("/summary?status=confirmed&sort=case&edit=2")
+    action = unescape(re.search(r'action="(/review/2/edit[^"]*)"', page.text)[1])
+    values = {
+        "revision": page.context["card"]["revision"],
+        "site_id": "1",
+        "text": "Colonoscopy",
+        "intent": "save",
+        "service_date": "2024-01",
+    }
+    changed = web.post(action, data=values, headers=HX)
+    assert [c.case_id for c in changed.context["rows"]] == [1]
+    assert changed.context["focus"] == 1 and changed.context["undo"]["id"] == 2
+    assert changed.context["report"].month.total == 1
+    undo = unescape(re.search(r'action="(/review/2/undo[^"]*)"', changed.text)[1])
+    restored = web.post(
+        undo, data={"undo": changed.context["undo"]["token"]}, headers=HX
+    )
+    assert restored.context["report"].month.total == 2
+    assert restored.context["focus"] == 2 and restored.context["card"]["editing"]
+    assert restored.context["options"]["status"] == "confirmed"
+
+
+def test_rate_without_salary_and_dollar_switch(web, project):  # noqa: F811
+    web.post("/add", data=dict(form("Colonoscopy"), service_date="2024-02-05"))
+    with connect(project[1]) as db:
+        db.execute("UPDATE cases SET status='confirmed'")
+    web.post("/settings/contract", data={"rate_per_wrvu": "2.5", "incentive": "0.05"})
+    page = web.get("/summary")
+    assert (
+        "$2.63" in page.text and "#12A594" in page.text and "#5B6FE0" not in page.text
+    )
+    assert "Add a yearly target" in page.text and "Pace to target" not in page.text
+    money = web.get("/summary?units=dollars")
+    assert "type-legend" not in money.text and "$2.63" in money.text
+    assert (
+        'aria-label="Monthly dollars"' in money.text and 'role="tooltip"' in money.text
+    )

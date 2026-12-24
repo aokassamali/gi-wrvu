@@ -20,7 +20,7 @@ Each version is usable on its own, and v0 and v1 need nothing from her hospital.
 | Version | What works | Depends on |
 | --- | --- | --- |
 | v0 | Reference engine: Medicare files loaded; a coded case returns checked codes and wRVUs from the command line | Public Medicare files |
-| v1 | Case log: add cases by typing or pasting, rule-based code suggestions, review and confirm in the browser, month view with pay math | v0, action catalog |
+| v1 | Case log: add cases by typing or pasting, rule-based code suggestions, review and confirm in the browser, Summary with pay math | v0, action catalog |
 | v2 | Local model reads free text; clinic visits and consults; hospital report import and comparison | Her MacBook (January), first hospital report |
 | v3 | Credentials ledger, calendar reminders, education hours, capture inbox, import of her historical log | Expiration dates, receipts |
  
@@ -34,7 +34,7 @@ A case passes through seven steps, and only step 2 can involve the model.
 4. **Check.** Code applies the inclusion rules, the bundling-pair file, unit limits and required modifiers. Every change carries a reason she can read.
 5. **Value.** Code looks up work RVUs and applies the multiple-procedure rules according to her contract settings.
 6. **Review.** She sees one card per case and confirms or edits. Edits are saved as corrections and become test cases.
-7. **Report.** Confirmed cases roll into the month view and, later, the comparison against the hospital's report.
+7. **Report.** Confirmed cases count in Summary and the comparison with the hospital's report.
  
 ## Billing concepts
  
@@ -226,15 +226,15 @@ These are payment rules. Whether her employer also applies them to wRVU credit i
 - **Unlisted codes:** no value in the file. The case stores a comparison code and the value the hospital assigns.
 - **Release:** the setting `fee_schedule_release` picks which year's values count. It defaults to the current release.
  
-### Month and year
+### Summary and pay
  
-The month total is confirmed case credit plus visit credit plus call-week credit. For a call week, the contract credits 75% of her average weekly wRVUs from the previous year, where A is that average:
+The total for a period is confirmed case credit plus visit credit plus call-week credit. For a call week, the contract credits 75% of her average weekly wRVUs from the previous year, where A is that average:
  
 ```latex
 W_{\text{call}} = 0.75 \times A_{\text{weekly, prior year}}
 ```
  
-A comes from the first of these that is available: the weekly figure the hospital gives her, entered as a setting; her own log, when it has confirmed work in every month of the previous contract year, as that year's case and visit credit (without call-week credit) divided by 52; otherwise the weekly equivalent of the benchmark median, entered as a setting. The month view says which source it used. A call week is seven days from its start date, counts in the month and contract year of that date, and is added on top of any work logged during the week. These conventions are the app's defaults until the hospital confirms its own.
+A comes from the first of these that is available: the weekly figure the hospital gives her, entered as a setting; her own log, when it has confirmed work in every month of the previous contract year, as that year's case and visit credit (without call-week credit) divided by 52; otherwise the weekly equivalent of the benchmark median, entered as a setting. Call weeks shows which source it used for each contract year. A call week is seven days from its start date, counts in the month and contract year of that date, and is added on top of any work logged during the week. These conventions are the app's defaults until the hospital confirms its own.
  
 Performance pay uses the contract rate r per wRVU, the scorecard incentive s (0 to 0.05) and base salary B, all read from settings:
  
@@ -242,21 +242,23 @@ Performance pay uses the contract rate r per wRVU, the scorecard incentive s (0 
 P = r \cdot W \cdot (1 + s) \qquad \text{payout} = \max(0,\; P - B) \qquad W^{*} = \frac{B}{r\,(1+s)}
 ```
  
-The month view shows W against the break-even W\* prorated to date.
+**Pace.** Summary uses her optional yearly wRVU target. With no target, it uses the wRVUs that cover her salary if she has entered both rate and salary. Value at her rate includes the incentive and is before deductions. Pay always shows salary break-even when available.
+
+For either line, divide the annual amount by the number of Monday to Friday weekdays in the contract year. Multiply by the weekdays in the selected dates, adding each contract year's contribution separately. Keep the annual amount unchanged for a late start or time off. Weekly averages and the weekly amount needed use five weekdays per week. Project the year's total and pay above salary at the average pace per weekday so far.
  
 **Credit date.** The setting `credit_date_basis` decides which month a case counts in: date of service (the default), claim submitted, claim posted or payment posted. The last three dates come from the hospital report, not from her entry.
  
 **Unlisted work.** Each month lists the cases coded with an unlisted code, with their comparison codes and the comparison work values. Unlisted codes carry no value in the fee schedule, so this list is her material for agreeing credit with her employer.
  
-**Monthly review.** When a month falls short, the question is why. The month view breaks the total down by procedure type (cases, wRVUs, wRVUs per case, share of the total) against the average of the three months before, and lists what earned nothing: unlisted lines, lines with no value, and cases still unconfirmed. A print view puts the totals, the breakdown, the unlisted list and the complex cases on one page to bring to the hospital.
+**Monthly review.** When a month falls short, the question is why. More detail breaks the total down by procedure type (cases, wRVUs, wRVUs per case, share of the total) against the average of the three months before, and lists what earned nothing: unlisted lines, lines with no value, and cases still unconfirmed. A print view puts the totals, the breakdown, the unlisted list and the complex cases on one page to bring to the hospital.
  
-**Complex cases.** A case can carry its duration in minutes and a mark that it was more complex than usual, with a short reason. Neither changes the coding. The month view shows wRVUs per hour by procedure type and lists the marked cases, which is her material for showing that some work takes longer than its code suggests.
+**Complex cases.** A case can carry its duration in minutes and a mark that it was more complex than usual, with a short reason. Neither changes the coding. More detail shows wRVUs per hour by procedure type and lists the marked cases, which is her material for showing that some work takes longer than its code suggests.
  
-**Hospital figures.** The hospital reports totals, not codes. She enters its monthly case count and wRVU total, and the month view shows the gap in cases, wRVUs and pay. A line-by-line comparison is possible only if she can obtain a report by case and code.
+**Hospital figures.** The hospital reports totals, not codes. She enters its monthly case count and wRVU total, and Hospital check shows the gap in cases, wRVUs and pay. A line-by-line comparison is possible only if she can obtain a report by case and code.
  
 ## Interface
  
-GI Log opens in a browser on her own laptop. The daily bar has Add cases, Review and Month. More opens Visits, Credentials, Guide, Settings and Accuracy. Add cases keeps a small optional procedure type control. It starts on “Work it out” and remembers the last saved site and choice. The preview does not change them.
+GI Log opens in a browser on her own laptop. The daily bar has Add cases, Review and Summary. Old Month links still open the monthly report. More opens Visits, Credentials, Guide, Settings and Accuracy. Add cases keeps a small optional procedure type control. It starts on “Work it out” and remembers the last saved site and choice. The preview does not change them.
 
 **Practice values.** In the standalone demo database only, the app can give each demo code a flat 1.00 work RVU and label it “Practice values”. This exception covers the demo's real code numbers. Keep the synthetic fee table in the repository fictitious. Never load practice values into her log.
  
@@ -266,9 +268,15 @@ GI Log opens in a browser on her own laptop. The daily bar has Add cases, Review
 | Review | Confirms or edits each case; one key approves | One card per case: her words, the suggested codes, the reason for each change, wRVUs, and flags such as "unlisted" or "extent not stated" |
 | Accuracy | Checks confirmed readings by month | Agreement, disagreements, audit results, skipped checks and separate holdout results by review outcome |
 | Settings | Chooses a local models folder and manages saved phrases | My setup starts open. This Mac, Help and Advanced open on demand. |
-| Month | Reads totals | Counts by procedure type, wRVUs against break-even, trend by month, and discrepancies once hospital reports exist |
+| Summary | Chooses a period and checks credit | wRVUs, value at her rate, confirmed cases, cases still to review, pace, a breakdown and the cases table |
 | Credentials | Records a payment, attaches a receipt | What is due and when, what each payment covered, education hours against each requirement |
  
+**Summary.** Month, Quarter, 6 months and Year run from their first day through today. Arrows show previous periods in full. The contract year start month anchors quarters, halves and years. An optional start date and length in years add Contract, from the actual start through today or the end of the term. Before it starts, show the start date. Keep the date separate from the month that defines the contract year.
+
+The running total and dashed target start at zero. Stack credit by type in Monday to Sunday weeks clipped to the period for Month and Quarter, and by month for longer periods. Dollars use a single bar. Include dates saved to the month whenever the period covers that month. Place them at month end or the last included day, whichever comes first. Use monthly bars when any credit lacks a day. Offer to save full dates for new entries without changing previous dates. A year alone cannot identify a month.
+
+Use the same saved credit and hospital dates throughout. A split case counts once per period, with only the lines credited in it. Sort and filter the table, showing 50 more cases at a time. Review's Edit, Delete and Undo update the whole Summary in place. Pay, Hospital check, Call weeks and More detail open separately for the chosen period. Print keeps the existing breakdown and optional pay figures.
+
 Review uses a single 760px column. Keep the remaining count, confirmed month total, **Help** and any date and site selector in view. A closed row shows an arrow, her words, a question count or status and the wRVUs when known. Click anywhere on the row or press Enter to open it. Only one case opens at a time. Its top closes it. Use bordered controls, one dark main button and a keyboard and screen reader accessible layout down to 390px.
 
 Show one highlighted question at a time with its number, reason and answer buttons. List answered questions below it with **Change**. On **Take a look** cards, put the rows that need attention directly under her words. Keep **Edit**, **Delete**, **More** and **Confirm** in reach. While questions remain, show how many to answer in place of **Confirm**. Confirmation closes the card, leaves it listed under **Confirmed** and opens the next case needing attention.
@@ -323,7 +331,7 @@ For diagnosis alone show “Only a diagnosis here. Add anything you did.” Keep
 
 **Deleting a case.** On any card, **Delete** asks “Delete this case? This can't be undone.” beside her words. Offer **Delete case** and **Keep it** with one short reminder about existing copies. The form checks the current revision and rejects later edits. A single transaction removes the case, its answers, note, lines, corrections, readings and sharing receipt. It clears local case attachments while keeping feedback messages. SQLite overwrites freed space and clears the write-ahead log. While a Medicare load holds a temporary copy of the log, deletion leaves the case intact and asks her to try again in a minute. A pending Undo skips the deleted case. Earlier backups, copies already sent to Asad and entries under **My saved phrases** remain.
  
-**Pending work stays visible.** The Month screen lists unconfirmed and parked cases separately with their provisional wRVUs, so a total is never mistaken for final.
+**Pending work stays visible.** Summary counts the cases still to review. More detail lists drafts and cases set aside separately with their provisional wRVUs.
  
 **Stored as.** `cases.status` is draft, review\_later or confirmed, and `cases.note` holds her private note. Each case line stores the character span of the phrase it came from, its flag level and its flag reasons.
  

@@ -10,7 +10,12 @@ credit_mode = "full"
 # How precisely to record service dates. Choose "day", "month" or "year".
 date_precision = "month"
 
-# Legacy numeric examples are placeholders. Month ignores these four TOML amounts.
+# Optional fields in Settings → Contract are saved in this log's app_settings.
+# start_date = "YYYY-MM-DD"  # First day of the contract, separate from start_month.
+# length_years = ""          # Whole years. Leave blank to hide the Contract period.
+# yearly_target = ""         # wRVUs. Leave blank to use salary break-even if known.
+
+# Legacy numeric examples are placeholders. Summary ignores these four TOML amounts.
 # Dollars paid per work RVU.
 rate_per_wrvu = 10.00
 

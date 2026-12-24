@@ -1,16 +1,17 @@
-"""Monthly rollups of saved code lines. Original text and private notes stay out."""
+"""Roll up saved lines once, keeping sibling lines together until after pricing."""
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
+from functools import cache
 from itertools import groupby
 from typing import NamedTuple
 
 from giwrvu.agreements import line_key, read_agreements
 from giwrvu.contract import Contract, releases
 from giwrvu.engine.choices import unlisted
-from giwrvu.engine.pay import Pay, Period, pay, rounded, shift
+from giwrvu.engine.pay import DAY, Pay, Period, Span, pay, rounded, shift, year_start
 from giwrvu.engine.value import ZERO
 from giwrvu.pricing import line_credits
 from giwrvu.refdata.fee_schedule import lookup
@@ -72,6 +73,7 @@ class Case:
     credit: Decimal | None
     missing: int
     typical: int | None = None
+    raw: str = field(default="", repr=False)
 
 
 @dataclass
@@ -139,6 +141,11 @@ class Month:
     service_ytd: Decimal | None = None
     fallback_lines: list[DateNote] = field(default_factory=list)
     date_conflicts: list[DateNote] = field(default_factory=list)
+    rows: list[Case] = field(default_factory=list)
+    credits: list[tuple[str, str, Decimal | None]] = field(default_factory=list)
+    call_rates: dict[date, tuple[str, Decimal | None]] = field(default_factory=dict)
+    statements: dict = field(default_factory=dict)
+    pending_badge: int = 0
     year_only: int = 0
     year_only_visits: int = 0
     unvalued_visits: list[tuple[str, str]] = field(default_factory=list)
@@ -161,9 +168,7 @@ def _call(contract, months, start):
     return source, per_week, all(w.has_work for w in previous)
 
 
-def _totals(work, count, per_week, mode):
-    calls = ZERO if not count else None if per_week is None else per_week * count
-
+def _totals(work, calls, mode):
     def total(credit):
         return None if calls is None else credit + work.visits + calls
 
@@ -196,9 +201,8 @@ def _mean(values):
 
 def _breakdown(report, groups, timed, mode):
     for family, monthly in sorted(groups.items()):
-        *before, current = [
-            _figures(monthly[m], total, mode) for m, total in report.trend
-        ]
+        current = _figures(monthly[None], report.month.total, mode)
+        before = [_figures(monthly[m], total, mode) for m, total in report.trend[:3]]
         previous = Figures(*(_mean(series) for series in zip(*before, strict=True)))
         change = Figures(
             *(
@@ -271,31 +275,31 @@ def _record_lines(
             report.unvalued.append(line)
 
 
-def _dated_cases(db, bounds, basis):
-    # Keep all siblings together until after pricing, even those outside the
-    # report window. A hospital date can bring an older service into the window.
-    dates = credit_dates(db, basis)
-    first, end = bounds
+def _dated_cases(db, bounds, basis, summary):
+    # Use the same rows for hospital matching and pricing. A posting can bring
+    # older work into the window, and all siblings must be priced together.
     rows = db.execute(
         """SELECT c.case_id,c.service_date,c.family,c.status,c.duration_minutes,c.details,
-                  c.complex,c.complex_reason,c.reasons AS case_reasons,l.line_id,l.code,l.units,l.action_id,
-                  l.release,l.modifiers,l.reasons,l.comparator_code,l.wrvu_full,l.wrvu_adjusted,
-                  l.review_key,l.agreed_wrvu,l.agreed_on
+                  c.complex,c.complex_reason,c.reasons AS case_reasons,c.flag_level,
+                  CASE WHEN ? THEN c.raw_text ELSE '' END AS words,
+                  l.line_id,l.code,l.units,l.action_id,l.release,l.modifiers,l.reasons,
+                  l.comparator_code,l.wrvu_full,l.wrvu_adjusted,l.review_key,l.agreed_wrvu,l.agreed_on
            FROM cases c LEFT JOIN case_lines l ON l.case_id=c.case_id AND NOT l.dropped
-           WHERE length(c.service_date)>=7
-             AND ((c.service_date>=? AND c.service_date<?) OR (? AND c.status='confirmed'))
+           WHERE (c.service_date>=? AND c.service_date<?) OR (? AND c.status='confirmed')
+              OR length(c.service_date)=4 OR (? AND c.status!='confirmed' AND c.flag_level!='clear')
            ORDER BY c.service_date,c.case_id,l.line_id""",
-        (*bounds, bool(dates)),
+        (summary, *bounds, basis != "service_date", summary),
     )
+    if basis != "service_date":
+        rows = list(rows)
+    dates = credit_dates(db, basis, lines=rows)
     for _, case_rows in groupby(rows, key=lambda row: row["case_id"]):
         grouped = list(case_rows)
         case = grouped[0]
-        service = case["service_date"]
         active = grouped if case["line_id"] is not None else []
         candidates = [dates.get(row["line_id"], ()) for row in active]
-        days = [values[0] if values else service for values in candidates]
-        if first <= service < end or any(first <= d < end for d in days):
-            yield case, active, days, candidates
+        days = [values[0] if values else case["service_date"] for values in candidates]
+        yield case, active, days, candidates
 
 
 def _add_part(work, prices, indices):
@@ -306,35 +310,95 @@ def _add_part(work, prices, indices):
     )
 
 
-def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> Month:
-    period = Period.for_month(month, contract.start_month, today=today)
+@dataclass
+class _Window:
+    """The same selection for the displayed period and the contract year to date."""
+
+    first: str
+    last: str
+    work: Work = field(default_factory=Work)
+    service: Work = field(default_factory=Work)
+    reported: Work = field(default_factory=Work)
+
+    def contains(self, day):
+        # A month alone belongs to every window covering any part of that month.
+        return self.first[: len(day)] <= day <= self.last
+
+    def add_case(self, service, active, prices, days, entries):
+        if self.contains(service):
+            _add_part(self.service, prices, range(len(prices)))
+        indices = [i for i, day in enumerate(days) if self.contains(day)]
+        if not indices and (active or not self.contains(service)):
+            return None
+        self.work.releases.update(active[i]["release"] for i in indices)
+        _add_part(self.work, prices, indices)
+        covered = [i for i in indices if days[i][:7] in entries]
+        if covered or (not active and service[:7] in entries):
+            _add_part(self.reported, prices, covered)
+        return indices
+
+    def add_visit(self, day, price, entries):
+        if self.contains(day):
+            self.work.add_visit(price)
+            self.service.add_visit(price)
+            if day[:7] in entries:
+                self.reported.add_visit(price)
+
+
+def month_report(
+    db,
+    month: str,
+    contract: Contract,
+    catalog,
+    *,
+    today=None,
+    span: Span | None = None,
+    available=None,
+) -> Month:
+    period = Period.for_month(
+        month, contract.start_month, today=span.through if span else today
+    )
     mode = contract.credit_mode
     release = contract.fee_schedule_release
-    available = releases(db)
-    first = period.month
-    start = period.start
+    if available is None:
+        available = releases(db)
+    first = span.first if span else period.month
+    end = shift(period.month, 1)
+    # Legacy Month includes scheduled work for the whole month. Summary stops today.
+    last = span.through if span else end - DAY
+    selected = _Window(first.isoformat(), last.isoformat())
+    ytd = _Window(period.start.isoformat(), period.through.isoformat())
+    first_month = first.replace(day=1)
     prior = shift(first, -3)
-    # The three comparison months can straddle a contract boundary.
-    earliest = shift(start, -24 if prior < start else -12)
-    end = shift(first, 1)
+    earliest = shift(year_start(prior, contract.start_month), -12)
     bounds = (earliest.isoformat()[:7], end.isoformat()[:7])
     months = defaultdict(Work)
+    service_months = defaultdict(Work)
     groups = defaultdict(lambda: defaultdict(Work))
     timed = defaultdict(lambda: [ZERO, 0])
-    ytd = Work()
-    statements_by_month = statements(db, period)
-    reported_ytd = Work()
-    current = []
-    service_months = defaultdict(Work)
-    service_year = Work()
+    entries = statements(db, period, first)
+    current, credits = [], []
     fallback_lines, conflicts = [], []
-    through = period.through.isoformat()
+    year_only = year_visits = pending = 0
     basis = contract.credit_date_basis
-    for row, active, days, candidates in _dated_cases(db, bounds, basis):
+
+    @cache
+    def stamp(month):
+        return date.fromisoformat(month + "-01")
+
+    for row, active, days, candidates in _dated_cases(
+        db, bounds, basis, span is not None
+    ):
         service = row["service_date"]
-        service_month = date.fromisoformat(service[:7] + "-01")
         confirmed = row["status"] == "confirmed"
-        if not confirmed and service_month != first:
+        if not confirmed and row["flag_level"] != "clear":
+            pending += 1
+        if len(service) == 4:
+            year_only += first.year <= int(service) <= last.year
+            continue
+        if not confirmed and not selected.contains(service):
+            continue
+        if not any(bounds[0] <= d < bounds[1] for d in [service, *days]):
             continue
         prices = line_credits(
             db,
@@ -343,119 +407,129 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
             case_reasons=row["case_reasons"],
         )
         family = row["family"] or "other"
-        parts = defaultdict(list)
-        for i, day in enumerate(days):
-            stamp = date.fromisoformat(day[:7] + "-01")
-            parts[stamp].append(i)
-            if (
-                confirmed
-                and stamp == first
-                and basis != "service_date"
-                and len(candidates[i]) != 1
-            ):
-                note = DateNote(
-                    row["case_id"],
-                    active[i]["line_id"],
-                    active[i]["code"],
-                    service,
-                    candidates[i],
-                )
-                (conflicts if candidates[i] else fallback_lines).append(note)
-        if not active:
-            parts[service_month] = []
+        indices = range(len(active))
         if confirmed:
-            _add_part(service_months[service_month], prices, range(len(prices)))
-            if service_month >= start and service <= through:
-                _add_part(service_year, prices, range(len(prices)))
-            for stamp, indices in parts.items():
-                months[stamp].releases.update(active[i]["release"] for i in indices)
-                _add_part(months[stamp], prices, indices)
-                if prior <= stamp <= first:
-                    _add_part(groups[family][stamp], prices, indices)
-            elapsed = [
-                i
-                for i, day in enumerate(days)
-                if start.isoformat()[:7] <= day <= through
-            ]
-            empty_case = not active and service_month >= start and service <= through
-            if elapsed or empty_case:
-                ytd.releases.update(active[i]["release"] for i in elapsed)
-                _add_part(ytd, prices, elapsed)
-                covered = [i for i in elapsed if days[i][:7] in statements_by_month]
-                if covered or (empty_case and service[:7] in statements_by_month):
-                    _add_part(reported_ytd, prices, covered)
-        if first in parts:
-            indices = parts[first]
-            selected = [prices[i].credit(mode) for i in indices]
-            known = [v for v in selected if v is not None]
-            case = Case(
-                row["case_id"],
-                service,
-                family,
-                row["status"],
-                row["duration_minutes"],
-                row["complex_reason"],
-                sum(known, ZERO) if known else None,
-                len(selected) - len(known) if selected else 1,
-                catalog.typical(row["details"]),
-            )
-            current.append(
-                (case, row["complex"], [active[i] for i in indices], selected)
-            )
-            if confirmed and case.duration:
-                timed[family][0] += case.credit or ZERO
-                timed[family][1] += case.duration
+            _add_part(service_months[stamp(service[:7])], prices, indices)
+            parts = defaultdict(list)
+            for i, day in enumerate(days):
+                parts[stamp(day[:7])].append(i)
+            if not active:
+                parts[stamp(service[:7])] = []
+            for m, part in parts.items():
+                _add_part(months[m], prices, part)
+                if prior <= m < first_month:
+                    _add_part(groups[family][m], prices, part)
+            ytd.add_case(service, active, prices, days, entries)
+            indices = selected.add_case(service, active, prices, days, entries)
+            if indices is None:
+                continue
+            _add_part(groups[family][None], prices, indices)
+            if span and not active:
+                credits.append((service, family, None))
+            for i in indices:
+                if span:
+                    credits.append((days[i], family, prices[i].credit(mode)))
+                if basis != "service_date" and len(candidates[i]) != 1:
+                    note = DateNote(
+                        row["case_id"],
+                        active[i]["line_id"],
+                        active[i]["code"],
+                        service,
+                        candidates[i],
+                    )
+                    (conflicts if candidates[i] else fallback_lines).append(note)
+        amounts = [prices[i].credit(mode) for i in indices]
+        known = [v for v in amounts if v is not None]
+        case = Case(
+            row["case_id"],
+            service,
+            family,
+            row["status"],
+            row["duration_minutes"],
+            row["complex_reason"],
+            sum(known, ZERO) if known else None,
+            len(amounts) - len(known) if amounts else 1,
+            catalog.typical(row["details"]),
+            row["words"],
+        )
+        current.append((case, row["complex"], [active[i] for i in indices], amounts))
+        if confirmed and case.duration:
+            timed[family][0] += case.credit or ZERO
+            timed[family][1] += case.duration
 
     codes = {}
     unvalued_visits = []
     for row in db.execute(
         """SELECT service_date,setting,minutes,code,modifiers,release,
                   wrvu_full,wrvu_plain,wrvu_uplift,price_source
-           FROM visits WHERE service_date>=? AND service_date<? AND length(service_date)>=7
+           FROM visits WHERE (service_date>=? AND service_date<?) OR length(service_date)=4
            ORDER BY service_date,visit_id""",
         bounds,
     ):
         day = row["service_date"]
-        stamp = date.fromisoformat(day[:7] + "-01")
+        if len(day) == 4:
+            year_visits += first.year <= int(day) <= last.year
+            continue
+        m = stamp(day[:7])
         price = current_price(db, row, contract)
-        months[stamp].add_visit(price)
-        service_months[stamp].add_visit(price)
-        if stamp >= start and day <= period.through.isoformat():
-            ytd.add_visit(price)
-            service_year.add_visit(price)
-            if day[:7] in statements_by_month:
-                reported_ytd.add_visit(price)
+        months[m].add_visit(price)
+        service_months[m].add_visit(price)
+        ytd.add_visit(day, price, entries)
         family = row["setting"]
-        if stamp >= prior:
-            groups[family][stamp].add(price.credited, price.credited)
-        if stamp == first:
+        if prior <= m < first_month:
+            groups[family][m].add(price.credited, price.credited)
+        if selected.contains(day):
+            selected.add_visit(day, price, entries)
+            groups[family][None].add(price.credited, price.credited)
             _record_code(codes, row["code"], 1, price.credited)
             if price.credited is None:
                 unvalued_visits.append((day, row["code"]))
+            if span:
+                credits.append((day, "visits", price.credited))
             if row["minutes"]:
                 timed[family][0] += price.credited or ZERO
                 timed[family][1] += row["minutes"]
+
+    @cache
+    def rate(start, service=False):
+        return _call(contract, service_months if service else months, start)
 
     weeks = [
         r[0]
         for r in db.execute(
             "SELECT week_start FROM call_weeks WHERE week_start>=? AND week_start<? ORDER BY week_start",
-            (min(prior, start).isoformat(), end.isoformat()),
+            (min(prior, period.start).isoformat()[:7], bounds[1]),
         )
     ]
-    counts = Counter(d[:7] for d in weeks)
-    source, per_week, complete = _call(contract, months, start)
-    selected_weeks = [d for d in weeks if d.startswith(month)]
-    monthly = _totals(months[first], len(selected_weeks), per_week, mode)
-    elapsed_weeks = sum(
-        start.isoformat() <= d <= period.through.isoformat() for d in weeks
-    )
-    year = _totals(ytd, elapsed_weeks, per_week, mode)
-    figures = pay(contract, monthly.total, year.total, period)
-    service_rate = _call(contract, service_months, start)[1]
+
+    def week_rate(day, service=False):
+        return rate(year_start(stamp(day[:7]), contract.start_month), service)[1]
+
+    def calls(days, service=False):
+        total = ZERO
+        for day in days:
+            value = week_rate(day, service)
+            if value is None:
+                return None
+            total += value
+        return total
+
+    selected_weeks = [d for d in weeks if selected.contains(d)]
+    elapsed_weeks = [d for d in weeks if ytd.contains(d)]
+    monthly = _totals(selected.work, calls(selected_weeks), mode)
+    year = _totals(ytd.work, calls(elapsed_weeks), mode)
+    figures = pay(contract, monthly.total, year.total, period, first=first)
+    source, per_week, complete = rate(period.start)
+    incomplete = set()
+    if span:
+        for day in selected_weeks:
+            value = week_rate(day)
+            credits.append((day, "calls", value))
+            if value is None:
+                incomplete.add(stamp(day[:7]))
     report = Month(
         period,
-        ", ".join(sorted(months[first].releases)) or release,
+        ", ".join(sorted(selected.work.releases)) or release,
         monthly,
         year,
         figures,
@@ -463,23 +537,23 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
         source,
         per_week,
         complete,
-        ytd_release=", ".join(sorted(ytd.releases)),
+        ytd_release=", ".join(sorted(ytd.work.releases)),
         service_total=_totals(
-            service_months[first], len(selected_weeks), service_rate, mode
+            selected.service, calls(selected_weeks, True), mode
         ).total,
-        service_ytd=_totals(service_year, elapsed_weeks, service_rate, mode).total,
+        service_ytd=_totals(ytd.service, calls(elapsed_weeks, True), mode).total,
         fallback_lines=fallback_lines,
         date_conflicts=conflicts,
+        year_only=year_only,
+        year_only_visits=year_visits,
+        pending_badge=pending,
+        unvalued_visits=unvalued_visits,
+        credits=credits,
+        statements=entries,
     )
-    report.year_only = db.execute(
-        "SELECT count(*) FROM cases WHERE service_date=?", (month[:4],)
-    ).fetchone()[0]
-    report.unvalued_visits = unvalued_visits
-    report.year_only_visits = db.execute(
-        "SELECT count(*) FROM visits WHERE service_date=?", (month[:4],)
-    ).fetchone()[0]
     estimates = read_agreements(db, include_estimates=True)
-    for case, complex_case, active, selected in current:
+    for case, complex_case, active, amounts in current:
+        report.rows.append(case)
         if case.status == "draft":
             report.drafts.append(case)
         elif case.status == "review_later":
@@ -494,24 +568,41 @@ def month_report(db, month: str, contract: Contract, catalog, *, today=None) -> 
         ):
             report.ran_long.append(case)
         _record_lines(
-            report, codes, db, active, catalog, selected, release, available, estimates
+            report, codes, db, active, catalog, amounts, release, available, estimates
         )
     report.top = sorted(codes.values(), key=lambda x: (-x.count, x.code))[:10]
-    for i in range(-3, 1):
-        m = shift(first, i)
-        rate = per_week if m >= start else _call(contract, months, shift(start, -12))[1]
-        report.trend.append(
-            (m, _totals(months[m], counts[m.isoformat()[:7]], rate, mode).total)
+    weeks_by_month = defaultdict(list)
+    for day in weeks:
+        weeks_by_month[stamp(day[:7])].append(day)
+    selected_trend = defaultdict(Decimal)
+    for day, _, amount in credits:
+        if amount is not None:
+            selected_trend[stamp(day[:7])] += amount
+    m = prior
+    while m < end:
+        if m >= first_month:
+            start = year_start(m, contract.start_month)
+            report.call_rates[start] = rate(start)[:2]
+        if span and m >= first_month:
+            total = None if m in incomplete else selected_trend[m]
+        else:
+            total = _totals(months[m], calls(weeks_by_month[m]), mode).total
+        report.trend.append((m, total))
+        m = shift(m, 1)
+
+    def matched(window, days):
+        return _totals(
+            window.reported, calls(d for d in days if d[:7] in entries), mode
         )
-    reported_weeks = sum(
-        d[:7] in statements_by_month and d <= period.through.isoformat() for d in weeks
-    )
+
     report.hospital = compare(
         report,
-        statements_by_month,
-        _totals(reported_ytd, reported_weeks, per_week, mode),
+        entries,
+        matched(ytd, elapsed_weeks),
         contract.rate_per_wrvu if report.pay else None,
-        months[first].full - months[first].modifier_adjusted,
+        selected.work.full - selected.work.modifier_adjusted,
+        first=first if span else None,
+        matched_period=matched(selected, selected_weeks),
     )
     _breakdown(report, groups, timed, mode)
     return report

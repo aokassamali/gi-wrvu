@@ -187,7 +187,7 @@ def _assign_dates(logged, billed, basis):
     }
 
 
-def credit_dates(db, basis):
+def credit_dates(db, basis, *, lines=None):
     if basis == "service_date":
         return {}
     if basis not in DATE_BASES:
@@ -198,12 +198,22 @@ def credit_dates(db, basis):
             FROM current_hospital_lines ORDER BY line_id"""
     ):
         billed[item["service_date"], item["billed_code"]].append(item)
-    lines = db.execute(
-        """SELECT c.service_date,l.line_id,l.code,l.modifiers,l.units
-           FROM cases c JOIN case_lines l USING(case_id)
-           WHERE c.status='confirmed' AND NOT l.dropped
-           ORDER BY c.service_date,l.code,l.line_id"""
-    )
+    if lines is None:
+        lines = db.execute(
+            """SELECT c.service_date,l.line_id,l.code,l.modifiers,l.units
+               FROM cases c JOIN case_lines l USING(case_id)
+               WHERE c.status='confirmed' AND NOT l.dropped
+               ORDER BY c.service_date,l.code,l.line_id"""
+        )
+    else:
+        lines = sorted(
+            (
+                line
+                for line in lines
+                if line["status"] == "confirmed" and line["line_id"] is not None
+            ),
+            key=lambda line: (line["service_date"], line["code"], line["line_id"]),
+        )
     result = {}
     for key, rows in groupby(lines, key=lambda row: (row["service_date"], row["code"])):
         if key in billed:

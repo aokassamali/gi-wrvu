@@ -95,10 +95,13 @@ def _preview_key(result):
     return hashlib.sha256(repr(result).encode()).hexdigest()
 
 
-def register_visits(app, database, settings, catalog_path, render, warning_parts):
+def register_visits(
+    app, database, current_settings, catalog_path, render, warning_parts
+):
     catalog = load_visits(catalog_path) if catalog_path.is_file() else {}
 
     def entry_page(request, fields, accepted):
+        settings = current_settings()
         posted = request.method == "POST"
         partial = request.url.path == "/visits/preview"
         saving = posted and not partial and fields.get("action") == "save"

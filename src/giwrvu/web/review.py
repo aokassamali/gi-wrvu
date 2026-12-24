@@ -430,6 +430,42 @@ def _readings(record, row, catalog):
     }
 
 
+def review_card(db, row, catalog, contract, default_count):
+    """Prepare one editor without loading every other case in its session."""
+    lines = db.execute(
+        "SELECT * FROM case_lines WHERE case_id=? ORDER BY dropped, line_id",
+        (row["case_id"],),
+    )
+    lines = review_lines(row, lines)
+    if contract:
+        row = _contract_prices(db, row, lines, contract)
+    if catalog:
+        result = assess(row, lines, catalog, db, assume_one=default_count)
+        for line in lines:
+            if line["label"] == "Her own reading of the ERCP fluoroscopy images":
+                line["label"] = "Your own reading of the ERCP images"
+    card = _card(row, lines, row["case_id"], catalog)
+    card["reference"] = row["reference"]
+    card.update(_readings(labels.get(db, row["case_id"]), row, catalog))
+    if catalog:
+        prepare(card, result, catalog, json.loads(row["review_state"]))
+    return card
+
+
+def undo_info(step):
+    if not step:
+        return None
+    message = step.message
+    if step.operation == "confirm_clear":
+        count = len(step.before)
+        message = f"{count} case{'s' if count != 1 else ''} confirmed"
+    return {
+        "id": step.key,
+        "token": step.token,
+        "message": message if message.endswith("?") else message.rstrip(".") + ".",
+    }
+
+
 def review_page(db, case_id=None, catalog=None, *, contract=None):
     """One site and stored date per view. Select the latest intake by default."""
     sessions = [
@@ -462,25 +498,9 @@ def review_page(db, case_id=None, catalog=None, *, contract=None):
            ORDER BY case_id""",
         (selected["site_id"], selected["service_date"]),
     ):
-        lines = db.execute(
-            "SELECT * FROM case_lines WHERE case_id=? ORDER BY dropped, line_id",
-            (row["case_id"],),
-        )
-        lines = review_lines(row, lines)
         if row["status"] != "confirmed":
             warnings.update(json.loads(row["reasons"]))
-        if contract:
-            row = _contract_prices(db, row, lines, contract)
-        if catalog:
-            result = assess(row, lines, catalog, db, assume_one=default_count)
-            for line in lines:
-                if line["label"] == "Her own reading of the ERCP fluoroscopy images":
-                    line["label"] = "Your own reading of the ERCP images"
-        card = _card(row, lines, row["case_id"], catalog)
-        card["reference"] = row["reference"]
-        card.update(_readings(labels.get(db, row["case_id"]), row, catalog))
-        if catalog:
-            prepare(card, result, catalog, json.loads(row["review_state"]))
+        card = review_card(db, row, catalog, contract, default_count)
         cards.append(card)
     groups = {**LEVELS, "review_later": "Set aside", "confirmed": "Confirmed"}
     cards.sort(key=lambda c: (list(groups).index(c["group"]), c["id"]))

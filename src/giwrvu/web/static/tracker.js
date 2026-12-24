@@ -135,8 +135,8 @@ document.addEventListener("drop", event => {
   drop.classList.remove("active");
   if (drop.contains(event.target)) readFile(event.dataTransfer.files[0]);
 });
-document.addEventListener("htmx:afterSwap", () => {
-  document.querySelector(".warning, [role=alert]")?.focus();
+document.addEventListener("htmx:afterSwap", event => {
+  if (!event.target.closest("#summary")) document.querySelector(".warning, [role=alert]")?.focus();
 });
 
 function firstEditControl(card) {
@@ -334,6 +334,42 @@ document.addEventListener("click", event => {
 });
 
 let announcedUndo;
+function announceUndo(container) {
+  const undo = container.querySelector(".undo");
+  const token = undo?.elements.undo.value;
+  if (token !== announcedUndo) {
+    announcedUndo = token;
+    document.getElementById("undo-status").textContent =
+      undo ? undo.querySelector("span").textContent + " Undo." : "";
+  }
+}
+
+// The Summary editor has its own swap target. It never goes through Review's
+// selection of the next case, native details group or reading poll.
+function activateSummary(panel) {
+  announceUndo(panel);
+  const tools = panel.querySelector(".case-tools");
+  if (!tools) return;
+  const header = Math.ceil(tools.getBoundingClientRect().height);
+  panel.style.setProperty("--tools-height", header + "px");
+  if (!panel.dataset.move) return;
+  const row = document.getElementById("row-" + panel.dataset.focus);
+  const card = panel.querySelector(".open-editor .card");
+  const target = panel.querySelector("[role=alert], .warning") ||
+    card?.querySelector(".delete-case button[form]") ||
+    (card && firstEditControl(card)) || row?.querySelector("button") ||
+    panel.querySelector("#cases-title");
+  target.focus({preventScroll: true});
+  // Re-measure on every swap. The Undo text and the number of lines in
+  // the sticky toolbar can change even when the row stays in the same place.
+  if (row) row.scrollIntoView({block: "start"});
+  else tools.scrollIntoView({block: "start"});
+  const box = target.getBoundingClientRect();
+  if (!tools.contains(target) && (box.top < header || box.bottom > innerHeight)) {
+    target.scrollIntoView({block: "nearest"});
+  }
+}
+
 // A new Undo message or date selector can wrap before the observer runs.
 function measureReviewTop(header) {
   header.closest("#queue")?.style.setProperty("--review-top", Math.ceil(header.getBoundingClientRect().height) + "px");
@@ -352,13 +388,7 @@ function activateQueue() {
   measureReviewTop(header);
   reviewTop.observe(header);
   // The live region stays outside the swapped queue.
-  const undo = queue.querySelector(".undo");
-  const token = undo?.elements.undo.value;
-  if (token !== announcedUndo) {
-    announcedUndo = token;
-    document.getElementById("undo-status").textContent =
-      undo ? undo.querySelector("span").textContent + " Undo." : "";
-  }
+  announceUndo(queue);
   queue.querySelectorAll(".card").forEach(lightQuestion);
   const move = queue.dataset.move;
   if (move === "closed" || (!move && document.getElementById("tour"))) return;
@@ -397,7 +427,9 @@ function activateQueue() {
   card.scrollIntoView({block: "start"});
 }
 activateQueue();
+if (document.getElementById("summary")) activateSummary(document.getElementById("summary"));
 document.addEventListener("htmx:afterSettle", event => {
+  if (event.target.id === "summary") activateSummary(event.target);
   if (event.target.id === "queue") activateQueue();
   const form = event.target.closest(".note");
   if (form?.querySelector("[role=status]")) {
