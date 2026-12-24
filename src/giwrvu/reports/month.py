@@ -76,6 +76,13 @@ class Case:
     raw: str = field(default="", repr=False)
 
 
+class DatedCredit(NamedTuple):
+    day: str
+    family: str
+    amount: Decimal | None
+    case_id: int | None = None
+
+
 @dataclass
 class MissingLine:
     case_id: int
@@ -142,7 +149,7 @@ class Month:
     fallback_lines: list[DateNote] = field(default_factory=list)
     date_conflicts: list[DateNote] = field(default_factory=list)
     rows: list[Case] = field(default_factory=list)
-    credits: list[tuple[str, str, Decimal | None]] = field(default_factory=list)
+    credits: list[DatedCredit] = field(default_factory=list)
     call_rates: dict[date, tuple[str, Decimal | None]] = field(default_factory=dict)
     statements: dict = field(default_factory=dict)
     pending_badge: int = 0
@@ -425,10 +432,14 @@ def month_report(
                 continue
             _add_part(groups[family][None], prices, indices)
             if span and not active:
-                credits.append((service, family, None))
+                credits.append(DatedCredit(service, family, None, row["case_id"]))
             for i in indices:
                 if span:
-                    credits.append((days[i], family, prices[i].credit(mode)))
+                    credits.append(
+                        DatedCredit(
+                            days[i], family, prices[i].credit(mode), row["case_id"]
+                        )
+                    )
                 if basis != "service_date" and len(candidates[i]) != 1:
                     note = DateNote(
                         row["case_id"],
@@ -485,7 +496,7 @@ def month_report(
             if price.credited is None:
                 unvalued_visits.append((day, row["code"]))
             if span:
-                credits.append((day, "visits", price.credited))
+                credits.append(DatedCredit(day, "visits", price.credited))
             if row["minutes"]:
                 timed[family][0] += price.credited or ZERO
                 timed[family][1] += row["minutes"]
@@ -524,7 +535,7 @@ def month_report(
     if span:
         for day in selected_weeks:
             value = week_rate(day)
-            credits.append((day, "calls", value))
+            credits.append(DatedCredit(day, "calls", value))
             if value is None:
                 incomplete.add(stamp(day[:7]))
     report = Month(
@@ -575,9 +586,9 @@ def month_report(
     for day in weeks:
         weeks_by_month[stamp(day[:7])].append(day)
     selected_trend = defaultdict(Decimal)
-    for day, _, amount in credits:
-        if amount is not None:
-            selected_trend[stamp(day[:7])] += amount
+    for credit in credits:
+        if credit.amount is not None:
+            selected_trend[stamp(credit.day[:7])] += credit.amount
     m = prior
     while m < end:
         if m >= first_month:

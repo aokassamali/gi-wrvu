@@ -57,6 +57,29 @@
       {% if contract.rate_per_wrvu is none %}<button disabled aria-label="Add a rate for dollars">$</button>
       {% else %}<a href="{{ link(units='dollars') }}#credit-bars" aria-label="Dollars"{% if dollars %} aria-current="true"{% endif %}>$</a>{% endif %}
     </div>
+    <details id="case-types">
+      <summary>
+        {%- if not selected_types %}All case types
+        {%- elif selected_types|length > 2 %}{{ selected_types|length }} case types
+        {%- else %}{% for key in selected_types %}{{ type_choices[key] }}{{ ", " if not loop.last }}{% endfor %}
+        {%- endif -%}
+      </summary>
+      <form method="get" action="/summary#credit-bars" hx-get="/summary" hx-target="#summary"
+            hx-swap="outerHTML" hx-sync="this:replace" hx-replace-url="true">
+        {% for name,value in options.items() if name not in ("types", "page") %}
+          <input type="hidden" name="{{ name }}" value="{{ value }}">
+        {% endfor %}
+        <fieldset>
+          <legend class="visually-hidden">Filter chart and cases by type</legend>
+          {# Without scripts only a newly checked All overrides the individual choices. #}
+          <label><input type="checkbox" id="type-all" name="all_types" value="{{ 1 if selected_types else 0 }}"{% if not selected_types %} checked{% endif %}>All case types</label>
+          {% for key,label in type_choices.items() %}
+            <label><input type="checkbox" id="type-{{ key }}" name="types" value="{{ key }}"{% if key in selected_types %} checked{% endif %}>{{ label }}</label>
+          {% endfor %}
+        </fieldset>
+        <button>Show</button>
+      </form>
+    </details>
   </div>
   {% if view.missing_days or precision!="day" %}
     <form class="date-note subtle" method="post" action="{{ link('dates') }}">
@@ -90,6 +113,13 @@
       <strong>{% if dollars %}${{ number(bar.dollars) }}{% else %}{{ number(bar.display) }}{% endif %}</strong>
       <span class="bar-parts" id="parts-{{ loop.index }}" role="tooltip">
         {% for key,amount in bar.breakdown(dollars) %}{{ view.legend[key][0] }} {% if dollars %}${{ number(amount) }}{% else %}{{ number(amount) }} wRVUs{% endif %}{{ " · " if not loop.last }}{% else %}No credit{% endfor %}
+        {% if bar.other %}
+          <b>Other · {{ "{:,}".format(bar.other|length) }} {{ "case" if bar.other|length == 1 else "cases" }}</b>
+          {% for case in bar.other[:3] %}
+            <span>{{ service_date_label(case.service_date) }} · {{ case.raw|truncate(48, false, "…", 0) }}</span>
+          {% endfor %}
+          {% if bar.other|length > 3 %}<span>and {{ "{:,}".format(bar.other|length - 3) }} more</span>{% endif %}
+        {% endif %}
       </span>
     </li>
   {% endfor %}

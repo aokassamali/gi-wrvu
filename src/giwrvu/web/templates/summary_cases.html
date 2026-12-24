@@ -4,7 +4,7 @@
     <h2 id="cases-title" tabindex="-1">Cases <span>{{ "{:,}".format(count) }}</span></h2>
     <div class="choices" role="group" aria-label="Filter cases">
       {% for key,label in filters.items() %}
-        <a href="{{ link(status=key,limit=50) }}#cases"{% if options.status==key %} aria-current="true"{% endif %}>{{ label }}</a>
+        <a href="{{ link(status=key) }}#cases"{% if options.status==key %} aria-current="true"{% endif %}>{{ label }}</a>
       {% endfor %}
     </div>
     {% if undo %}
@@ -17,6 +17,24 @@
     {% if error and not card %}<p role="alert" tabindex="-1">{{ error }}</p>{% endif %}
     {% if move=="deleted" and not error %}<span role="status">Case deleted.</span>
     {% elif move=="saved" and not card %}<span role="status">Saved. This case is outside the current selection.</span>{% endif %}
+  </div>
+  <div class="case-pages">
+    <form method="post" action="{{ link('rows') }}">
+      <label for="row-size">Rows</label>
+      <select id="row-size" name="rows">
+        {% for size in row_sizes %}<option value="{{ size }}"{% if size==options.rows %} selected{% endif %}>{{ size }}</option>{% endfor %}
+      </select>
+      <button>Show</button>
+    </form>
+    {% if pages %}
+      <div class="choices" role="group" aria-label="Case pages">
+        {% if options.page>1 %}<a href="{{ link(page=options.page-1) }}#cases" aria-label="Previous page">‹</a>
+        {% else %}<button disabled aria-label="Previous page">‹</button>{% endif %}
+        <span>Page {{ "{:,}".format(options.page) }} of {{ "{:,}".format(pages) }}</span>
+        {% if options.page<pages %}<a href="{{ link(page=options.page+1) }}#cases" aria-label="Next page">›</a>
+        {% else %}<button disabled aria-label="Next page">›</button>{% endif %}
+      </div>
+    {% endif %}
   </div>
   {% if hospital_basis %}<p class="subtle">Date shows when you did the work. wRVUs show only credit in this period by {{ credit_basis|lower }}.</p>{% endif %}
   <form id="case-action" action="/summary" method="get" hx-get="/summary" hx-target="#summary" hx-swap="outerHTML">
@@ -39,13 +57,14 @@
       <tr role="row" id="row-{{ item.case_id }}" data-case-row="{{ item.case_id }}">
         <td role="cell">{{ service_date_label(item.service_date) }}</td>
         <td role="cell">{{ item.raw }}</td>
+        <td role="cell">{{ type_label(item) }}</td>
         <td role="cell">{{ number(item.credit) }}{% if item.status!="confirmed" %}<small>Provisional</small>{% endif %}{% if item.missing %}<small>{{ "{:,}".format(item.missing) }} unvalued</small>{% endif %}</td>
         <td role="cell">{{ statuses[item.status] }}</td>
         <td role="cell"><button type="submit" form="case-action" name="edit" value="{{ item.case_id }}"
                aria-expanded="{{ 'true' if opened else 'false' }}" aria-label="Edit case {{ item.case_id }}">Edit</button></td>
       </tr>
       {% if opened %}
-        <tr role="row" class="open-editor"><td role="cell" colspan="5">
+        <tr role="row" class="open-editor"><td role="cell" colspan="6">
           <section class="card" id="case-{{ card.id }}" tabindex="-1" aria-label="Case {{ card.id }}">
             {% if error %}<p role="alert" tabindex="-1">{{ error }}</p>{% endif %}
             {% if card.deletion %}
@@ -62,9 +81,8 @@
         </td></tr>
       {% endif %}
     {% else %}
-      <tr role="row"><td role="cell" colspan="5">No cases in this selection.</td></tr>
+      <tr role="row"><td role="cell" colspan="6">No cases in this selection.</td></tr>
     {% endfor %}
     </tbody>
   </table>
-  {% if more %}<a class="show-more" href="{{ link(limit=options.limit+50) }}#row-{{ more }}">Show more</a>{% endif %}
 </section>

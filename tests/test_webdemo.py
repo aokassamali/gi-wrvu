@@ -486,6 +486,22 @@ def test_shifted_history_and_pace(tmp_path, app_root, today):
     assert f"{today:%b} {today.day}, {today.year}" in page
 
 
+def test_summary_filters_and_row_preference_in_the_demo_tab(request_app):
+    url = "/summary?period=contract&types=sig"
+    status, _, body = request_app(url, headers=[("hx-request", "true")])
+    assert status == 200
+    page = body.decode()
+    Addresses().feed(page)
+    assert 'id="case-types"' in page and f'hx-get="{PREFIX}/summary"' in page
+    assert "Flex sig" in page and "types=sig" in page
+    assert page.count("data-case-row=") == 10
+    action = unescape(re.search(r'action="([^"]+/summary/rows\?[^"]*)"', page)[1])
+    status, headers, _ = request_app(action.removeprefix(PREFIX), {"rows": "25"})
+    assert status == 303 and headers["location"].startswith(PREFIX + "/summary?")
+    assert "types=sig" in headers["location"]
+    assert request_app("/summary?period=contract")[2].count(b"data-case-row=") == 25
+
+
 def test_summary_and_pay_agree_for_each_period(request_app):
     counts = []
     for period in ("month", "quarter", "half", "year", "contract"):

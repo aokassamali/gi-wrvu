@@ -345,12 +345,47 @@ function announceUndo(container) {
   }
 }
 
+// Keep the type picker open across a chart refresh, unless it was dismissed
+// while the response was coming back.
+const typeFocus = new WeakMap();
+document.addEventListener("htmx:beforeSwap", event => {
+  const {requestConfig, xhr} = event.detail;
+  const form = requestConfig.elt;
+  if (form.matches("#case-types[open] form")) {
+    typeFocus.set(xhr, {id: document.activeElement.id, scroll: form.scrollTop});
+  }
+});
+document.addEventListener("htmx:afterSwap", event => {
+  const saved = typeFocus.get(event.detail.xhr);
+  if (!saved || event.target.id !== "summary") return;
+  const menu = event.target.querySelector("#case-types");
+  menu.open = true;
+  menu.querySelector("form").scrollTop = saved.scroll;
+  const field = document.getElementById(saved.id);
+  if (menu.contains(field)) field.focus({preventScroll: true});
+});
+
+function changeTypes(event) {
+  const form = event.currentTarget;
+  const all = form.elements.all_types;
+  const boxes = [...form.querySelectorAll("[name=types]")];
+  const count = boxes.filter(box => box.checked).length;
+  all.checked = event.target === all || !count || count === boxes.length;
+  if (all.checked) boxes.forEach(box => box.checked = false);
+  form.requestSubmit();
+}
+
 // The Summary editor has its own swap target. It never goes through Review's
 // selection of the next case, native details group or reading poll.
 function activateSummary(panel) {
   announceUndo(panel);
   const tools = panel.querySelector(".case-tools");
   if (!tools) return;
+  const types = panel.querySelector("#case-types form");
+  const rows = panel.querySelector(".case-pages form");
+  types.querySelector("button").hidden = rows.querySelector("button").hidden = true;
+  types.addEventListener("change", changeTypes);
+  rows.addEventListener("change", () => rows.requestSubmit());
   const header = Math.ceil(tools.getBoundingClientRect().height);
   panel.style.setProperty("--tools-height", header + "px");
   if (!panel.dataset.move) return;
@@ -669,14 +704,17 @@ document.addEventListener("htmx:afterSettle", event => {
   control.scrollIntoView({block: "nearest"});
 });
 
-const more = document.querySelector("nav .more");
 document.addEventListener("click", event => {
-  if (more?.open && !more.contains(event.target)) more.open = false;
+  for (const menu of document.querySelectorAll("nav .more[open], #case-types[open]")) {
+    if (!menu.contains(event.target)) menu.open = false;
+  }
 });
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape" && more?.open) {
-    more.open = false;
-    more.querySelector("summary").focus();
+  if (event.key !== "Escape") return;
+  const menu = document.querySelector("nav .more[open], #case-types[open]");
+  if (menu) {
+    menu.open = false;
+    menu.querySelector("summary").focus();
   }
 });
 

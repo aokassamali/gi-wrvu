@@ -5,6 +5,7 @@ from urllib.parse import urlencode
 
 from giwrvu.engine.pay import DAY, PERIODS
 from giwrvu.preferences import assume_one
+from giwrvu.reports.summary import TYPES, type_key
 from giwrvu.web.review import review_card, undo_info
 
 SECTIONS = {
@@ -13,30 +14,60 @@ SECTIONS = {
     "weeks": "Call weeks",
     "detail": "More detail",
 }
-COLUMNS = {"date": "Date", "case": "Case", "credit": "wRVUs", "status": "Status"}
+COLUMNS = {
+    "date": "Date",
+    "case": "Case",
+    "type": "Type",
+    "credit": "wRVUs",
+    "status": "Status",
+}
 FILTERS = {"all": "All", "confirmed": "Confirmed", "review": "To review"}
 STATUS = {"confirmed": "Confirmed", "draft": "To review", "review_later": "Set aside"}
+ROW_SIZES = (10, 25, 50, 100)
 
 
 def _integer(value, default=0):
     return int(value) if value and value.isdecimal() and len(value) <= 18 else default
 
 
-def state(args):
+def _row_size(args, db):
+    size = _integer(args.get("rows"))
+    if size in ROW_SIZES:
+        return size
+    if "limit" in args:
+        return 100 if _integer(args["limit"]) >= 100 else 50
+    if db is not None:
+        saved = db.execute(
+            "SELECT value FROM app_settings WHERE name='summary.rows'"
+        ).fetchone()
+        if saved and _integer(saved[0]) in ROW_SIZES:
+            return int(saved[0])
+    return ROW_SIZES[0]
+
+
+def state(args, db=None):
     """Carry only known display choices across form submissions."""
+    # Checkboxes send repeated fields. Links and hidden inputs use a single list.
+    requested = set(",".join(args.getlist("types")).split(","))
+    if args.get("all_types") == "1":
+        requested.clear()
     return {
         "period": args.get("period", "month"),
         "month": args.get("month", ""),
         "sort": args.get("sort") if args.get("sort") in COLUMNS else "date",
         "order": "asc" if args.get("order") == "asc" else "desc",
         "status": args.get("status") if args.get("status") in FILTERS else "all",
-        "limit": max(50, _integer(args.get("limit"))),
+        "types": ",".join(key for key in TYPES if key in requested),
+        "rows": _row_size(args, db),
+        "page": max(1, _integer(args.get("page"))),
         "units": "dollars" if args.get("units") == "dollars" else "work",
     }
 
 
 def url(options, section="", **changes):
     path = "/summary" + ("/" + section if section else "")
+    if changes.keys() & {"sort", "status", "types", "rows", "period", "month"}:
+        changes["page"] = 1
     return path + "?" + urlencode(options | changes)
 
 
@@ -74,16 +105,24 @@ def navigation(span, contract, today):
     }
 
 
-def cases_table(db, reviewer, contract, report, options, args, focus, move):
+def type_label(case):
+    return TYPES[type_key(case.family)][0]
+
+
+def cases_table(
+    db, reviewer, contract, report, options, args, focus, move, selected_types
+):
     status = options["status"]
     rows = [
         r
         for r in report.rows
-        if status == "all" or (r.status == "confirmed") == (status == "confirmed")
+        if (not selected_types or type_key(r.family) in selected_types)
+        and (status == "all" or (r.status == "confirmed") == (status == "confirmed"))
     ]
     key = {
         "date": lambda r: r.service_date,
         "case": lambda r: r.raw.casefold(),
+        "type": type_label,
         "credit": lambda r: (r.credit is not None, r.credit),
         "status": lambda r: STATUS[r.status],
     }[options["sort"]]
@@ -95,13 +134,17 @@ def cases_table(db, reviewer, contract, report, options, args, focus, move):
             move = "delete" if "delete" in args else "edit"
     places = {row.case_id: index for index, row in enumerate(rows)}
     place = places.get(focus)
-    if place is not None and place >= options["limit"]:
-        # A changed sort key may move the open case beyond the last visible page.
-        options["limit"] = (place // 50 + 1) * 50
-    visible = rows[: options["limit"]]
+    size = options["rows"]
+    pages = (len(rows) + size - 1) // size
+    # A changed sort key can move the open case in either direction.
+    options["page"] = (
+        place // size + 1 if place is not None else min(options["page"], pages or 1)
+    )
+    start = (options["page"] - 1) * size
+    visible = rows[start : start + size]
     anchor = focus
     if focus and place is None:
-        index = min(_integer(args.get("place")), len(visible) - 1)
+        index = min(max(0, _integer(args.get("place")) - start), len(visible) - 1)
         anchor = visible[index].case_id if visible else None
 
     step = reviewer.last_step
@@ -114,10 +157,12 @@ def cases_table(db, reviewer, contract, report, options, args, focus, move):
     data = {
         "rows": visible,
         "columns": COLUMNS,
+        "type_label": type_label,
         "filters": FILTERS,
         "statuses": STATUS,
         "count": len(rows),
-        "more": rows[options["limit"]].case_id if len(rows) > len(visible) else None,
+        "pages": pages,
+        "row_sizes": ROW_SIZES,
         "undo": undo,
         "undo_query": review_query(
             options, places.get(step.key, _integer(args.get("place")))
