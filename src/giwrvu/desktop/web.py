@@ -8,7 +8,7 @@ import subprocess
 import sys
 from datetime import timedelta
 from pathlib import Path
-from threading import Lock
+from threading import Lock, Timer
 from typing import Annotated
 
 from fastapi import Form, Request, UploadFile
@@ -107,10 +107,16 @@ class Desktop:
         self.update_check = None
         self.last_checked = now()
         self.deferred_on = None
+        self.deferred_offer = None
         self.message = options.get("message", "")
+        # v0.12.1 also sends this message after switching to a new server.
+        self.updated = self.message == launch.UPDATED
+        if self.updated:
+            self.message = ""
         self.usage_notice = ""
         self.quitting = False
         self.quit_request = quit_request
+        self.quit_timer = None
         self.reader = None
         self.step = 1 if self.demo else int(self.prefs().get("desktop.step", "1"))
 
@@ -125,22 +131,34 @@ class Desktop:
 
     @property
     def update_offer(self):
-        if self.update_check and self.can_check_updates():
-            return self.update_check.result
-        return self.available
+        if not self.can_check_updates():
+            return self.available
+        return self.update_check.result if self.update_check else self.deferred_offer
 
     @property
     def launcher_can_install(self):
         return bool(self.available) or self.supports_running_updates
 
-    def check_updates(self, *, background):
+    def page_update(self):
+        """Only full page loads can claim the one-time update confirmation."""
         with self.update_lock:
+            offer = self.update_offer
+            if offer or not self.updated:
+                return offer, False
+            self.updated = False
+            return None, True
+
+    def check_updates(self, *, background, manual=False):
+        with self.update_lock:
+            if manual:
+                self.deferred_on = None
             if not self.can_check_updates():
                 return
             if background and now() - self.last_checked < timedelta(hours=24):
                 return
             if not self.update_check or not self.update_check.thread.is_alive():
                 self.last_checked = now()
+                self.deferred_offer = None
                 try:
                     self.update_check = launch.ReleaseCheck(
                         self.info["version"], launch.release_fixtures()
@@ -151,6 +169,32 @@ class Desktop:
             job = self.update_check
         if not background:
             job.wait()
+            return job.succeeded
+
+    def quit(self):
+        self.quitting = True
+        if sys.platform != "darwin" or os.environ.get("GI_LOG_FIXTURES"):
+            self.quit_request()
+            return
+
+        # The installed applet owns the launcher, even across an update.
+        # Give it a chance to send SIGTERM before stopping the server directly.
+        marker = self.store.home / "ci-quit"
+
+        def fallback():
+            marker.unlink(missing_ok=True)
+            self.quit_request()
+
+        marker.touch()
+        self.quit_timer = Timer(15, fallback)
+        self.quit_timer.daemon = True
+        self.quit_timer.start()
+
+    def clear_quit(self):
+        if self.quit_timer:
+            self.quit_timer.cancel()
+        if not self.demo and not self.preview:
+            (self.store.home / "ci-quit").unlink(missing_ok=True)
 
     def take_usage_notice(self):
         notice, self.usage_notice = self.usage_notice, ""
@@ -189,25 +233,23 @@ class Desktop:
 
     def guard(self, request):
         path = request.url.path
+        if path.startswith("/static/"):
+            return None
         if path == "/open" and (self.demo or self.preview or self.quitting):
             return RedirectResponse("/", 303)
         if self.quitting:
             return PlainTextResponse("GI Log is reopening. Please wait.", 409)
-        if (
-            self.available
-            and not path.startswith("/static/")
-            and path
-            not in {
-                "/",
-                "/update",
-                "/desktop/later",
-                "/desktop/update",
-                "/feedback",
-                "/help",
-                "/help/feedback",
-                "/guide",
-            }
-        ):
+        if self.available and path not in {
+            "/",
+            "/update",
+            "/desktop/later",
+            "/desktop/update",
+            "/desktop/quit",
+            "/feedback",
+            "/help",
+            "/help/feedback",
+            "/guide",
+        }:
             return (
                 RedirectResponse("/update", 303)
                 if request.method == "GET"
@@ -235,6 +277,8 @@ class Desktop:
                 "/desktop/reference",
                 "/desktop/folder",
                 "/desktop/models",
+                "/desktop/check-updates",
+                "/desktop/quit",
             }
         ):
             return PlainTextResponse(
@@ -286,15 +330,16 @@ class Desktop:
 
         @app.get("/update")
         def version(request: Request):
-            offer = self.update_offer
-            if not offer:
+            if not self.update_offer:
                 return redirect("/")
-            return render(
-                request,
-                "update.html",
-                "Update",
-                version=offer[0],
-                changes=offer[1],
+            return render(request, "update.html", "Update")
+
+        @app.post("/desktop/check-updates")
+        def check_updates():
+            if not self.check_updates(background=False, manual=True):
+                return redirect("/settings?saved=offline")
+            return redirect(
+                "/settings" if self.update_offer else "/settings?saved=current"
             )
 
         @app.get("/setup")
@@ -585,7 +630,8 @@ class Desktop:
             form = await request.form()
             self.message = ""
             if operation in ("later", "update"):
-                if not self.update_offer:
+                offer = self.update_offer
+                if not offer:
                     return PlainTextResponse(
                         "This update offer has closed. Open GI Log again to check for updates.",
                         409,
@@ -597,9 +643,11 @@ class Desktop:
                         return restart(request, "update", recheck=True)
                     self.available = None
                     return restart(request, "update")
-                self.available = None
+                # A startup offer can return tomorrow, but must no longer block work.
+                self.deferred_offer = offer
                 self.deferred_on = now().astimezone().date()
-                return redirect("/")
+                self.available = None
+                return redirect(app_path(form.get("return_to", "/")))
             if operation == "auto":
                 self.save("auto", "yes" if form.get("auto") == "yes" else "no")
                 return redirect()

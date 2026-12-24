@@ -1,0 +1,26 @@
+{% if update_offer %}
+  <dialog id="update-offer" open aria-labelledby="update-title"{% if desktop.available %} data-required{% endif %}>
+    <h2 id="update-title">A new version of GI Log is ready</h2>
+    <p><strong>{{ update_offer[0] }}</strong></p>
+    <div class="release-notes" role="region" aria-label="Release notes" tabindex="0">{{ update_offer[1] }}</div>
+    {% if desktop.launcher_can_install %}
+      <p>Update now saves a backup first. GI Log will reopen when it’s ready.</p>
+      {% if not desktop.available %}<p>Save anything you are typing in another GI Log tab first.</p>{% endif %}
+    {% else %}
+      <p>To install it, save anything you are typing, right-click GI Log in the Dock and choose Quit. Wait 15 seconds, then open GI Log again.</p>
+    {% endif %}
+    <form method="post" action="/desktop/later" class="form-end">
+      {% if not desktop.available and request.url.path != "/update" %}
+        <input type="hidden" name="return_to" value="{{ return_to }}">
+      {% endif %}
+      <button autofocus>Later</button>
+      {% if desktop.launcher_can_install %}<button class="primary" formaction="/desktop/update">Update now</button>{% endif %}
+    </form>
+  </dialog>
+{% elif update_finished %}
+  <dialog id="update-finished" open aria-labelledby="updated-title" aria-describedby="updated-info">
+    <h2 id="updated-title">GI Log is up to date</h2>
+    <p id="updated-info">You now have {{ desktop.info.version }}. Your cases are unchanged and a backup was saved.</p>
+    <form method="dialog" class="form-end"><button class="primary" autofocus>OK</button></form>
+  </dialog>
+{% endif %}

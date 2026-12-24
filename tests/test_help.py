@@ -63,6 +63,9 @@ def test_help_pages_and_links(appdir):  # noqa: F811
             if section:
                 assert f'id="{section}"' in screen.text, row
         guide = web.get("/guide").text
+        updates = page.split('id="update-app"')[1].split("</details>")[0]
+        assert "Check for updates" in updates and "Later" in updates
+        assert ">Quit<" in guide and "Applications" in guide
         for anchor in set(re.findall(r'href="/guide#([^"]+)"', page)):
             assert f'id="{anchor}"' in guide
 
@@ -73,7 +76,7 @@ def test_preview_help_does_not_offer_unavailable_actions(tmp_path):
         assert web.get("/help").is_success
         web.post("/desktop/later")
         page = web.get("/help").text
-        for key in ("medicare-files", "past-months"):
+        for key in ("medicare-files", "past-months", "update-app"):
             task = page.split(f'id="{key}"')[1].split("</details>")[0]
             assert "installed Mac" in task and 'help-action" href=' not in task
 

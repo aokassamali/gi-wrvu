@@ -33,19 +33,19 @@ def candidate(installed, release):
 
 
 def available(installed, fixtures=None):
-    try:
-        if fixtures:
-            release = json.loads((fixtures / "latest.json").read_text())
-        else:
-            request = Request(
-                f"https://api.github.com/repos/{REPO}/releases/latest",
-                headers={"User-Agent": "GI-Log-Update"},
-            )
-            with urlopen(request, timeout=3) as response:
-                release = json.loads(response.read(256 * 1024))
-        return candidate(installed, release)
-    except (OSError, ValueError, TimeoutError):
-        return None
+    """Let ReleaseCheck distinguish an unanswered check from a current release."""
+    if fixtures:
+        release = json.loads((fixtures / "latest.json").read_text())
+    else:
+        request = Request(
+            f"https://api.github.com/repos/{REPO}/releases/latest",
+            headers={"User-Agent": "GI-Log-Update"},
+        )
+        with urlopen(request, timeout=3) as response:
+            release = json.loads(response.read(256 * 1024))
+    if not isinstance(release, dict) or not TAG.fullmatch(release.get("tag_name", "")):
+        raise ValueError("Missing release version.")
+    return candidate(installed, release)
 
 
 def unpack(archive, target):

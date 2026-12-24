@@ -10,4 +10,7 @@
     <li>Use <strong>Undo</strong> at the top of Review to go back one step. You can use it again until GI Log closes.</li>
   </ol>
   <p>To record extra time, choose <strong>More → This was more complex</strong>. For the original suggestion, choose <strong>More → Start this case over</strong>.</p>
+  {% if can_quit %}
+    <p>Save your work, then choose <strong>Quit</strong> beside More and confirm. Closing the tab alone leaves GI Log running.{% if desktop %} Open GI Log from Applications to start again. For your version and <strong>Check for updates</strong>, open <strong>More → Settings</strong>.{% endif %}</p>
+  {% endif %}
 </section>

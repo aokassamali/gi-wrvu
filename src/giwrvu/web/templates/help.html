@@ -11,6 +11,7 @@
       <div class="help-actions">
         {% if (page.id == "give-feedback" and not desktop) or
             (page.id == "medicare-files" and not (desktop and desktop.medicare)) or
+            (page.id == "update-app" and desktop and desktop.preview) or
             (page.id == "past-months" and (demo or (desktop and desktop.preview))) or
             (page.id in ("sharing", "backup-restore", "new-mac", "report-problem", "update-app", "ai-check") and (not desktop or desktop.demo)) %}
           <span class="subtle">Use this on your installed Mac outside the demo.</span>
@@ -53,7 +54,7 @@
       {% endif %}
     </section>
   {% endif %}
-  {% if desktop and not desktop.available and not tour %}
+  {% if desktop and not (desktop.available or tour or update_offer or update_finished or ask_usage or (ms and ms.ask_licence)) %}
     {% include "tour_offer.html" %}
   {% endif %}
   <h2>Find a task</h2>

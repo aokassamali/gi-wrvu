@@ -1,14 +1,4 @@
-{% extends "base.html" %}{% block content %}
-<section class="panel welcome">
-<span class="pill">Update available · {{ version }}</span>
-<h1>What changed in GI Log</h1>
-<p class="words">{{ changes }}</p>
-{% if desktop.launcher_can_install %}
-<p>Update now saves a backup first. GI Log will reopen when it’s ready.</p>
-{% if not desktop.available %}<p>Save anything you are typing in another GI Log tab first.</p>{% endif %}
-<form method="post" action="/desktop/update" class="form-end"><button formaction="/desktop/later">Later</button><button class="primary">Update now</button></form>
-{% else %}
-<p>To install it, save anything you are typing, right-click GI Log in the Dock and choose Quit. Wait 15 seconds, then open GI Log again.</p>
-<form method="post" action="/desktop/later" class="form-end"><button>Later</button></form>
-{% endif %}
-</section>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+  {% if not desktop.available %}<p><a href="/">Continue to GI Log</a></p>{% endif %}
+{% endblock %}

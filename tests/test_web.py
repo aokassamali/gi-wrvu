@@ -249,15 +249,24 @@ def test_cross_site_forms_and_invalid_inputs_do_not_write(client, project):
 def test_server_restricts_binding_and_cli_selects_database(project, monkeypatch):
     root, db = project
     calls = []
-    monkeypatch.setattr("uvicorn.run", lambda app, **kwargs: calls.append(kwargs))
+
+    def run(server):
+        calls.append(server.config)
+        with TestClient(server.config.app) as web:
+            assert ">Quit</button>" in web.get("/add").text
+            assert not server.should_exit
+            assert "GI Log is closed." in web.post("/desktop/quit").text
+            assert server.should_exit
+
+    monkeypatch.setattr("uvicorn.Server.run", run)
     for host in ("0.0.0.0", "localhost", "::", "192.0.2.1"):
         with pytest.raises(ValueError):
             serve(db, root=root, host=host)
     assert not calls
     serve(db, root=root, host="0.0.0.0", testing=True)
-    assert calls.pop()["host"] == "0.0.0.0"
+    assert calls.pop().host == "0.0.0.0"
     assert main(["serve", "--db", str(db), "--port", "8065"], root=root) == 0
-    assert calls[0]["host"] == "127.0.0.1" and calls[0]["port"] == 8065
+    assert calls[0].host == "127.0.0.1" and calls[0].port == 8065
     assert not (root / "private").exists()
 
 

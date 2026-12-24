@@ -21,7 +21,7 @@
     {% include "reader_setup.html" %}
   {% elif step == 5 %}
     <h1>Your settings</h1>
-    {% if desktop.medicare %}{% include "medicare_licence.html" %}{% endif %}
+    {% if desktop.medicare and not (update_offer or update_finished or ask_usage) %}{% include "medicare_licence.html" %}{% endif %}
     <form id="your-settings" action="/desktop/preferences" method="post" class="preferences">
       <label>Site nickname <input name="site" maxlength="60" required value="{{ site }}"></label>
       <label>Save dates to the <select name="precision">{% for value in ['day','month','year'] %}<option {% if value==support.prefs.get('desktop.precision','month') %}selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>
@@ -41,7 +41,7 @@
   {% else %}
     <h1>Sharing is your choice</h1>
     {% include "consent.html" %}
-    {% include "tour_offer.html" %}
+    {% if not (update_offer or update_finished or ask_usage) %}{% include "tour_offer.html" %}{% endif %}
   {% endif %}
   <div class="bar">
     {% if step > 1 %}<form method="post" action="/desktop/setup"><button name="step" value="{{ step - 1 }}">Back</button></form>{% endif %}

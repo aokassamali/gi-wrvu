@@ -190,6 +190,15 @@ dialog { width: min(480px, 94vw); padding: 20px; border-radius: 10px; border: 1p
 dialog::backdrop { background: #142d4866; }
 dialog .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 dialog h2 { margin: 0; font-size: 18px; }
+#quit-dialog { width: min(400px, 94vw); }
+#quit-warning { color: var(--needs); }
+dialog .form-end { justify-content: flex-end; }
+#update-offer { overflow-wrap: anywhere; }
+.release-notes {
+  white-space: pre-wrap; max-height: 35vh; overflow-y: auto;
+  background: var(--bg); padding: 12px 16px; border-radius: 6px;
+}
+.version { padding-top: 0; }
 #catalog-search input[type=search] { width: 100%; padding: 9px; margin: 6px 0 10px; font-weight: 400; }
 .inc { font-weight: 400; }
 .matches { overflow-y: auto; max-height: 48vh; }
@@ -348,7 +357,7 @@ dialog h2 { margin: 0; font-size: 18px; }
   @page { margin: 12mm; }
   body.printing { background: white; color: #111; }
   .printing main.wrap { padding: 0 !important; }
-  .screen-only { display: none; }
+  .screen-only, dialog { display: none; }
   .printing .bar { padding: 0; }
   .printing .bar h1 { font-size: 15pt; }
   .printing .asof { margin: 2pt 0; font-size: 8pt; }
@@ -908,6 +917,7 @@ details.included { color: var(--accent); font-size: 13px; }
 .tour + #queue .look summary span:last-child { flex-shrink: 0; }
 @media (max-width: 760px) {
   nav.wrap:has(.help-link) .brand { order: -2; flex: 1 0 42%; margin: 0; width: auto; }
+  nav.wrap #quit { font-size: 15px; padding: 5px 9px; }
   nav.wrap:has(.help-link)::before { content: ""; order: -1; flex-basis: 100%; }
   nav.wrap .help-link, nav.wrap .give-feedback { order: -2; }
   .help-center .panel, .tour, .tour-offer { padding: 12px; }

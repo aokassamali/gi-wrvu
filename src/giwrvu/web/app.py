@@ -81,6 +81,7 @@ def create_app(
     second_reader=None,
     reader_timeout=25,
     desktop=None,
+    quit_request=None,
 ) -> FastAPI:
     database = database or root / DATABASE_PATH
     initialize(database)
@@ -93,6 +94,10 @@ def create_app(
         desktop.messages.disabled = True
         desktop.usage.disabled = True
         desktop.sharing.preview = True
+    if desktop:
+        quit_request = None if desktop.demo or desktop.preview else desktop.quit
+    if demo:
+        quit_request = None
     usage_log = desktop.usage if desktop and not desktop.usage.disabled else None
     tour = desktop.tour if desktop and desktop.demo and demo else None
     settings = (
@@ -139,6 +144,8 @@ def create_app(
                 desktop.messages.start()
             yield
         finally:
+            if desktop:
+                desktop.clear_quit()
             reviewer.history.clear()
             if desktop and desktop.demo_server:
                 await run_in_threadpool(desktop.demo_server.close)
@@ -215,35 +222,7 @@ def create_app(
             pending = db.execute(
                 "SELECT count(*) FROM cases WHERE status!='confirmed' AND flag_level!='clear'"
             ).fetchone()[0]
-        response = TEMPLATES.TemplateResponse(
-            request,
-            template,
-            dict(
-                title=title,
-                pending=pending,
-                due=due,
-                procedures=PROCEDURES,
-                headings=PROCEDURES
-                | {
-                    "imaging": "Imaging",
-                    "sedation": "Sedation",
-                    "unlisted": "Unlisted procedures",
-                },
-                question=prompts,
-                guidebook=guidebook,
-                modifier_names=MODIFIER_NAMES,
-                picker=picker,
-                no_match=FLAGS["needs:unmapped"].sentence,
-                levels=LEVELS,
-                demo=demo,
-                desktop=desktop,
-                tour=active,
-                release=release,
-                **values,
-            ),
-            status_code=status,
-        )
-        if (
+        full_page = (
             desktop
             and request.method == "GET"
             and status == 200
@@ -267,10 +246,52 @@ def create_app(
                 "delete_case.html",
                 "hospital_lines.html",
             }
-        ):
+        )
+        offer, updated = desktop.page_update() if full_page else (None, False)
+        response = TEMPLATES.TemplateResponse(
+            request,
+            template,
+            dict(
+                title=title,
+                pending=pending,
+                due=due,
+                procedures=PROCEDURES,
+                headings=PROCEDURES
+                | {
+                    "imaging": "Imaging",
+                    "sedation": "Sedation",
+                    "unlisted": "Unlisted procedures",
+                },
+                question=prompts,
+                guidebook=guidebook,
+                modifier_names=MODIFIER_NAMES,
+                picker=picker,
+                no_match=FLAGS["needs:unmapped"].sentence,
+                levels=LEVELS,
+                demo=demo,
+                desktop=desktop,
+                can_quit=quit_request is not None,
+                update_offer=offer,
+                update_finished=updated,
+                tour=active,
+                release=release,
+                **values,
+            ),
+            status_code=status,
+        )
+        if full_page:
             desktop.check_updates(background=True)
             if usage_log:
                 usage_log.emit("page_opened", page=title)
+        return response
+
+    @app.post("/desktop/quit")
+    def quit_log(request: Request):
+        if quit_request is None:
+            return PlainTextResponse("Quit is unavailable here.", 403)
+        response = TEMPLATES.TemplateResponse(request, "closed.html")
+        worker.cancel()
+        quit_request()
         return response
 
     @app.get("/")
@@ -944,10 +965,16 @@ def create_app(
 def serve(database=None, *, root=PROJECT_ROOT, host=LOCAL, port=8000, testing=False):
     if host != LOCAL and not testing:
         raise ValueError("The tracker only listens on 127.0.0.1.")
-    uvicorn.run(
-        create_app(database, root=root),
+
+    def stop():
+        server.should_exit = True
+
+    config = uvicorn.Config(
+        create_app(database, root=root, quit_request=stop),
         host=host,
         port=port,
         access_log=False,
         proxy_headers=False,
     )
+    server = uvicorn.Server(config)
+    server.run()

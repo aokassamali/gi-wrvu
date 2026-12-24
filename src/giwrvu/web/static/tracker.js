@@ -611,3 +611,35 @@ document.addEventListener("keydown", event => {
     more.querySelector("summary").focus();
   }
 });
+
+// Compare the current fields at quit time. A successful in-place save replaces
+// the field, while a lookup or validation warning can return an unsaved draft.
+function hasUnsavedText() {
+  for (const field of document.querySelectorAll("textarea, input")) {
+    if (field.disabled || field.readOnly || field.closest("dialog") ||
+        ["hidden", "checkbox", "radio", "file", "submit"].includes(field.type)) continue;
+    if (field.value !== field.defaultValue ||
+        (field.value && (field.matches("#text, #message") || field.form?.querySelector(".warning")))) return true;
+  }
+  return false;
+}
+
+document.getElementById("quit")?.addEventListener("click", () => {
+  const dialog = document.getElementById("quit-dialog");
+  const warning = document.getElementById("quit-warning");
+  warning.hidden = !hasUnsavedText();
+  if (warning.hidden) dialog.removeAttribute("aria-describedby");
+  else dialog.setAttribute("aria-describedby", warning.id);
+  dialog.showModal();
+});
+
+// Run once on a new document, never on a poll or an HTMX swap. The open
+// attribute keeps the startup choices available even with scripting off.
+const updateDialog = document.querySelector("#update-offer, #update-finished");
+if (updateDialog) {
+  updateDialog.removeAttribute("open");
+  if (updateDialog.hasAttribute("data-required")) {
+    updateDialog.addEventListener("cancel", event => event.preventDefault());
+  }
+  updateDialog.showModal();
+}

@@ -12,11 +12,11 @@ GI Log opens in your browser. Your log is stored on this Mac. Sharing confirmed 
    ```
 
 3. The optional AI double-check downloads during installation. The file is 2.55 GiB and may take several minutes. Wait for **GI Log is ready**. Close Terminal. Open **Applications** in Finder and double-click **GI Log**. If it’s missing, press **Command–Space** and search for **GI Log**. If the Mac blocks it or asks you to change security settings, stop and ask for help.
-4. Leave the GI Log icon running while you work in the browser. To stop it, click that icon in the Dock and press **Command–Q**. Closing the browser tab alone leaves it running.
+4. To stop GI Log, save your work in every tab, choose **Quit** beside **More** and confirm. Choose **Cancel** to return to unsaved text. Closing the browser tab alone leaves GI Log running. You can also click GI Log in the Dock and press **Command–Q**.
 
 ## First start after updating from v0.11.3
 
-Your log stays in place. Open **Review** and keep working. When more than one choice applies, GI Log shows them one at a time above your cases.
+After the update, choose **OK** when GI Log confirms the installed version and backup. Open **Review** and keep working. GI Log shows the following choices one at a time above your cases.
 
 1. If you already share cases, **Share future usage with Asad?** appears first. **Yes, share future usage** includes activity from now on. **No, keep sharing cases only** keeps activity on your Mac. Either choice keeps case sharing on and returns you to the same screen.
 2. **Review the Medicare licence** opens the terms in Settings. **Not now** hides this reminder for a week. You can still decide in Settings. Warnings about missing files stay visible.
@@ -89,8 +89,8 @@ Under **More → Settings → My setup → Coding defaults**, **Assume one unles
 
 Open **More → Settings** for **My setup**, **This Mac**, **Help** and **Advanced**. Visits, Credentials, Guide and Accuracy are also in **More**. To bring back a question you answered with **Yes, every time**, choose **Ask me again** under **Advanced**. This affects future cases.
 
-- In **This Mac**, check backups and updates. The first time you open GI Log each day, it saves a local backup. **Back up now** saves an extra copy. **Restore from a backup** replaces the log with the selected copy. Ask for help if you’re unsure which copy to use.
-- When an update appears, read what changed. Choose **Update now** to back up and reopen, or **Later** to work as usual. Automatic updates start off.
+- In **This Mac**, check backups. The first time you open GI Log each day, it saves a local backup. **Back up now** saves an extra copy. **Restore from a backup** replaces the log with the selected copy. Ask for help if you’re unsure which copy to use.
+- At the top of Settings, choose **Check for updates** beside your version, even if you chose **Later** today. When an update appears, read what changed and save work in other tabs. Choose **Update now** to back up and reopen, or **Later** to keep working. Automatic updates start off under **This Mac → Updates**.
 - If something goes wrong, open **More → Settings → Help → Report a problem**. Use a short description such as “The page is blank”. Leave it blank if needed. Choose **Send to Asad** to encrypt and send this one technical report. This works with case sharing off. You can also choose **Save problem ZIP**, pick a local folder and give Asad only the file starting with **GI-Log-problem**. Never send a backup or a move file for support.
 
 ## January · moving to the new Mac
