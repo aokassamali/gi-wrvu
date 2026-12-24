@@ -470,7 +470,7 @@ def undo_info(step):
     }
 
 
-def review_page(db, case_id=None, catalog=None, *, contract=None):
+def review_page(db, case_id=None, catalog=None, *, contract=None, today=None):
     """One site and stored date per view. Select the latest intake by default."""
     sessions = [
         dict(row, label=f"{_date(row['service_date'])} · {row['name']}")
@@ -510,7 +510,7 @@ def review_page(db, case_id=None, catalog=None, *, contract=None):
     cards.sort(key=lambda c: (list(groups).index(c["group"]), c["id"]))
     day = selected["service_date"]
     loaded = practitioner_checks_loaded(db, day)
-    today = datetime.now(UTC).astimezone().date()
+    today = today or datetime.now(UTC).astimezone().date()
     month = day[:7] if len(day) >= 7 else today.isoformat()[:7]
     month_total = (
         month_report(db, month, contract, catalog, today=today).month.total

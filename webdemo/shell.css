@@ -11,6 +11,11 @@ body {
 }
 header {
   flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, max-content) auto;
+  align-items: center;
+  justify-content: center;
+  column-gap: 24px;
   padding: 9px 12px;
   background: #4b2045;
   color: white;
@@ -18,10 +23,32 @@ header {
 }
 header strong { display: block; font-size: 15px; }
 header span { display: block; font-size: 14px; }
+header a {
+  grid-area: 1 / 2 / 3 / 3;
+  color: white;
+  background: transparent;
+  border: 1px solid white;
+  margin: 0;
+  font-size: 14px;
+  font-weight: bold;
+  line-height: 1.25;
+}
+header a:is(:hover, :focus-visible) { background: white; color: #4b2045; }
+@media (max-width: 800px) {
+  header { column-gap: 10px; row-gap: 3px; }
+  header strong { grid-column: 1 / -1; }
+  header a { grid-area: 2 / 2; }
+}
 @media (max-width: 480px) {
-  header { padding: 7px 8px; line-height: 1.35; }
+  header {
+    padding: 7px 8px;
+    line-height: 1.35;
+    column-gap: 6px;
+    font-family: Arial, "Liberation Sans", Helvetica, sans-serif;
+  }
   header strong { font-size: 13px; }
   header span { font-size: 12.5px; }
+  header a { width: 82px; min-height: 44px; padding: 5px 3px; font-size: 13px; }
 }
 iframe, main { flex: 1; min-height: 0; width: 100%; border: 0; }
 main:not([hidden]) { display: grid; place-items: center; overflow: auto; padding: 20px; }

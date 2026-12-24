@@ -392,7 +392,8 @@ function activateQueue() {
   announceUndo(queue);
   queue.querySelectorAll(".card").forEach(lightQuestion);
   const move = queue.dataset.move;
-  if (move === "closed" || (!move && document.getElementById("tour"))) return;
+  // A tour opens its example card in the markup. Keep the instructions in view.
+  if (move === "closed" || ((!move || move === "open") && document.getElementById("tour"))) return;
   const card = document.getElementById(queue.dataset.focus);
   if (!card) {
     if (move === "next") queue.querySelector(".all-done a")?.focus();

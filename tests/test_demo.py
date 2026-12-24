@@ -38,7 +38,8 @@ def test_demo_cases_pass_identifier_check_and_match_each_step_once():
         15: {"colon_snare", "colon_biopsy"},
         21: {"upper_dilation_wire"},
         26: {"ercp_sphincterotomy", "ercp_stone_removal"},
-        27: {"ercp_stent_removal", "ercp_stone_removal"},
+        27: {"ercp_sphincterotomy", "ercp_stone_removal"},
+        28: {"ercp_brushing"},
         29: {"sig_snare"},
     }
     for number, row in enumerate(rows, 1):
@@ -47,6 +48,9 @@ def test_demo_cases_pass_identifier_check_and_match_each_step_once():
         done = displayed(raw, catalog).actions
         if number in expected:
             assert done == expected[number], number
+        elif number == 5:
+            assert {"colon_emr", "colon_ablation"} <= done
+            assert not raw.extra
         else:
             assert len(done) == 1, number
         assert sum(a.action_id in done for a in raw.actions) == len(done), number
@@ -58,6 +62,20 @@ def practice(tmp_path):
     seed(path, synthetic_only=True)
     _, settings = demo_settings(ROOT, path)
     return path, load_catalog(), settings
+
+
+def test_installed_practice_uses_only_review_samples(practice):
+    path, _, settings = practice
+    with (ROOT / "sample/demo_cases.csv").open(newline="") as source:
+        rows = [r["text"] for r in csv.DictReader(source) if r["use"] == "review"]
+    with connect(path) as db:
+        assert [
+            r[0] for r in db.execute("SELECT raw_text FROM cases ORDER BY case_id")
+        ] == rows
+    assert settings.modifier_51 == "off"
+    assert settings.separate_service_modifier == "59"
+    assert settings.default_eus_extent == "complete"
+    assert settings.ercp_image_interpretation_default
 
 
 def test_sig_practice_credit_includes_the_exam_once(practice):
@@ -156,17 +174,19 @@ def test_review_requires_and_applies_the_technique_for_the_other_site(practice):
         assert service.change(key, "confirm")
 
 
+def write_examples(root, examples):
+    with (root / "sample/demo_cases.csv").open("w", newline="") as output:
+        writer = csv.writer(output)
+        writer.writerow(["use", "context", "text"])
+        writer.writerows(("review", context, text) for context, text in examples)
+
+
 @pytest.fixture
 def project(tmp_path):
     shutil.copytree(ROOT / "sample", tmp_path / "sample")
     shutil.copytree(ROOT / "sample/catalog", tmp_path / "catalog")
-    folder = tmp_path / "tests/golden"
-    folder.mkdir(parents=True)
-    cases = [
-        {"text": f"Colonoscopy | token {n}", "context": "colon"} for n in range(1, 11)
-    ]
-    (folder / "golden_cases.json").write_text(
-        json.dumps({"settings": {}, "cases": cases})
+    write_examples(
+        tmp_path, [("colon", f"Colonoscopy | token {n}") for n in range(1, 11)]
     )
     return tmp_path
 
@@ -239,15 +259,7 @@ def test_every_demo_card_state_and_flag_use_visible_language(project):
         ("egd", "timer"),
         ("colon", "Colonoscopy | token"),
     ]
-    path = project / "tests/golden/golden_cases.json"
-    path.write_text(
-        json.dumps(
-            {
-                "settings": {},
-                "cases": [{"context": c, "text": t} for c, t in examples],
-            }
-        )
-    )
+    write_examples(project, examples)
     database = project / "demo.db"
     assert main(["demo-seed", "--db", str(database)], root=project) == 0
     with TestClient(create_app(database, root=project)) as client:

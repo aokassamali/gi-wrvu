@@ -8,7 +8,9 @@ import json
 import re
 import tarfile
 import threading
-from datetime import date
+from collections import Counter
+from datetime import date, timedelta
+from decimal import Decimal
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -21,9 +23,12 @@ from fastapi.testclient import TestClient
 from test_credentials import entry, item, paid
 
 from giwrvu import webdemo
+from giwrvu.contract import read_contract
+from giwrvu.demo import examples, practice_settings
 from giwrvu.desktop.server import session
 from giwrvu.desktop.storage import Store
 from giwrvu.desktop.web import Desktop
+from giwrvu.engine.pay import target_for, year_start
 from giwrvu.intake import connect
 from giwrvu.settings import PROJECT_ROOT
 from scripts import build_web_demo as builder
@@ -120,6 +125,12 @@ def test_repeatable_versioned_public_files_only(tmp_path, release, cache):
         assert assets.name + "/" + name in index
     assert "wasm-unsafe-eval" in index and "unsafe-inline" not in index
     assert "Don't enter real patient information" in index
+    for page in (index, (release / "404.html").read_text()):
+        assert page.count("Get GI Log for Mac") == 1
+        assert re.search(
+            r'<a [^>]*href="https://github.com/aokassamali/gi-wrvu/blob/main/docs/INSTALL.md"[^>]*target="_blank"[^>]*rel="noopener noreferrer"',
+            page,
+        )
     assert "Start again" in (release / "404.html").read_text()
     licences = (assets / "licences.txt").read_text()
     for label in (
@@ -240,8 +251,9 @@ def test_pages_and_fragments(request_app):
             "Give feedback",
             "Back to my log",
             "Check for updates",
-            "Start tour",
-            "/tour/",
+            "Code-pair checks are off",
+            "your own log",
+            "Leave demo",
             "/feedback",
             "Demo. Made-up cases.",
             "?section=sharing",
@@ -290,7 +302,7 @@ def test_seed_and_fresh_tab(request_app, app_root, tmp_path):
     db_path = Store(tmp_path, demo=True).db
     with connect(db_path, read_only=True) as db:
         cases = db.execute(
-            "SELECT raw_text, service_date, status FROM cases ORDER BY case_id"
+            "SELECT raw_text, service_date, status FROM cases WHERE status='draft' ORDER BY case_id"
         )
         assert [tuple(r) for r in cases] == [
             (text, TODAY.isoformat(), "draft") for text in expected
@@ -346,7 +358,6 @@ def test_hidden_destinations(request_app):
         assert status == 303 and headers["location"] == PREFIX + "/settings", path
     for path in (
         "/desktop/demo",
-        "/tour/start",
         "/help/feedback",
         "/feedback",
         "/settings/reader",
@@ -373,3 +384,215 @@ def test_local_apps_keep_controls_and_post_protection(tmp_path, demo, monkeypatc
         client.post("/add", headers={"Origin": "https://example.test"}).status_code
         == 403
     )
+
+
+def test_history_rejects_a_question(tmp_path, monkeypatch):
+    import shutil
+
+    for folder in ("catalog", "sample"):
+        shutil.copytree(PROJECT_ROOT / folder, tmp_path / folder)
+    source = tmp_path / "sample/demo_cases.csv"
+    with source.open("a", newline="") as output:
+        row = next(
+            r for r in examples(PROJECT_ROOT, "review") if "exchange" in r["text"]
+        )
+        csv.writer(output).writerow(["history", row["context"], row["text"]])
+    monkeypatch.setattr(builder, "ROOT", tmp_path)
+    with pytest.raises(ValueError, match="history.*question"):
+        builder.practice_log(tmp_path / "demo.sqlite3")
+
+
+def test_target_covers_every_calendar_alignment(app_root):
+    with connect(app_root / "demo.sqlite3", read_only=True) as db:
+        contract = read_contract(db, practice_settings(app_root))
+        assert contract.start_date.weekday() == 0
+        work = Counter()
+        for day, amount in db.execute(
+            "SELECT service_date, credited_unrounded FROM cases WHERE status='confirmed'"
+        ):
+            work[(date.fromisoformat(day) - contract.start_date).days] += Decimal(
+                amount
+            )
+
+    # The first full reporting month can start up to 30 days after the
+    # contract. Every annual denominator is between 260 and 262 weekdays.
+    for offset in range(31):
+        for weekday in range(7):
+            days = range(offset, 35 * 7 + weekday + 1)
+            total = sum(work[d] for d in days)
+            target = contract.yearly_target * sum(d % 7 < 5 for d in days)
+            assert total > Decimal("1.02") * target / 260
+            assert total < Decimal("1.08") * target / 262
+
+
+@pytest.mark.parametrize(
+    "today",
+    [
+        *(date(2026, 12, 21) + timedelta(days=i) for i in range(7)),
+        date(2027, 1, 1),
+        TODAY,
+        date(2027, 4, 30),
+        date(2027, 3, 14),
+    ],
+)
+def test_shifted_history_and_pace(tmp_path, app_root, today):
+    handle = webdemo.adapter(PREFIX, app_root, tmp_path, today)
+    path = Store(tmp_path, demo=True).db
+    with connect(path, read_only=True) as db:
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+        contract = read_contract(db, practice_settings(app_root))
+        first = today - timedelta(weeks=35, days=today.weekday())
+        assert contract.start_date == first and contract.length_years == 2
+        assert contract.rate_per_wrvu == 60 and contract.base_salary == 0
+        assert {
+            r[0]
+            for r in db.execute("SELECT service_date FROM cases WHERE status='draft'")
+        } == {today.isoformat()}
+        rows = db.execute("""SELECT service_date, family, raw_text, credited_unrounded
+            FROM cases WHERE status='confirmed'""").fetchall()
+        assert {r["raw_text"] for r in rows} == {
+            r["text"] for r in examples(PROJECT_ROOT, "history")
+        }
+        dates = [date.fromisoformat(r["service_date"]) for r in rows]
+        assert all(first <= day <= today and day.weekday() < 5 for day in dates)
+        weeks = Counter((day - first).days // 7 for day in dates)
+        assert len(weeks) == 34 and len(set(weeks.values())) > 4
+        assert 12 <= sum(weeks.values()) / len(weeks) <= 14
+        mix = Counter(r["family"] for r in rows)
+        assert 0.45 < mix["colon"] / len(rows) < 0.55
+        assert 0.28 < mix["egd"] / len(rows) < 0.38
+        assert set(mix) == {"colon", "egd", "eus", "ercp", "sig"}
+        for start in (year_start(today, contract.start_month), first):
+            total = sum(
+                Decimal(r["credited_unrounded"])
+                for r, day in zip(rows, dates)
+                if day >= start
+            )
+            expected = target_for(
+                contract.yearly_target, start, today, contract.start_month
+            )
+            assert Decimal("1.02") < total / expected < Decimal("1.08")
+    page = asyncio.run(handle("GET", "/summary?period=contract", [], b""))[2].decode()
+    assert f"<strong>{total:,.2f}</strong>" in page
+    assert f"Expected {expected:,.2f}" in page
+    assert f"{today:%b} {today.day}, {today.year}" in page
+
+
+def test_summary_and_pay_agree_for_each_period(request_app):
+    counts = []
+    for period in ("month", "quarter", "half", "year", "contract"):
+        page = request_app("/summary?period=" + period)[2].decode()
+        stats = page.split('class="summary-stats"')[1].split("</div>\n    </div>")[0]
+        work, value, confirmed, drafts = re.findall(r"<strong>(.*?)</strong>", stats)[
+            :4
+        ]
+        counts.append(int(confirmed.replace(",", "")))
+        assert counts[-1] > 0 and int(drafts) == 10
+        assert value == f"${Decimal(work.replace(',', '')) * 60:,.2f}"
+        assert "Pace to target" in page
+        pay = request_app("/summary/pay?period=" + period)[2].decode()
+        assert "no base salary" in pay
+        assert (
+            pay.split("Performance pay</h2>")[1]
+            .split("<strong>")[1]
+            .split("</strong>")[0]
+            == value
+        )
+    assert counts == sorted(counts)
+
+
+def test_offer_dismiss_tour_reset_and_finish_at_help(
+    request_app, tmp_path, monkeypatch
+):
+    def view(path):
+        status, _, body = request_app(path)
+        assert status == 200
+        text = body.decode()
+        for word in (
+            "your own log",
+            "leave demo",
+            "give feedback",
+            "code-pair checks are off",
+        ):
+            assert word not in text.lower()
+        return text
+
+    def post(path, **data):
+        status, headers, body = request_app(path, data)
+        if data.get("intent") == "reset":
+            assert status == 200
+            return body.decode()
+        assert status == 303
+        return view(headers["location"].removeprefix(PREFIX))
+
+    first = view("/review")
+    assert "Start tour" in first and "No thanks" in first
+    assert "Start tour" not in post("/tour/dismiss")
+    assert "Start tour" in view("/help")
+    assert request_app("/settings/dates", {"precision": "year"})[0] == 303
+    monkeypatch.setattr(
+        "giwrvu.demo.seed", lambda *a, **kw: pytest.fail("rebuilt the demo")
+    )
+    form = post("/tour/start")
+    assert "Step 1 of 8" in form and TODAY.isoformat() in form
+    assert "Dates are saved to the day" in form
+    text = unescape(
+        re.search(r'<textarea id="text"[^>]*>(.*?)</textarea>', form, re.DOTALL)[1]
+    )
+    assert text in {row["text"] for row in examples(PROJECT_ROOT, "review")}
+    page = post(
+        "/add", text=text, site_id=1, context="egd", service_date=TODAY, action="save"
+    )
+    assert "Step 2 of 8" in page
+    assert "Step 1 of 8" in post("/tour/reset")
+    with connect(Store(tmp_path, demo=True).db, read_only=True) as db:
+        assert (
+            db.execute("SELECT count(*) FROM cases WHERE status='draft'").fetchone()[0]
+            == 10
+        )
+        assert (
+            db.execute(
+                "SELECT count(*) FROM cases WHERE status='confirmed'"
+            ).fetchone()[0]
+            > 350
+        )
+    assert "Step 2 of 8" in post(
+        "/add", text=text, site_id=1, context="egd", service_date=TODAY, action="save"
+    )
+
+    def submit(page, operation, **inputs):
+        action, body = re.search(
+            rf'<form [^>]*action="{PREFIX}(/review/\d+/{operation})"[^>]*>(.*?)</form>',
+            page,
+            re.DOTALL,
+        ).groups()
+        hidden = dict(re.findall(r'type="hidden" name="(\w+)" value="([^"]*)"', body))
+        return post(action, **(hidden | inputs))
+
+    page = post("/tour/next")
+    assert "Step 3 of 8" in page and "EMR" in page and "Different lesions" in page
+    page = submit(page, "inclusion", decision="different")
+    assert "Same lesion" in page
+    page = submit(page, "inclusion", decision="same")
+    assert "Try editing a count" in page
+    page = post("/tour/next")
+    assert "Step 4 of 8" in page and text in page
+    units = re.search(r'name="(units_\d+)"', page)[1]
+    fields = {"text": text, "site_id": 1, "service_date": TODAY, "intent": "save"}
+    page = submit(page, "edit", **fields, **{units: "2"})
+    assert "The count changed" in page
+    page = submit(page, "edit", **(fields | {"intent": "reset"}))
+    assert "Save to start over" in page
+    page = submit(page, "edit", **fields)
+    assert "Step 5 of 8" in page
+    page = submit(page, "confirm")
+    assert "Undo" in page
+    page = submit(page, "undo")
+    assert "Step 6 of 8" in page and "Confirm all" in page
+    page = submit(page, "confirm_clear")
+    assert "Step 7 of 8" in page
+    assert "Step 8 of 8" in view("/summary")
+    end = view("/help")
+    assert "Get GI Log" in end and 'target="_blank"' in end and "Keep exploring" in end
+    assert 'id="tour"' not in post("/tour/end")
+    assert "Continue tour" not in view("/help")

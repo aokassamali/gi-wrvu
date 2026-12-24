@@ -4,14 +4,17 @@ import asyncio
 import json
 import re
 import shutil
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from tempfile import mkdtemp
 from unittest.mock import patch
 from urllib.parse import unquote
 
+from giwrvu.contract import read_contract, save_contract
+from giwrvu.demo import practice_day, practice_settings
 from giwrvu.desktop.storage import Store
 from giwrvu.desktop.web import Desktop
+from giwrvu.engine.pay import shift
 from giwrvu.intake import connect
 from giwrvu.settings import PROJECT_ROOT
 from giwrvu.web.app import create_app
@@ -24,6 +27,42 @@ ADDRESS = re.compile(
     rb"""data-shown|data-reading|content)\s*=\s*["'])/(?!/)"""
 )
 REDIRECTS = {"location", "hx-redirect", "hx-location", "hx-push-url", "hx-replace-url"}
+
+
+def _calendar(db, root, today):
+    """Slide the prepared Monday-to-Friday weeks into this tab's calendar."""
+    monday = today - timedelta(days=today.weekday())
+    offset = (monday - practice_day("SAMPLE")).days
+    db.execute(
+        "UPDATE cases SET service_date=date(service_date, ?)", (f"{offset} days",)
+    )
+    db.execute(
+        "UPDATE cases SET service_date=? WHERE status='draft'", (today.isoformat(),)
+    )
+    db.execute(
+        "DELETE FROM case_lines WHERE case_id IN (SELECT case_id FROM cases WHERE service_date>?)",
+        (today.isoformat(),),
+    )
+    db.execute("DELETE FROM cases WHERE service_date>?", (today.isoformat(),))
+
+    # Use the same fictitious checks as the installed tour for bulk confirmation.
+    quarter = (today.month - 1) // 3
+    code = f"{today.year}Q{quarter + 1}"
+    start = today.replace(month=quarter * 3 + 1, day=1)
+    db.execute("UPDATE ptp_edits SET quarter=?, effective=?", (code, start.isoformat()))
+    db.execute("UPDATE unit_limits SET quarter=?", (code,))
+    settings = practice_settings(root)
+    first = read_contract(db, settings).start_date + timedelta(days=offset)
+    # Start the annual reporting periods with the first full month.
+    annual_start = first if first.day == 1 else shift(first, 1)
+    save_contract(
+        db,
+        settings,
+        {
+            "start_date": first.isoformat(),
+            "start_month": str(annual_start.month),
+        },
+    )
 
 
 def _header(name, value, prefix):
@@ -52,8 +91,10 @@ def adapter(prefix: str, root: Path, home: Path, today: date):
     store.data.mkdir(parents=True)
     shutil.copyfile(root / "demo.sqlite3", store.db)
     with connect(store.db) as db:
-        db.execute("UPDATE cases SET service_date=?", (today.isoformat(),))
-    desktop = Desktop(store, root, {"demo": True}, lambda: None, in_browser=True)
+        _calendar(db, root, today)
+    desktop = Desktop(
+        store, root, {"demo": True, "today": today}, lambda: None, in_browser=True
+    )
     app = create_app(store.db, root=root, desktop=desktop)
     base = prefix.encode() + b"/"
 

@@ -21,6 +21,8 @@ def stage(response, number):
     assert response.is_success
     panel = response.text.split('id="tour"')[1].split("</aside>")[0]
     assert f"Step {number} of 8" in panel
+    for paragraph in re.findall(r"<p\b[^>]*>(.*?)</p>", panel, re.DOTALL):
+        assert "<a " not in paragraph
     for label in ("Back", "Skip this step", "End tour", "Start over"):
         assert label in panel
     return panel
@@ -66,6 +68,7 @@ def test_preview_tour_uses_review_and_doing_the_wrong_thing_does_not_advance(tmp
         baseline = (tmp_path / "data/giwrvu.sqlite3").read_bytes()
         page = start(web)
         assert "Demo" in page.text and "Practice values" in page.text
+        assert 'href="/add">Open Add cases</a>' in stage(web.get("/help"), 1)
         stage(
             web.post(
                 "/add",
@@ -81,23 +84,27 @@ def test_preview_tour_uses_review_and_doing_the_wrong_thing_does_not_advance(tmp
         assert all(page.context["counts"][key] for key in ("needs", "check", "clear"))
         assert f"{page.context['counts']['clear']} cases are ready" in page.text
         assert "How to review a day" not in page.text
+        assert "Return to the practice cards</a>" in stage(web.get("/help"), 2)
         page = web.post("/tour/next")
-        stage(page, 3)
-        assert page.context["opened"] == 7
-        assert re.findall(r'id="case-(\d+)"', page.text) == ["7"]
+        assert "the card below" in stage(page, 3)
+        comparison = page.context["opened"]
+        assert "EMR" in page.context["practice_card"]["raw"]
+        assert re.findall(r'id="case-(\d+)"', page.text) == [str(comparison)]
         assert "Same lesion" in page.text
         page = submit(web, page, "inclusion", decision="different")
         stage(page, 3)
         page = submit(web, page, "inclusion", decision="same")
         assert "Same lesion" in page.context["undo"]["message"]
-        comparison = stage(page, 3)
-        assert "changed" in comparison.lower()
-        assert page.context["practice_card"]["total"] in comparison
+        result = stage(page, 3)
+        assert "changed" in result.lower()
+        assert page.context["practice_card"]["total"] in result
         page = web.post("/tour/next")
         stage(page, 4)
         assert page.context["opened"] == 11
         page = web.get("/review")
-        assert page.context["opened"] == 11 and 'id="case-7"' not in page.text
+        assert (
+            page.context["opened"] == 11 and f'id="case-{comparison}"' not in page.text
+        )
         assert "Edit" in page.text
         from test_review_edit import edit_case
 
@@ -114,15 +121,15 @@ def test_preview_tour_uses_review_and_doing_the_wrong_thing_does_not_advance(tmp
         assert "Undo" in stage(page, 5) and "again" in stage(page, 5)
         token = page.context["undo"]["token"]
         page = web.post("/review/11/undo", data={"undo": token})
-        stage(page, 6)
+        assert "the ready cases below" in stage(page, 6)
         assert page.context["ready"] > 1
         page = web.post(
             "/review/11/confirm_clear", data={"expected": page.context["ready"]}
         )
-        stage(page, 7)
+        assert "<strong>Summary</strong> at the top" in stage(page, 7)
+        assert 'href="/summary"' in page.text
         assert "already confirmed" in stage(web.post("/tour/back"), 6)
         stage(web.post("/tour/skip"), 7)
-        assert 'href="/summary"' in stage(page, 7)
         page = web.get("/summary")
         assert page.is_success and page.context["report"].month.total > 0
         assert "Help" in stage(page, 8) and "Summary" in stage(page, 8)
@@ -170,18 +177,23 @@ def test_tour_waits_for_its_practice_card_without_opening_another(tmp_path):
         start(web)
         web.post("/tour/skip")
         with connect(tmp_path / "demo/demo.sqlite3") as db:
+            key = db.execute(
+                "SELECT case_id FROM case_lines WHERE action_id='colon_emr'"
+            ).fetchone()[0]
             db.execute(
-                "UPDATE case_readings SET reader_state='pending' WHERE case_id=7"
+                "UPDATE case_readings SET reader_state='pending' WHERE case_id=?",
+                (key,),
             )
         page = web.post("/tour/next")
         stage(page, 3)
         assert page.context["opened"] is None and "Loading…" in page.text
-        assert re.findall(r'id="case-(\d+)"', page.text) == ["7"]
+        assert re.findall(r'id="case-(\d+)"', page.text) == [str(key)]
         with connect(tmp_path / "demo/demo.sqlite3") as db:
             db.execute(
-                "UPDATE case_readings SET reader_state='unavailable' WHERE case_id=7"
+                "UPDATE case_readings SET reader_state='unavailable' WHERE case_id=?",
+                (key,),
             )
-        update = web.get("/review/readings?case_id=10&waiting=7")
+        update = web.get(f"/review/readings?case_id=10&waiting={key}")
         assert "Same lesion" in update.text and "Loading…" not in update.text
         assert 'name="open-case" open' not in update.text
         assert 'id="queue"' not in update.text and "Confirm all" not in update.text
@@ -386,3 +398,46 @@ def test_new_practice_log_clears_undo_without_resetting_the_other_log(tmp_path):
         assert web.get("/review").context["undo"] == original
         start(web)
         assert not web.post("/tour/skip").context["undo"]
+
+
+def test_existing_practice_log_and_old_progress_are_replaced_once(appdir):  # noqa: F811
+    from giwrvu.demo import practice, seed
+
+    folder = appdir.home / "demo"
+    old = folder / "demo.sqlite3"
+    seed(old, synthetic_only=True)
+    with connect(old) as db:
+        db.execute("INSERT OR REPLACE INTO app_settings VALUES ('demo.practice','yes')")
+        db.execute("UPDATE cases SET raw_text='Old practice case'")
+    progress = folder / "tour.json"
+    progress.write_text('{"step": 3, "added": 11, "phase": ""}')
+    original = appdir.db.read_bytes()
+    state = Desktop(appdir, appdir.home, {"demo": True}, lambda: None)
+    assert not state.tour.saved
+    assert practice(appdir) == old
+    assert not progress.exists()
+    with connect(old) as db:
+        assert not db.execute(
+            "SELECT 1 FROM cases WHERE raw_text='Old practice case'"
+        ).fetchone()
+        db.execute("UPDATE cases SET note='Keep this edit'")
+    assert practice(appdir) == old
+    with connect(old) as db:
+        assert (
+            db.execute(
+                "SELECT count(*) FROM cases WHERE note='Keep this edit'"
+            ).fetchone()[0]
+            == 10
+        )
+    assert original == appdir.db.read_bytes()
+
+
+def test_tour_reads_only_the_practice_database(tmp_path):
+    from giwrvu.desktop.storage import Store
+    from giwrvu.web.tour import Tour
+
+    store = Store(tmp_path)
+    tour = Tour(store)
+    tour.begin("start", "/review")
+    assert tour.entry()["text"]
+    assert not store.db.exists()

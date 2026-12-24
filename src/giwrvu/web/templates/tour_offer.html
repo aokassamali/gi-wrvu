@@ -1,6 +1,11 @@
 <section class="tour-offer panel">
   <div><h2>Take a five-minute tour</h2>
-    <p>Try a day in a separate practice log. Starting a new tour replaces only the practice entries.</p></div>
+    {% if in_browser %}
+      <p>Review a case and see how it changes your totals. Starting a new tour resets this tab.</p>
+    {% else %}
+      <p>Try a day in a separate practice log. Starting a new tour replaces only the practice entries.</p>
+    {% endif %}
+  </div>
   <form method="post" action="/tour/start" class="help-actions">
     <input type="hidden" name="return_to" value="{{ return_to }}">
     {% if desktop.tour and desktop.tour.saved %}

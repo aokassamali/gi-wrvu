@@ -975,6 +975,7 @@ details.included { color: var(--accent); font-size: 13px; }
 .tour-progress progress { width: 90px; height: 8px; accent-color: var(--accent); }
 .tour-progress form, .tour-controls button:last-child { margin-left: auto; }
 .tour p { margin: 5px 0 10px; line-height: 1.5; }
+.tour h2 + .help-action { margin-top: 10px; }
 .tour-controls { margin-top: 10px; gap: 6px; }
 .tour .tour-controls button, .tour .tour-progress button { min-height: 38px; font-size: 14px; padding: 6px 10px; }
 .tour .tour-progress button { color: var(--accent); }

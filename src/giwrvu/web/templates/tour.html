@@ -5,56 +5,64 @@
   </div>
   <h2 id="tour-title">{{ ["Add a practice case", "Read the cards", "Compare two phrases", "Change a count", "Confirm and undo", "Confirm a group", "Find your credit", "Find help"][tour.step-1] }}</h2>
   {% if tour.step==1 %}
-    <p>Use the made-up text in Add cases. Choose <strong>Save drafts and review</strong>. Your own log stays separate.</p>
+    <p>We filled in a practice case. Choose <strong>Save drafts and review</strong>.{% if not in_browser %} Your own log stays separate.{% endif %}</p>
     {% if title!="Add cases" %}<a class="help-action" href="/add">Open Add cases</a>{% endif %}
   {% elif tour.step==8 %}
-    {% if tour.phase=="feedback" %}
+    {% if in_browser and tour.phase=="help" %}
+      <p>You finished the tour. Use Help to look up a task or keep trying the practice cases.</p>
+      <form class="help-actions" method="post" action="/tour/end">
+        <a class="help-action primary" href="https://github.com/aokassamali/gi-wrvu/blob/main/docs/INSTALL.md" target="_blank" rel="noopener noreferrer">Get GI Log</a>
+        <button>Keep exploring</button>
+      </form>
+    {% elif tour.phase=="feedback" %}
       <p>You found the feedback box. In the demo, nothing is sent. You can now go back to your own log.</p>
       <form method="post" action="/tour/end"><button class="primary">Leave demo</button></form>
     {% elif tour.phase=="help" %}
       <p>You found Help. Look beside Help at the top and open <strong>Give feedback</strong>.</p>
     {% else %}
-      <p>In Summary, look for <strong>Confirmed cases</strong> beside your wRVUs. Only the cases you confirmed count. Now choose <strong>Help</strong> at the top.</p>
+      <p>In Summary, look for <strong>Confirmed cases</strong> beside your wRVUs. Only confirmed cases count. Now choose <strong>Help</strong> at the top.</p>
     {% endif %}
   {% elif title!="Review" %}
     <a class="help-action" href="{{ tour.destination }}">Return to the practice cards</a>
   {% elif tour.step==2 %}
-    <p><strong>Question</strong> needs an answer in yellow. <strong>Take a look</strong> needs an individual check. <strong>Ready</strong> cases can be confirmed together.</p>
+    <p>Answer questions in yellow. Check each <strong>Take a look</strong> case on its own. You can confirm <strong>Ready</strong> cases together.</p>
     <p>Use <strong>Change</strong> beside an answer and <strong>Edit</strong> for codes. To set a case aside, use <strong>More → Set aside for later</strong>.</p>
     <form method="post" action="/tour/next"><button class="primary">I’ve read the cards</button></form>
   {% elif practice_card and practice_card.status=="confirmed" and tour.phase!="undo" %}
-    <p>You already confirmed this case. Choose <strong>Edit</strong> on <a href="#case-{{ tour.target }}">the practice card</a> and save a change to try again.</p>
+    <p>You already confirmed this case. Choose <strong>Edit</strong> on the card below and save a change to try again.</p>
   {% elif tour.step==3 %}
     {% if tour.phase=="changed" %}
-      <p>See what changed on <a href="#case-{{ tour.target }}">the open card</a>. Your answers appear above the lines. The practice total is now <strong>{{ practice_card.total }}</strong>.{% if practice_card.lines|selectattr("fold")|list %} Expand <strong>already included</strong> to see what was left out of that total.{% endif %}</p>
+      <p>See what changed on the card below. Your answers appear above the lines. The practice total is now <strong>{{ practice_card.total }}</strong>.{% if practice_card.lines|selectattr("fold")|list %} Expand <strong>already included</strong> to see what was left out of that total.{% endif %}</p>
       <form method="post" action="/tour/next"><button class="primary">Try editing a count</button></form>
     {% elif tour.phase=="second" %}
       <p>The first answer is on the card. The practice total is <strong>{{ practice_card.total }}</strong>. For the second pair, try <strong>Same lesion</strong>.</p>
     {% else %}
-      <p>The practice total starts at <strong>{{ practice_card.total }}</strong>. Read the phrases in yellow on <a href="#case-{{ tour.target }}">the open card</a>. For this example, try <strong>Different lesions</strong>.</p>
+      <p>The practice total starts at <strong>{{ practice_card.total }}</strong>. Read the phrases in yellow on the card below. For this example, try <strong>Different lesions</strong>.</p>
     {% endif %}
   {% elif tour.step==4 %}
     {% if tour.phase=="reset" %}
       <p>The count changed. Choose <strong>Edit</strong>, then <strong>Start over</strong> and <strong>Save</strong> to restore the original count.</p>
     {% else %}
-      <p>On <a href="#case-{{ tour.target }}">this practice card</a>, open <strong>Edit</strong>. Change the count to 2 and choose <strong>Save</strong>.</p>
+      <p>On the card below, open <strong>Edit</strong>. Change the count to 2 and choose <strong>Save</strong>.</p>
     {% endif %}
   {% elif tour.step==5 %}
     {% if tour.phase=="undo" and undo %}
-      <p>The case counted toward the month. Choose <strong>Undo</strong> at the top of Review to take it back out. In your own log, you can press it again to undo earlier steps until GI Log closes.</p>
+      <p>The case counted toward the month. Choose <strong>Undo</strong> at the top of Review to take it back out. You can use it again to undo earlier steps.</p>
     {% elif tour.phase=="undo" %}
-      <p>The last Undo is no longer available. Choose <strong>Edit</strong> on <a href="#case-{{ tour.target }}">your practice card</a> and save a change to try again.</p>
+      <p>The last Undo is no longer available. Choose <strong>Edit</strong> on the card below and save a change to try again.</p>
     {% else %}
-      <p>Check <a href="#case-{{ tour.target }}">the open card</a> and choose <strong>Confirm</strong>. Look for the change at the top of Review.</p>
+      <p>Check the card below and choose <strong>Confirm</strong>. Look for the change at the top of Review.</p>
     {% endif %}
   {% elif tour.step==6 %}
     {% include "tour_ready.html" %}
   {% elif tour.step==7 %}
-    <p>Open <a href="/summary">Summary</a> to see the credit for those cases.</p>
+    <p>Choose <strong>Summary</strong> at the top to see the credit for those cases.</p>
   {% endif %}
+  {% if not (in_browser and tour.step==8 and tour.phase=="help") %}
   <form class="tour-controls" method="post">
     <button formaction="/tour/back">Back</button>
     <button formaction="/tour/skip">Skip this step</button>
     <button formaction="/tour/end">End tour</button>
   </form>
+  {% endif %}
 </aside>

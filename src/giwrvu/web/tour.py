@@ -10,25 +10,37 @@ from giwrvu.intake import connect
 
 @dataclass
 class Progress:
+    comparison: int
+    added: int
     step: int = 1
     phase: str = ""
-    added: int = 1  # The first practice card also works if step 1 was skipped.
 
 
 class Tour:
     def __init__(self, store):
         self.store = store
         self.folder = store.home / "demo"
+        self.database = self.folder / "demo.sqlite3"
         self.progress = self.folder / "tour.json"
         self.dismissed = self.folder / "tour-dismissed"
         self.active = False
         self.return_to = "/help"
-        self.state = Progress()
+        self.state = None
         self.history = None
+        self.restore = None
 
     @property
     def saved(self):
-        return self.progress.is_file()
+        # Older progress points at cards in the retired practice log.
+        try:
+            state = Progress(**json.loads(self.progress.read_text()))
+            if 1 <= state.step <= 8 and all(
+                type(key) is int for key in (state.added, state.comparison)
+            ):
+                return state
+        except (OSError, ValueError, TypeError):
+            pass
+        return None
 
     @property
     def step(self):
@@ -40,7 +52,7 @@ class Tour:
 
     @property
     def target(self):
-        return self.state.added if self.step in (4, 5) else 7
+        return self.state.added if self.step in (4, 5) else self.state.comparison
 
     @property
     def destination(self):
@@ -61,26 +73,36 @@ class Tour:
     def begin(self, mode, origin):
         self.dismiss()
         self.return_to = origin
-        if mode == "resume" and self.saved:
-            try:
-                self.state = Progress(**json.loads(self.progress.read_text()))
-                if 1 <= self.step <= 8 and type(self.state.added) is int:
-                    self.active = True
-                    return
-            except (OSError, ValueError, TypeError):
-                pass
-        practice(self.store, reset=True)
+        if mode == "resume" and (saved := self.saved):
+            self.state = saved
+            self.active = True
+            return
+        if self.restore:
+            self.restore()
+        else:
+            practice(self.store, reset=True)
         if self.history:
             self.history.clear()
+        with connect(self.database, read_only=True) as db:
+            # The Ready card doubles as the edit example if Add is skipped.
+            cards = dict(
+                db.execute(
+                    """SELECT action_id,case_id FROM cases JOIN case_lines USING(case_id)
+                       WHERE status='draft' AND NOT dropped
+                       AND action_id IN ('colon_emr','upper_variceal_banding')"""
+                )
+            )
+        self.state = Progress(cards["colon_emr"], cards["upper_variceal_banding"])
         self.active = True
-        self.state = Progress()
         self.move(1)
 
     def entry(self):
-        with connect(self.folder / "demo.sqlite3", read_only=True) as db:
+        with connect(self.database, read_only=True) as db:
             return dict(
                 db.execute(
-                    "SELECT raw_text AS text, family AS context, site_id, service_date FROM cases WHERE case_id=1"
+                    """SELECT raw_text AS text, family AS context, site_id, service_date
+                       FROM cases WHERE case_id=?""",
+                    (self.state.added,),
                 ).fetchone()
             )
 
@@ -126,6 +148,8 @@ class Tour:
                 self.move(8, "feedback")
 
     def end(self, *, skip):
-        if self.step == 8 and (self.phase == "feedback" or skip):
+        if self.step == 8 and (
+            self.phase == "feedback" or skip or (self.restore and self.phase == "help")
+        ):
             self.progress.unlink(missing_ok=True)
         self.active = False
