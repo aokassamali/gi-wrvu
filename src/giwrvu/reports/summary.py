@@ -16,17 +16,32 @@ from giwrvu.engine.pay import (
     weekdays,
 )
 from giwrvu.engine.value import ZERO
-from giwrvu.reports.month import Month
+from giwrvu.reports.month import Case, Month
 
 TYPES = {
     "colon": ("Colonoscopy", "#12A594"),
     "egd": ("EGD", "#5B6FE0"),
     "ercp": ("ERCP", "#F0835A"),
     "eus": ("EUS", "#A565C4"),
+    "sig": ("Flex sig", "#1C2530"),
     "visits": ("Visits", "#C9930F"),
     "calls": ("Call weeks", "#D65A8A"),
     "other": ("Other", "#8A8F98"),
 }
+
+
+def type_key(family):
+    return family if family in TYPES else "other"
+
+
+def period_types(report):
+    # Include pending cases and work without a value, even with no colored bar.
+    present = {type_key(case.family) for case in report.rows}
+    if report.month.visit_count:
+        present.add("visits")
+    if report.weeks:
+        present.add("calls")
+    return {key: label for key, (label, _) in TYPES.items() if key in present}
 
 
 @dataclass
@@ -36,6 +51,7 @@ class Bar:
     parts: dict[str, Decimal]
     previous: Decimal
     rate: Decimal | None
+    other: list[Case]
 
     @property
     def total(self):
@@ -133,18 +149,22 @@ def _pace(span, contract, total, daily):
     )
 
 
-def charts(report: Month, span: Span, contract: Contract) -> Charts:
-    missing = any(len(day) == 7 for day, _, _ in report.credits)
+def charts(report: Month, span: Span, contract: Contract, selected=()) -> Charts:
+    missing = any(len(credit.day) == 7 for credit in report.credits)
     weekly = span.kind in ("month", "quarter") and not missing
     daily = defaultdict(Decimal)
     groups = defaultdict(lambda: defaultdict(Decimal))
+    cases = {
+        case.case_id: case for case in report.rows if type_key(case.family) == "other"
+    }
+    other = defaultdict(dict)
 
     def start(day):
         if weekly:
             return max(day - DAY * day.weekday(), span.first)
         return max(shift(day, 0), span.first)
 
-    for stamp, family, amount in report.credits:
+    for stamp, family, amount, case_id in report.credits:
         if amount is None:
             continue
         if len(stamp) == 7:
@@ -152,7 +172,15 @@ def charts(report: Month, span: Span, contract: Contract) -> Charts:
         else:
             day = date.fromisoformat(stamp)
         daily[day] += amount
-        groups[start(day)][family if family in TYPES else "other"] += amount
+        key = type_key(family)
+        if selected and key not in selected:
+            continue
+        bucket = start(day)
+        groups[bucket][key] += amount
+        if key == "other" and case_id in cases:
+            # Lines can post on different dates. Count a case once in each
+            # bar it contributes to, in the report's service-date order.
+            other[bucket][case_id] = cases[case_id]
 
     rate = contract.effective_rate
     bars = []
@@ -167,6 +195,7 @@ def charts(report: Month, span: Span, contract: Contract) -> Charts:
             {k: amounts[k] for k in TYPES if amounts.get(k)},
             running,
             rate,
+            list(other[first].values()),
         )
         running += bar.total
         bars.append(bar)

@@ -277,9 +277,17 @@ Use bordered buttons for actions throughout the app. Reserve underlined links fo
 
 **Summary.** Month, Quarter, 6 months and Year run from their first day through today. Arrows show previous periods in full. The contract year start month anchors quarters, halves and years. An optional start date and length in years add Contract, from the actual start through today or the end of the term. Before it starts, show the start date. Keep the date separate from the month that defines the contract year.
 
+Show the four totals first, then Pace to target and the bar chart. Put Hospital check and Call weeks side by side above Cases. Put Pay and More detail below Cases. Each of these four reports opens separately for the chosen period. Print keeps the existing breakdown and optional pay figures.
+
 The running total and dashed target start at zero. Stack credit by type in Monday to Sunday weeks clipped to the period for Month and Quarter, and by month for longer periods. Dollars use a single bar. Include dates saved to the month whenever the period covers that month. Place them at month end or the last included day, whichever comes first. Use monthly bars when any credit lacks a day. Offer to save full dates for new entries without changing previous dates. A year alone cannot identify a month.
 
-Use the same saved credit and hospital dates throughout. A split case counts once per period, with only the lines credited in it. Sort by the underlying date and display the month name, day if known, and year. Use commas in large counts and keep graph labels the size of their caption. Sort and filter the table, showing 50 more cases at a time. Review's Edit, Delete and Undo update the whole Summary in place. Pay, Hospital check, Call weeks and More detail open separately for the chosen period. Print keeps the existing breakdown and optional pay figures.
+**All case types** lists the types present in the period. The stack order is Colonoscopy, EGD, ERCP, EUS, Flex sig, Visits, Call weeks and Other. Flex sig uses dark ink (`#1C2530`). Other includes cases without a recognized type. Hovering over a bar or focusing it gives the breakdown, the number of Other cases and up to three dates and short note excerpts. Count a case once in each bar where it contributes.
+
+Choosing types rescales the bars and filters Cases. The totals and pace still cover the full period. Choosing All, every type or no types restores the full view. Keep the choice across navigation and edits, dropping types absent from a new period.
+
+Use the same saved credit and hospital dates throughout. A split case counts once per period, with only the lines credited in it. Sort by the underlying date and display the month name, day if known, and year. Use commas in large counts and keep graph labels the size of their caption.
+
+Cases has sortable Date, Case, Type, wRVUs and Status columns. On narrow screens show Type beside the case text. Show one page of 10 rows by default. Remember the choice of 10, 25, 50 or 100 locally. Changing sort, status, case types or row count returns to page one. Review's Edit, Delete and Undo update the whole Summary in place. Follow an edited case to its new page if it still matches the filters.
 
 Review uses a single 760px column. Keep the remaining count, confirmed month total, **Help** and any date and site selector in view. A closed row shows an arrow, her words, a question count or status and the wRVUs when known. Click anywhere on the row or press Enter to open it. Only one case opens at a time. Its top closes it. Use bordered controls, one dark main button and a keyboard and screen reader accessible layout down to 390px.
 

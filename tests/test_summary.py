@@ -14,7 +14,7 @@ from test_month import SAMPLE, log  # noqa: F401
 from test_web import client, form, project  # noqa: F401
 
 from giwrvu.contract import Contract, read_contract, save_contract
-from giwrvu.engine.pay import Span, target_for, weekdays
+from giwrvu.engine.pay import Span, rounded, target_for, weekdays
 from giwrvu.engine.visits import VisitInput, evaluate, load_visits
 from giwrvu.intake import connect
 from giwrvu.reports.month import month_report
@@ -199,6 +199,66 @@ def test_edges_of_period_all_sources_split_case_and_stacks(log, with_days):  # n
     feb, _ = summary(log, contract, "month", today, "2024-02")
     assert feb.month.cases == 2 and feb.month.case_count == 2
 
+    # A case without a type belongs in the bars where its lines posted.
+    db.execute("UPDATE cases SET family='' WHERE case_id=?", (split,))
+    report, _ = summary(log, contract, "quarter", today)
+    span = Span.select("quarter", contract, today)
+    other = charts(report, span, contract, ("other",))
+    assert [b.total for b in other.bars if b.total] == [1, 4]
+    assert [[c.case_id for c in b.other] for b in other.bars if b.other] == [
+        [split],
+        [split],
+    ]
+
+
+def test_type_filters_use_dated_credit_and_round_each_selection_once(log):  # noqa: F811
+    db, add, _, settings = log
+    contract = replace(
+        read_contract(db, settings),
+        start_date=date(2023, 5, 1),
+        length_years=2,
+        yearly_target=D(262),
+        rate_per_wrvu=D("3.25"),
+        incentive=D("0.02"),
+        hospital_weekly=D(8),
+    )
+    for day in ("2023-06-03", "2023-12-02", "2024-01-02", "2024-02-01", "2024-02-10"):
+        add(day)
+        add(day, "Flex sig")
+        add(day, "EGD")
+    add("2024-02-01", "Flex sig", status="draft")
+    db.execute("UPDATE case_lines SET wrvu_full='0.075'")
+    visit(db, contract, "2024-02-08")
+    db.execute("INSERT INTO call_weeks VALUES ('2024-02-12')")
+
+    for period in ("month", "quarter", "half", "year", "contract"):
+        report, whole = summary(log, contract, period)
+        span = Span.select(period, contract, TODAY)
+        assert set(whole.legend) == {"colon", "sig", "egd", "visits", "calls"}
+        for types in ((), ("sig",), ("colon", "sig"), ("visits", "calls")):
+            view = charts(report, span, contract, types)
+            assert view.pace == whole.pace and view.value == whole.value
+            assert set(view.legend) == set(types or whole.legend)
+            if not types:
+                expected = report.month.total
+            elif "visits" in types:
+                expected = report.month.visits + report.month.calls
+            else:
+                expected = sum(
+                    c.credit
+                    for c in report.rows
+                    if c.status == "confirmed" and c.family in types
+                )
+            assert sum(b.total for b in view.bars) == expected
+            assert view.peak == max(b.total for b in view.bars)
+            assert sum(b.display for b in view.bars) == rounded(expected)
+            assert sum(b.dollars for b in view.bars) == rounded(
+                expected * contract.effective_rate
+            )
+            for bar in view.bars:
+                assert sum(dict(bar.breakdown(False)).values()) == bar.display
+                assert sum(dict(bar.breakdown(True)).values()) == bar.dollars
+
 
 @pytest.fixture
 def web(client, monkeypatch):  # noqa: F811
@@ -271,8 +331,11 @@ def test_review_forms_refresh_summary_preserve_state_and_undo(web, project):  # 
     web.post("/add", data=dict(form("Colonoscopy"), service_date="2024-02-10"))
     with connect(project[1]) as db:
         db.execute("UPDATE cases SET status='confirmed'")
+    web.post(
+        "/add", data=dict(form("Flex sig"), context="sig", service_date="2024-02-10")
+    )
     web.post("/settings/contract", data={"yearly_target": "262", "rate_per_wrvu": "10"})
-    url = "/summary?period=year&sort=credit&order=asc&status=all&limit=100&edit=1"
+    url = "/summary?period=year&sort=credit&order=asc&status=all&limit=100&types=colon&edit=1"
     page = web.get(url, headers=HX)
     assert 'id="edit-1"' in page.text and 'id="summary"' in page.text
     assert "Saving changes takes this case out" in page.text
@@ -281,12 +344,13 @@ def test_review_forms_refresh_summary_preserve_state_and_undo(web, project):  # 
         action = unescape(
             re.search(rf'action="(/review/1/{operation}[^"]*)"', page.text)[1]
         )
+        assert "types=colon" in action
         response = web.post(action, data=data, headers=HX)
         assert response.is_success and 'id="summary"' in response.text
         assert (
             "sort=credit" in response.text
             and "order=asc" in response.text
-            and "limit=100" in response.text
+            and "rows=100" in response.text
         )
         return response
 
@@ -322,10 +386,9 @@ def test_review_forms_refresh_summary_preserve_state_and_undo(web, project):  # 
             for k in ["revision", "confirmation"]
         },
     )
-    assert (
-        deleted.context["report"].month.total == 0
-        and deleted.context["report"].rows == []
-    )
+    assert deleted.context["report"].month.total == 0
+    assert deleted.context["options"]["types"] == ""
+    assert [row.family for row in deleted.context["rows"]] == ["sig"]
 
 
 def test_year_with_1500_cases_is_one_pass_and_paged(web, project, monkeypatch):  # noqa: F811
@@ -381,11 +444,172 @@ def test_year_with_1500_cases_is_one_pass_and_paged(web, project, monkeypatch): 
     assert page.context["report"].month.total == 1000
     assert "Confirmed cases<strong>1,000</strong>" in page.text
     assert "Cases <span>1,500</span>" in page.text
-    assert page.text.count("data-case-row=") == 50 and "Show more" in page.text
+    assert page.text.count("data-case-row=") == 10 and "Show more" not in page.text
+    assert "Page 1 of 150" in page.text
     more = web.get(url + "&limit=100&sort=case&order=desc&status=review")
     assert more.text.count("data-case-row=") == 100 and "Shape 1497" in more.text
     assert "Shape 1499" not in more.text
     assert 'aria-sort="descending"' in more.text and "order=asc" in more.text
+
+
+def test_page_boundaries_at_each_row_size(web, project):  # noqa: F811
+    with connect(project[1]) as db:
+        previous = 0
+        for count in (0, 1, 10, 11, 101):
+            db.executemany(
+                """INSERT INTO cases
+                (service_date,site_id,family,raw_text,status,flag_level,release,credit_mode,details)
+                VALUES ('2024-02',1,'sig',?,'confirmed','clear','SAMPLE','full','[]')""",
+                [(f"Shape {i}",) for i in range(previous, count)],
+            )
+            db.commit()
+            previous = count
+            for size in (10, 25, 50, 100):
+                page = web.get(f"/summary?rows={size}&page=999&order=asc")
+                pages = (count + size - 1) // size
+                assert page.context["pages"] == pages
+                assert page.context["options"]["page"] == max(1, pages)
+                assert [c.case_id for c in page.context["rows"]] == list(
+                    range(max(0, pages - 1) * size + 1, count + 1)
+                )
+                if count:
+                    assert f"Page {pages} of {pages}" in page.text
+                else:
+                    assert "No cases in this selection" in page.text
+
+
+def test_rows_persist_locally_and_page_follows_filter_sort_and_edit(web, project):  # noqa: F811
+    web.post("/add", data=dict(form("Colonoscopy\n" * 12), service_date="2024-01-01"))
+    web.post(
+        "/add", data=dict(form("Flex sig"), context="sig", service_date="2024-02-02")
+    )
+    with connect(project[1]) as db:
+        db.execute("UPDATE cases SET status='confirmed' WHERE case_id <= 10")
+    url = "/summary?period=year&order=asc&types=colon"
+    page = web.get(url + "&page=2")
+    assert [c.case_id for c in page.context["rows"]] == [11, 12]
+    assert page.context["count"] == 12 and "Page 2 of 2" in page.text
+    assert "Page 1 of 1" in web.get(url + "&status=review&page=2").text
+    for link in re.findall(r'href="(/summary\?[^"]+?)#cases"', page.text):
+        assert "page=1" in link and "types=colon" in link
+    assert 'name="types" value="colon"' in page.text
+    assert page.context["options"]["rows"] == 10
+    assert "Page 1 of 2" in web.get(page.context["link"](sort="type")).text
+    edited = web.get(url + "&edit=1")
+    changed = web.post(
+        "/review/1/edit" + edited.context["return_query"],
+        data={
+            "revision": edited.context["card"]["revision"],
+            "site_id": "1",
+            "text": "Colonoscopy",
+            "intent": "save",
+            "service_date": "2024-02",
+        },
+        headers=HX,
+    )
+    assert "Page 2 of 2" in changed.text and 'id="edit-1"' in changed.text
+    assert [c.case_id for c in changed.context["rows"]] == [12, 1]
+    restored = web.post(
+        "/review/1/undo" + changed.context["undo_query"],
+        data={"undo": changed.context["undo"]["token"]},
+        headers=HX,
+    )
+    assert "Page 1 of 2" in restored.text and 'id="edit-1"' in restored.text
+    assert restored.context["options"]["types"] == "colon"
+    rows_url = page.context["link"]("rows")
+    larger = web.post(rows_url, data={"rows": "25"})
+    assert larger.context["count"] == 12 and "Page 1 of 1" in larger.text
+    assert larger.context["options"]["rows"] == 25
+    assert web.post(rows_url, data={"rows": "0"}).status_code == 400
+    root, path = project
+    with TestClient(create_app(path, root=root)) as restarted:
+        assert restarted.get("/summary").context["options"]["rows"] == 25
+        assert restarted.get("/summary?limit=150").context["options"]["rows"] == 100
+        assert restarted.get("/summary").context["options"]["rows"] == 25
+
+
+def test_filter_choices_navigation_and_period_cards(web, project):  # noqa: F811
+    for family, when in [
+        ("sig", "2024-01-05"),
+        ("colon", "2024-02-01"),
+        ("egd", "2024-02-02"),
+    ]:
+        web.post("/add", data=dict(form("token"), context=family, service_date=when))
+    with connect(project[1]) as db:
+        db.execute("UPDATE cases SET status='confirmed' WHERE family!='egd'")
+        db.execute("INSERT INTO call_weeks VALUES ('2024-02-01')")
+    web.post(
+        "/settings/contract",
+        data={"rate_per_wrvu": "3", "hospital_weekly": "8", "yearly_target": "262"},
+    )
+    url = "/summary?period=year"
+    page = web.get(url + "&types=colon&types=sig&types=unknown", headers=HX)
+    assert page.context["options"]["types"] == "colon,sig"
+    assert [r.family for r in page.context["rows"]] == ["colon", "sig"]
+    assert "Colonoscopy, Flex sig" in page.text and "unknown" not in page.text
+    assert set(page.context["view"].legend) == {"colon", "sig"}
+    assert page.context["view"].pace == web.get(url).context["view"].pace
+    assert 'value="egd"' in page.text and 'value="calls"' in page.text
+    assert page.context["report"].month.calls == 6
+    assert (
+        "1 week marked · 6.00 wRVUs" in page.text
+        and "No hospital report yet" in page.text
+    )
+    order = [
+        "summary-stats",
+        "Pace to target",
+        "credit-bars",
+        "Hospital check",
+        "Call weeks</h2>",
+        'id="cases"',
+        "/summary/pay",
+        "/summary/detail",
+    ]
+    positions = [page.text.index(label) for label in order]
+    assert positions == sorted(positions)
+    link = page.context["link"]
+    for options in ({"units": "dollars"}, {"sort": "type"}, {"status": "review"}):
+        assert web.get(link(**options)).context["options"]["types"] == "colon,sig"
+    assert web.get(link(period="month")).context["options"]["types"] == "colon"
+    assert web.get(url + "&types=unknown").context["options"]["types"] == ""
+    assert web.get(url + "&types=colon,egd,sig,calls").context["options"]["types"] == ""
+    assert web.get(url + "&types=sig&all_types=1").context["options"]["types"] == ""
+    assert "3 case types" in web.get(url + "&types=sig,colon,calls").text
+    calls = web.get(url + "&types=calls")
+    assert (
+        calls.context["rows"] == []
+        and sum(b.total for b in calls.context["view"].bars) == 6
+    )
+    back = web.get(link("hospital")).context["link"]()
+    assert web.get(back).context["options"]["types"] == "colon,sig"
+    web.post(link("hospital"), data={"month": "2024-01", "case_count": 1, "wrvu": "3"})
+    assert "3.00 wRVUs reported" in web.get(back).text
+
+
+def test_other_tooltip_counts_distinct_cases_and_escapes_notes(web, project):  # noqa: F811
+    web.post("/summary/dates")
+    for day in ("05", "08", "06", "07", "13"):
+        web.post(
+            "/add",
+            data=dict(
+                form("Colonoscopy | token | snare"), service_date=f"2024-02-{day}"
+            ),
+        )
+    with connect(project[1]) as db:
+        db.execute("""UPDATE cases SET family='', status='confirmed',
+                       raw_text='<tag> Shape ' || case_id || ' & another ' || printf('%060d',0) || ' tail'""")
+        db.execute("UPDATE cases SET family='unrecognized' WHERE case_id=5")
+    page = web.get("/summary")
+    tooltips = re.findall(r'role="tooltip">(.*?)</li>', page.text, re.DOTALL)
+    assert "4 cases" in tooltips[1] and "and 1 more" in tooltips[1]
+    assert re.findall(r"Shape (\d+)", tooltips[1]) == ["1", "3", "4"]
+    assert "Feb 5, 2024" in tooltips[1] and "&lt;tag&gt; Shape 1 &amp;" in tooltips[1]
+    assert "tail" not in tooltips[1] and "<tag>" not in page.text
+    assert "1 case" in tooltips[2] and "Shape 5" in tooltips[2]
+    assert not any(
+        "Shape" in attr
+        for attr in re.findall(r'(?:href|action|hx-get)="([^"]*)"', page.text)
+    )
 
 
 def test_detail_posts_stay_in_period_and_print_does_not_leak_money(web):
@@ -477,18 +701,81 @@ def test_bar_breakdowns_add_up_after_rounding(web, project):  # noqa: F811
             assert bars.count(amount) == 2  # Label and single-type breakdown.
 
 
+def test_type_dropdown_keyboard_mouse_and_small_screen(web):
+    from test_review_card import reading_page
+
+    for family in ("colon", "sig", "egd"):
+        web.post(
+            "/add", data=dict(form("Shape"), context=family, service_date="2024-02-02")
+        )
+    with reading_page(web) as page:
+        page.set_viewport_size({"width": 390, "height": 800})
+        page.goto("http://testserver/summary")
+        menu = page.locator("#case-types")
+        toggle = menu.locator("summary")
+        toggle.focus()
+        page.keyboard.press("Enter")
+        assert not menu.get_by_role("button", name="Show").is_visible()
+
+        def tick(name, expected, count):
+            box = menu.get_by_role("checkbox", name=name, exact=True)
+            box.press("Space")
+            page.wait_for_selector(
+                f'#summary:not(.htmx-settling) #case-types[open] summary:text-is("{expected}")'
+            )
+            assert box.evaluate("el => el === document.activeElement")
+            assert page.locator("[data-case-row]").count() == count
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert menu.get_by_label("All case types").is_checked() == (
+                expected == "All case types"
+            )
+
+        tick("Colonoscopy", "Colonoscopy", 1)
+        tick("Flex sig", "Colonoscopy, Flex sig", 2)
+        tick("EGD", "All case types", 3)
+        tick("Flex sig", "Flex sig", 1)
+        tick("Flex sig", "All case types", 3)
+        tick("EGD", "EGD", 1)
+        tick("All case types", "All case types", 3)
+        page.keyboard.press("Escape")
+        assert toggle.evaluate(
+            "el => el === document.activeElement && !el.parentElement.open"
+        )
+        toggle.click()
+        page.locator("#credit-bars h2").click()
+        assert not menu.evaluate("el => el.open")
+        page.get_by_label("Rows", exact=True).select_option("25")
+        page.wait_for_selector(
+            'select[name=rows] option[value="25"][selected]', state="attached"
+        )
+
+        # Exercise the plain GET with the initially checked All still present.
+        page.route("**/static/*.js", lambda route: route.fulfill(body=""))
+        page.goto("http://testserver/summary")
+        toggle.click()
+        menu.get_by_label("Flex sig").check()
+        menu.get_by_role("button", name="Show").click()
+        assert toggle.inner_text() == "Flex sig"
+        assert page.locator("[data-case-row]").count() == 1
+        toggle.click()
+        menu.get_by_label("All case types").check()
+        menu.get_by_role("button", name="Show").click()
+        assert toggle.inner_text() == "All case types"
+        assert page.locator("[data-case-row]").count() == 3
+
+
 @pytest.mark.parametrize("width", [390, 1280])
 def test_editor_focus_in_browser(web, project, width):  # noqa: F811
     """Optional Playwright check. The test client handles every request locally."""
     from test_review_card import reading_page
 
-    web.post("/add", data=dict(form("Colonoscopy\n" * 12), service_date="2024-02-02"))
+    web.post("/add", data=dict(form("Colonoscopy\n" * 12), service_date="2024-01-02"))
     with connect(project[1]) as db:
         db.execute("UPDATE cases SET status='confirmed'")
     web.post("/settings/contract", data={"yearly_target": "262", "rate_per_wrvu": "10"})
     with reading_page(web) as page:
         page.set_viewport_size({"width": width, "height": 800})
-        page.goto("http://testserver/summary?period=year&sort=case&order=asc")
+        page.goto("http://testserver/summary?period=year&sort=date&order=asc")
 
         def fits():
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -515,13 +802,15 @@ def test_editor_focus_in_browser(web, project, width):  # noqa: F811
 
         check("edit")
         page.locator("#case-9 [value=reset]").click()
-        page.wait_for_selector("#case-9 [name=reset]")
+        page.wait_for_selector("#case-9 [name=reset]", state="attached")
         check("edit")
-        page.locator("#case-9 input[name=service_date]").fill("2024-01")
+        page.locator("#case-9 input[name=service_date]").fill("2024-02")
         page.locator("#case-9 button[value=save]").click()
         check("saved")
+        assert "Page 2 of 2" in page.locator("#cases").inner_text()
         page.locator("[data-undo]").click()
         check("undo")
+        assert "Page 1 of 2" in page.locator("#cases").inner_text()
         page.locator("#case-9 .danger").first.click()
         check("delete")
         page.get_by_role("button", name="Keep it").click()

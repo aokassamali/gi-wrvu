@@ -39,9 +39,22 @@
       <p class="resolve check">Only the year was saved for {{ "{:,}".format(r.year_only) }} cases and {{ "{:,}".format(r.year_only_visits) }} visits. They cannot be assigned to a month.</p>
     {% endif %}
     {% include "summary_charts.html" %}
+    <div class="summary-reports">
+      <section class="ledger">
+        <h2>Hospital check</h2>
+        <p>{% if r.hospital.month %}{{ number(r.hospital.month.hospital_wrvu) }} wRVUs reported{% else %}No hospital report yet{% endif %}</p>
+        <a href="{{ link('hospital') }}">Open Hospital check</a>
+      </section>
+      <section class="ledger">
+        <h2>Call weeks</h2>
+        <p>{{ "{:,}".format(r.weeks|length) }} {{ "week" if r.weeks|length == 1 else "weeks" }} marked{% if r.weeks and r.month.calls is not none %} · {{ number(r.month.calls) }} wRVUs{% endif %}</p>
+        <a href="{{ link('weeks') }}">Open Call weeks</a>
+      </section>
+    </div>
     {% include "summary_cases.html" %}
     <div class="summary-links">
-      {% for key,label in sections.items() %}<a href="{{ link(key) }}">{{ label }}</a>{% endfor %}
+      <a href="{{ link('pay') }}">Pay</a>
+      <a href="{{ link('detail') }}">More detail</a>
     </div>
     <p class="subtle">{{ credit_basis }} · {{ "Full" if mode=="full" else "Modifier-adjusted" }} credit · {{ r.release }}</p>
   {% endif %}

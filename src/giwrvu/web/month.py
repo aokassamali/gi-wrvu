@@ -14,8 +14,8 @@ from giwrvu.intake import connect
 from giwrvu.reports.hospital import save_month
 from giwrvu.reports.hospital_lines import credit_dates
 from giwrvu.reports.month import month_report
-from giwrvu.reports.summary import charts
-from giwrvu.web.summary import SECTIONS, cases_table, navigation, state, url
+from giwrvu.reports.summary import charts, period_types
+from giwrvu.web.summary import ROW_SIZES, SECTIONS, cases_table, navigation, state, url
 
 
 def number(amount, signed=False):
@@ -46,6 +46,19 @@ def register_month(
         save_dates("day")
         return RedirectResponse(url(state(request.query_params)) + "#credit-bars", 303)
 
+    @app.post("/summary/rows")
+    def rows(request: Request, rows: Annotated[int, Form()]):
+        if rows not in ROW_SIZES:
+            return PlainTextResponse("Choose a listed number of rows.", 400)
+        with connect(database) as db:
+            db.execute(
+                "INSERT OR REPLACE INTO app_settings VALUES ('summary.rows', ?)",
+                (str(rows),),
+            )
+        return RedirectResponse(
+            url(state(request.query_params), rows=rows) + "#cases", 303
+        )
+
     def summary(
         request,
         section="",
@@ -59,7 +72,6 @@ def register_month(
         fields=None,
     ):
         args = request.query_params
-        options = state(args)
         today = browser_day or local_today()
         if practice:
             today = max(today, practice)
@@ -73,6 +85,7 @@ def register_month(
         )
         with reviewer.history.lock, connect(database, read_only=True) as db:
             db.execute("BEGIN")
+            options = state(args, db)
             available = releases(db)
             contract = read_contract(db, reviewer.settings, available=available)
             try:
@@ -85,6 +98,7 @@ def register_month(
             values = navigation(span, contract, today)
             if span.first > today:
                 template = "summary_content.html" if fragment else "summary.html"
+                options["types"] = ""
             else:
                 report = month_report(
                     db,
@@ -95,6 +109,12 @@ def register_month(
                     span=span,
                     available=available,
                 )
+                choices = period_types(report)
+                requested = options["types"].split(",")
+                selected_types = tuple(key for key in choices if key in requested)
+                if len(selected_types) == len(choices):
+                    selected_types = ()
+                options["types"] = ",".join(selected_types)
                 values.update(
                     report=report,
                     pending_badge=report.pending_badge,
@@ -112,13 +132,25 @@ def register_month(
                     )
                 else:
                     values.update(
+                        type_choices=choices,
+                        selected_types=selected_types,
+                        view=charts(report, span, contract, selected_types),
+                    )
+                    values.update(
                         cases_table(
-                            db, reviewer, contract, report, options, args, focus, move
+                            db,
+                            reviewer,
+                            contract,
+                            report,
+                            options,
+                            args,
+                            focus,
+                            move,
+                            selected_types,
                         )
                     )
                     if values["card"] and not values["card"].get("deletion"):
                         edit_fields(values["card"], edit, findings, query)
-                    values["view"] = charts(report, span, contract)
 
         return render(
             request,
