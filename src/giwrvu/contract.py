@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass, fields
+from datetime import date
 from decimal import Decimal
 
 from giwrvu.engine.value import MODES, ZERO
@@ -40,6 +41,19 @@ class Contract:
     start_month: int = 1
     visit_modifier: str = "B1"
     credit_uplift: bool = True
+    start_date: date | None = None
+    length_years: int | None = None
+    yearly_target: Decimal | None = None
+
+    @property
+    def effective_rate(self):
+        if self.rate_per_wrvu is not None:
+            return self.rate_per_wrvu * (1 + self.incentive)
+
+    @property
+    def break_even(self):
+        if self.effective_rate is not None and self.base_salary is not None:
+            return self.base_salary / self.effective_rate
 
 
 def releases(db):
@@ -75,6 +89,22 @@ def _parse(values, settings, available):
     start = values.get("start_month", "1")
     if not re.fullmatch(r"[1-9]|1[0-2]", start):
         raise ValueError("Choose the month the contract year starts.")
+    day = values.get("start_date")
+    try:
+        first = date.fromisoformat(day) if day else None
+        if first and (first.isoformat() != day or not 4 <= first.year <= 9998):
+            raise ValueError
+    except ValueError:
+        raise ValueError("Choose a valid contract start date.") from None
+    length = values.get("length_years")
+    if length:
+        if not first:
+            raise ValueError("Enter the contract start date to use a contract length.")
+        if not re.fullmatch(r"[1-9][0-9]?", length) or first.year + int(length) > 9999:
+            raise ValueError("Enter a contract length of 1 to 99 whole years.")
+    target = _number(values.get("yearly_target"))
+    if target == ZERO:
+        raise ValueError("Enter a positive yearly target or leave it blank.")
     mode = values.get("credit_mode", settings.credit_mode)
     if mode not in MODES:
         raise ValueError("Choose a credit mode.")
@@ -98,6 +128,9 @@ def _parse(values, settings, available):
         benchmark_weekly=_number(values.get("benchmark_weekly")),
         hospital_weekly=_number(values.get("hospital_weekly")),
         start_month=int(start),
+        start_date=first,
+        length_years=int(length) if length else None,
+        yearly_target=target,
         credit_mode=mode,
         fee_schedule_release=values.get("fee_schedule_release", default),
     )
@@ -112,8 +145,10 @@ def _stored(db):
     }
 
 
-def read_contract(db, settings: Settings) -> Contract:
-    return _parse(_stored(db), settings, releases(db))
+def read_contract(db, settings: Settings, *, available=None) -> Contract:
+    return _parse(
+        _stored(db), settings, releases(db) if available is None else available
+    )
 
 
 def save_contract(db, settings: Settings, form) -> Contract:
@@ -151,7 +186,7 @@ def change_week(db, start, operation):
     """Check both sides of a seven-day interval under the same write lock."""
     db.execute("BEGIN IMMEDIATE")
     if operation == "remove":
-        db.execute("DELETE FROM call_weeks WHERE week_start=?", (start.isoformat(),))
+        db.execute("DELETE FROM call_weeks WHERE week_start=?", (str(start),))
     elif operation == "add":
         day = start.isoformat()
         if db.execute(

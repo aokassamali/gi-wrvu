@@ -117,7 +117,7 @@ def test_navigation_headers_empty_state_and_local_assets(client):
     for label in (
         "Add cases",
         "Review",
-        "Month",
+        "Summary",
         "Credentials",
         "ERCP",
         "EUS",
@@ -1415,7 +1415,7 @@ def test_daily_navigation_compact_review_and_last_used_choices(client, project):
     page = client.get("/add").text
     assert "GI wRVU tracker" not in page and "GI Log" in page
     daily, extra = page.split("<summary>More</summary>")
-    assert all(f'href="/{item}"' in daily for item in ("add", "review", "month"))
+    assert all(f'href="/{item}"' in daily for item in ("add", "review", "summary"))
     more = ["visits", "credentials", "guide", "settings", "accuracy"]
     positions = [extra.index(f'href="/{item}"') for item in more]
     assert positions == sorted(positions)

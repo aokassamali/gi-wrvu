@@ -3,6 +3,9 @@
 {% set r = report %}
 {% set p = r.period %}
 {% set pay = r.pay %}
+{% set detail = not summary or section=="detail" or printing %}
+{% set period_name = "Period" if summary else "Month" %}
+{% set this_period = "this period" if summary else "this month" %}
 {% set pending_count = r.drafts|length + r.later|length %}
 {% macro ref(item) -%}
   {% if printing %}#{{ item.case_id }}{% else %}<a href="/review?case_id={{ item.case_id }}#case-{{ item.case_id }}">#{{ item.case_id }}</a>{% endif %}
@@ -16,13 +19,17 @@
         <span>{{ procedures.get(item.family, 'Other') }}</span>
         <strong>{{ number(item.credit) }} wRVUs{% if item.missing %} · {{ item.missing }} unvalued{% endif %}</strong>
       </div>
-    {% else %}<p class="subtle">None this month</p>{% endfor %}
+    {% else %}<p class="subtle">None {{ this_period }}</p>{% endfor %}
   </div>
 {% endmacro %}
 <div class="month-page">
   <div class="bar">
-    <h1>{{ p.month.strftime('%B %Y') }}{% if printing %} · Procedure summary{% if demo %} · Demo{% endif %}{% endif %}</h1>
-    {% if not printing %}
+    {% if summary and not printing %}<a href="{{ link() }}">Back to Summary</a>{% endif %}
+    <h1>{% if summary and not printing %}{{ sections[section] }} · {% endif %}{{ dates if summary else p.month.strftime('%B %Y') }}{% if printing %} · Procedure summary{% if demo %} · Demo{% endif %}{% endif %}</h1>
+    {% if summary and not printing %}
+      <span class="spacer"></span>
+      <a href="{{ link('print') }}">Print summary</a>
+    {% elif not printing %}
       <form action="/month" class="month-picker">
         <a href="/month?month={{ before }}" aria-label="Previous month">‹</a>
         <input aria-label="Month" name="month" type="month" value="{{ month }}" required>
@@ -38,14 +45,15 @@
   {% if r.year_only %}<p class="resolve check">{{ r.year_only }} cases have only a year recorded. They cannot be assigned to a month.</p>{% endif %}
 
   {% if r.year_only_visits %}<p class="resolve check">{{ r.year_only_visits }} visits have only a year recorded. They cannot be assigned to a month.</p>{% endif %}
+  {% if detail or section=="pay" %}
   <section class="summary-grid">
     <div class="ledger">
       <h2>Work credit <span>wRVUs</span></h2>
       <table class="numbers">
-        <thead><tr><th>Source</th><th>Month</th><th>Year to date</th></tr></thead>
+        <thead><tr><th>Source</th><th>{{ period_name }}</th><th>Year to date</th></tr></thead>
         <tbody>
-          <tr><th>Confirmed cases <small>{{ r.month.case_count }} this month · {{ r.ytd.case_count }} YTD</small></th><td>{{ number(r.month.cases) }}</td><td>{{ number(r.ytd.cases) }}</td></tr>
-          <tr><th>Visits <small>{{ r.month.visit_count }} this month · {{ r.ytd.visit_count }} YTD</small></th><td>{{ number(r.month.visits) }}</td><td>{{ number(r.ytd.visits) }}</td></tr>
+          <tr><th>Confirmed cases <small>{{ r.month.case_count }} {{ this_period }} · {{ r.ytd.case_count }} YTD</small></th><td>{{ number(r.month.cases) }}</td><td>{{ number(r.ytd.cases) }}</td></tr>
+          <tr><th>Visits <small>{{ r.month.visit_count }} {{ this_period }} · {{ r.ytd.visit_count }} YTD</small></th><td>{{ number(r.month.visits) }}</td><td>{{ number(r.ytd.visits) }}</td></tr>
           <tr class="uplift"><th>Visit uplift <small>{{ "Included above" if credit_uplift else "Excluded from credit" }}</small></th><td>{{ number(r.month.uplift) }}</td><td>{{ number(r.ytd.uplift) }}</td></tr>
           <tr><th>Call weeks <small>{{ r.call_source }}</small></th><td>{{ number(r.month.calls) }}</td><td>{{ number(r.ytd.calls) }}</td></tr>
           <tr class="sum"><th>Total <small>{{ credit_basis }}</small></th><td>{{ number(r.month.total) }}</td><td>{{ number(r.ytd.total) }}</td></tr>
@@ -62,7 +70,7 @@
           {% endfor %}
         </tr></thead>
         <tbody>
-          {% for label, item in [('Month',r.month),('Year to date',r.ytd)] %}
+          {% for label, item in [(period_name,r.month),('Year to date',r.ytd)] %}
           <tr><th>{{ label }}</th>
             {% for key in ['full','modifier_adjusted'] %}<td{% if key == mode %} class="chosen"{% endif %}>{{ number(item[key]) }}</td>{% endfor %}
           </tr>
@@ -72,9 +80,11 @@
       <p class="subtle">Both totals use the same call-week credit.</p>
     </div>
   </section>
+  {% endif %}
   {% if r.ytd.calls is none or r.month.calls is none %}
     <p class="resolve check">Enter a weekly average or benchmark in {% if printing %}Settings{% else %}<a href="/settings#contract">Settings</a>{% endif %} to complete the totals.</p>
   {% endif %}
+  {% if not summary or section=="hospital" or printing %}
   {% if hospital_basis and not printing %}
     <section class="ledger">
       <h2>Credit dates <span>{{ credit_basis }}</span></h2>
@@ -101,7 +111,8 @@
     <p class="subtle asof">{{ r.fallback_lines|length }} credited by service date because the hospital date is missing · Date conflicts {{ r.date_conflicts|length }}</p>
   {% endif %}
   {% include "hospital_month.html" %}
-  {% if not printing %}
+  {% endif %}
+  {% if not printing and (not summary or section=="pay") %}
     {% if pay %}
     <section class="summary-grid">
       <div class="ledger">
@@ -109,7 +120,7 @@
         <table class="numbers">
           <thead><tr><th>Period</th><th>Line</th><th>Gap</th></tr></thead>
           <tbody>
-          {% for label, target, gap in [('Month',pay.month_line,pay.month_gap), ('Year to date',pay.ytd_line,pay.ytd_gap), ('Full year',pay.year_line,pay.year_gap)] %}
+          {% for label, target, gap in [(period_name,pay.month_line,pay.month_gap), ('Year to date',pay.ytd_line,pay.ytd_gap), ('Full year',pay.year_line,pay.year_gap)] %}
             <tr><th>{{ label }}</th><td>{{ number(target) }}</td><td>{{ number(gap,True) }}</td></tr>
           {% endfor %}
           </tbody>
@@ -118,39 +129,46 @@
       </div>
       <div class="ledger">
         <h2>Performance pay</h2>
-        <div class="ledger-row">This month <strong>{% if pay.performance_month is not none %}${{ number(pay.performance_month) }}{% else %}—{% endif %}</strong></div>
+        <div class="ledger-row">{{ this_period|capitalize }} <strong>{% if pay.performance_month is not none %}${{ number(pay.performance_month) }}{% else %}—{% endif %}</strong></div>
         <div class="ledger-row">Year to date <strong>{% if pay.performance_ytd is not none %}${{ number(pay.performance_ytd) }}{% else %}—{% endif %}</strong></div>
         <div class="ledger-row sum">Projected payout <span class="estimate">Estimate</span><strong>{% if pay.projected_payout is not none %}${{ number(pay.projected_payout) }}{% else %}—{% endif %}</strong></div>
-        <p class="subtle">At the current daily pace through the end of the contract year, after base salary.</p>
+        <p class="subtle">At the current weekday pace through the end of the contract year, after base salary.</p>
       </div>
     </section>
     {% else %}
       <p class="setup">Pay figures need the rate per wRVU and base salary in <a href="/settings#contract">Contract settings</a>.</p>
     {% endif %}
+  {% endif %}
+  {% if not printing and (not summary or section=="weeks") %}
     <section class="ledger weeks" id="call-weeks">
       <div>
-        <h2>Call weeks <span>{{ r.weeks|length }} this month</span></h2>
-        <p class="subtle">{{ r.call_source }} · {{ number(r.per_week) }} wRVUs per week · Credited by start date</p>
+        <h2>Call weeks <span>{{ r.weeks|length }} {{ this_period }}</span></h2>
+        {% for start, (source, amount) in r.call_rates.items() %}
+          <p class="subtle">{% if r.call_rates|length > 1 %}Year from {{ start }} · {% endif %}{{ source }} · {{ number(amount) }} wRVUs per week · Credited by start date</p>
+        {% endfor %}
       </div>
-      <form method="post" action="/month/weeks">
-        <label>Week starts <input type="date" name="week_start" value="{{ month }}-01" required></label>
+      <form method="post" action="{{ link('weeks') if summary else '/month/weeks' }}">
+        <label>Week starts <input type="date" name="week_start" value="{{ span.first if summary else month ~ '-01' }}" required></label>
         <button name="operation" value="add">Add week</button>
       </form>
       {% for start in r.weeks %}
-        <form method="post" action="/month/weeks" class="week">
+        <form method="post" action="{{ link('weeks') if summary else '/month/weeks' }}" class="week">
           <input type="hidden" name="week_start" value="{{ start }}">
           {{ start }} <button class="small" name="operation" value="remove" aria-label="Remove week starting {{ start }}">Remove</button>
         </form>
       {% endfor %}
     </section>
+  {% endif %}
+  {% if detail %}
+  {% if not printing %}
     <h2 class="group">Pending work · {{ pending_count }}</h2>
     <p class="subtle">Provisional wRVUs are excluded from all totals.</p>
     <div class="summary-grid">{{ pending_group('Draft',r.drafts) }}{{ pending_group('Review later',r.later) }}</div>
 
     <h2 class="group">Monthly review</h2>
-    <div class="trend" aria-label="Four months of total credit">
+    <div class="trend" aria-label="Monthly total credit">
       {% for m,total in r.trend %}
-        <a href="/month?month={{ m.isoformat()[:7] }}"{% if loop.last %} aria-current="date"{% endif %}>
+        <a href="{{ link('detail',period='month',month=m.isoformat()[:7]) if summary else '/month?month=' ~ m.isoformat()[:7] }}"{% if loop.last %} aria-current="date"{% endif %}>
           {{ m.strftime('%b %Y') }} <strong>{{ number(total) }}</strong> wRVUs
         </a>
       {% endfor %}
@@ -167,7 +185,7 @@
         </tr></thead>
         {% for group in r.by_type %}
         <tbody>
-          {% for label, item in [('This month',group.current),('Prior 3 avg',group.previous),('Difference',group.change)] %}
+          {% for label, item in [(this_period|capitalize,group.current),('Prior 3 avg',group.previous),('Difference',group.change)] %}
           <tr>
             {% if loop.first %}<th scope="rowgroup" rowspan="3">{{ {'office':'Office visits','hospital':'Hospital visits'}.get(group.family,procedures.get(group.family,'Other')) }}</th>{% endif %}
             <th>{{ label }}</th>
@@ -181,8 +199,8 @@
         {% endfor %}
       </table>
     </div>
-    <p class="subtle">Share uses total monthly wRVUs. Changes in share are percentage points (pp). Hourly credit uses timed cases and visits only.</p>
-    {% else %}<p class="subtle">No confirmed cases in these four months.</p>{% endif %}
+    <p class="subtle">Share uses total wRVUs for the period. Changes in share are percentage points (pp). Hourly credit uses timed cases and visits only.</p>
+    {% else %}<p class="subtle">No confirmed cases in the comparison.</p>{% endif %}
   </section>
 
   <section class="ledger">
@@ -202,7 +220,7 @@
           </tbody>
         </table>
       </div>
-    {% else %}<p class="subtle">No unlisted lines this month.</p>{% endif %}
+    {% else %}<p class="subtle">No unlisted lines {{ this_period }}.</p>{% endif %}
     {% if r.unlisted|selectattr('using_agreed')|list %}
       <div class="ledger-row sum">Confirmed credit from agreed values <strong>{{ number(r.agreed_credited) }} wRVUs</strong></div>
     {% endif %}
@@ -218,7 +236,7 @@
     {% endfor %}
     {% for item in r.unvalued %}
       <div class="ledger-row">{{ ref(item) }} {{ item.status|replace('_',' ') }} <strong>{{ item.code }}</strong></div>
-    {% else %}{% if not r.unvalued_visits %}<p class="subtle">None this month</p>{% endif %}{% endfor %}
+    {% else %}{% if not r.unvalued_visits %}<p class="subtle">None {{ this_period }}</p>{% endif %}{% endfor %}
     <div class="ledger-row">Cases still unconfirmed <strong>{{ pending_count }}</strong></div>
   </section>
   {% endif %}
@@ -256,8 +274,9 @@
         <tr><td>{{ item.code }}{% if item.using_agreed %}<small>includes agreed value</small>{% endif %}</td><td>{{ item.count }}</td><td>{{ item.units }}</td><td>{{ number(item.credit) }}</td></tr>
       {% endfor %}</tbody>
     </table>
-    {% else %}<p class="subtle">No confirmed codes this month.</p>{% endif %}
+    {% else %}<p class="subtle">No confirmed codes {{ this_period }}.</p>{% endif %}
   </section>
+  {% endif %}
   {% endif %}
 </div>
 {% endblock %}

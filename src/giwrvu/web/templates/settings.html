@@ -76,10 +76,21 @@
           {% for n in range(1,13) %}<option value="{{ n }}"{% if contract.start_month == n %} selected{% endif %}>{{ month_names[n] }}</option>{% endfor %}
         </select>
       </label>
+      <label>Contract start date (optional)
+        <input type="date" name="start_date" value="{{ contract.start_date or '' }}">
+        <small class="subtle">The actual first day can differ from the start of the contract year.</small>
+      </label>
+      <label>Contract length in years (optional)
+        <input type="number" min="1" max="99" name="length_years" value="{{ contract.length_years or '' }}">
+      </label>
+      <label>Yearly wRVU target (optional)
+        <input type="number" min="0" step="any" name="yearly_target" value="{{ contract.yearly_target or '' }}">
+        <small class="subtle">Use the number in your contract, or the average your hospital compares you with.</small>
+      </label>
     </div>
     <p class="subtle">Call credit uses the hospital average first. Leave it blank to estimate from a full prior contract year in your log or, if incomplete, the benchmark.</p>
     <div class="form-end">
-      <span class="subtle">Saved in this local log only. Leave rate or salary blank to hide pay.</span>
+      <span class="subtle">Saved in this local log only. Add a rate for value and a salary for break-even.</span>
       {% if saved == "contract" %}<span role="status">Contract saved</span>{% endif %}
       <button class="primary">Save contract</button>
     </div>

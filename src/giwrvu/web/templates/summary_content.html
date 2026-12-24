@@ -1,0 +1,48 @@
+{% if partial %}<span id="pending" class="count" hx-swap-oob="true" aria-label="{{ pending }} flagged cases">{{ pending or '' }}</span>{% endif %}
+<div id="summary" data-move="{{ move }}" data-focus="{{ focus or '' }}">
+  <div class="summary-heading">
+    <h1>Summary</h1>
+    <div class="choices" role="group" aria-label="Period">
+      {% for key,name in periods.items() %}
+        <a href="{{ link(period=key,month='') }}"{% if key==span.kind %} aria-current="true"{% endif %}>{{ name }}</a>
+      {% endfor %}
+    </div>
+  </div>
+  {% if starts %}
+    <div class="ledger"><h2>Starts on {{ starts }}</h2></div>
+  {% else %}
+    <div class="period-heading">
+      {% if span.kind!="contract" %}
+        {% if before %}<a href="{{ link(month=before) }}" aria-label="Previous period">‹</a>{% endif %}
+      {% endif %}
+      <h2>{{ dates }}<small>{{ span.label }}</small></h2>
+      {% if span.kind!="contract" %}
+        {% if after %}<a href="{{ link(month=after) }}" aria-label="Next period">›</a>
+        {% else %}<button disabled aria-label="Next period">›</button>{% endif %}
+      {% endif %}
+    </div>
+    {% set r=report %}
+    <div class="summary-stats">
+      <div>wRVUs<strong>{{ number(r.month.total) }}</strong></div>
+      <div>Value at your rate
+        {% if contract.rate_per_wrvu is none %}<a href="/settings#contract">Add your rate</a>
+        {% else %}<strong>{% if view.value is not none %}${{ number(view.value) }}{% else %}—{% endif %}</strong><small>Before deductions and taxes</small>{% endif %}
+      </div>
+      <div>Confirmed cases<strong>{{ r.month.case_count }}</strong></div>
+      <div>Still to review<strong>{{ r.drafts|length+r.later|length }}</strong></div>
+    </div>
+    {% if r.month.calls is none %}
+      <p class="resolve check">Call credit is missing. Add a weekly average or benchmark to complete the total. <a href="/settings#contract">Contract settings</a></p>
+    {% endif %}
+    {% if not loaded %}<p class="resolve">Fee schedule unavailable. Credit may be incomplete.</p>{% endif %}
+    {% if r.year_only or r.year_only_visits %}
+      <p class="resolve check">Only the year was saved for {{ r.year_only }} cases and {{ r.year_only_visits }} visits. They cannot be assigned to a month.</p>
+    {% endif %}
+    {% include "summary_charts.html" %}
+    {% include "summary_cases.html" %}
+    <div class="summary-links">
+      {% for key,label in sections.items() %}<a href="{{ link(key) }}">{{ label }}</a>{% endfor %}
+    </div>
+    <p class="subtle">{{ credit_basis }} · {{ "Full" if mode=="full" else "Modifier-adjusted" }} credit · {{ r.release }}</p>
+  {% endif %}
+</div>

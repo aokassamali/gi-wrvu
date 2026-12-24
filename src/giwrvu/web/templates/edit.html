@@ -1,6 +1,6 @@
 {% set form = card.form|default({}) %}
-<form class="editor" id="edit-{{ card.id }}" method="post" action="/review/{{ card.id }}/edit"
-      hx-post="/review/{{ card.id }}/edit" hx-target="#queue" hx-swap="outerHTML"
+<form class="editor" id="edit-{{ card.id }}" method="post" action="/review/{{ card.id }}/edit{{ return_query }}"
+      hx-post="/review/{{ card.id }}/edit{{ return_query }}" hx-target="{{ '#summary' if summary else '#queue' }}" hx-swap="outerHTML"
       autocomplete="off" aria-label="Edit case {{ card.number }}"{% if not card.editing %} hidden{% endif %}>
   <input type="submit" name="intent" value="save" hidden>
   <input type="hidden" name="revision" value="{{ form.get('revision', card.revision) }}">

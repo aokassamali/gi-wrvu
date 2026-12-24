@@ -15,8 +15,9 @@ from giwrvu.reports.hospital_lines import discrepancies
 from giwrvu.web.month import number
 
 
-def register_hospital(app, database, settings, render):
+def register_hospital(app, database, current_settings, render):
     def show(request, period, imported=None):
+        settings = current_settings()
         with connect(database, read_only=True) as db:
             db.execute("BEGIN")
             periods = [
@@ -75,7 +76,9 @@ def register_hospital(app, database, settings, render):
             return PlainTextResponse("Choose the columns before importing.", 400)
         try:
             with connect(database) as db:
-                result = import_lines(db, text, mapping, settings.date_precision)
+                result = import_lines(
+                    db, text, mapping, current_settings().date_precision
+                )
         except ValueError as exc:
             return PlainTextResponse(str(exc), 400)
         return show(request, result.periods[-1], result)

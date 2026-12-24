@@ -1,0 +1,70 @@
+{% from "forms.html" import heading, about, targets with context %}
+<section class="ledger case-table" id="cases" aria-labelledby="cases-title">
+  <div class="case-tools">
+    <h2 id="cases-title" tabindex="-1">Cases <span>{{ count }}</span></h2>
+    <div class="choices" role="group" aria-label="Filter cases">
+      {% for key,label in filters.items() %}
+        <a href="{{ link(status=key,limit=50) }}#cases"{% if options.status==key %} aria-current="true"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </div>
+    {% if undo %}
+      {% set undo_url = '/review/' ~ undo.id ~ '/undo' ~ undo_query %}
+      <form class="undo" method="post" action="{{ undo_url }}" hx-post="{{ undo_url }}" hx-target="#summary" hx-swap="outerHTML">
+        <input type="hidden" name="undo" value="{{ undo.token }}">
+        <span>{{ undo.message }}</span><button data-undo>Undo</button>
+      </form>
+    {% endif %}
+    {% if error and not card %}<p role="alert" tabindex="-1">{{ error }}</p>{% endif %}
+    {% if move=="deleted" and not error %}<span role="status">Case deleted.</span>
+    {% elif move=="saved" and not card %}<span role="status">Saved. This case is outside the current selection.</span>{% endif %}
+  </div>
+  {% if hospital_basis %}<p class="subtle">Date shows when you did the work. wRVUs show only credit in this period by {{ credit_basis|lower }}.</p>{% endif %}
+  <form id="case-action" action="/summary" method="get" hx-get="/summary" hx-target="#summary" hx-swap="outerHTML">
+    {% for name,value in options.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  </form>
+  {# Keep table semantics when the narrow layout places the case on its own line. #}
+  <table role="table" aria-label="Cases in this period">
+    <thead role="rowgroup"><tr role="row">
+      {% for key,label in columns.items() %}
+        {% set sorted=options.sort==key %}
+        <th role="columnheader" scope="col"{% if sorted %} aria-sort="{{ 'ascending' if options.order=='asc' else 'descending' }}"{% endif %}>
+          <a href="{{ link(sort=key,order='desc' if sorted and options.order=='asc' else 'asc') }}#cases">{{ label }}{% if sorted %}<span aria-hidden="true">{{ '↑' if options.order=='asc' else '↓' }}</span>{% endif %}</a>
+        </th>
+      {% endfor %}
+      <th role="columnheader" scope="col"><span class="visually-hidden">Actions</span></th>
+    </tr></thead>
+    <tbody role="rowgroup">
+    {% for item in rows %}
+      {% set opened = card and card.id==item.case_id %}
+      <tr role="row" id="row-{{ item.case_id }}" data-case-row="{{ item.case_id }}">
+        <td role="cell">{{ item.service_date }}</td>
+        <td role="cell">{{ item.raw }}</td>
+        <td role="cell">{{ number(item.credit) }}{% if item.status!="confirmed" %}<small>Provisional</small>{% endif %}{% if item.missing %}<small>{{ item.missing }} unvalued</small>{% endif %}</td>
+        <td role="cell">{{ statuses[item.status] }}</td>
+        <td role="cell"><button type="submit" form="case-action" name="edit" value="{{ item.case_id }}"
+               aria-expanded="{{ 'true' if opened else 'false' }}" aria-label="Edit case {{ item.case_id }}">Edit</button></td>
+      </tr>
+      {% if opened %}
+        <tr role="row" class="open-editor"><td role="cell" colspan="5">
+          <section class="card" id="case-{{ card.id }}" tabindex="-1" aria-label="Case {{ card.id }}">
+            {% if error %}<p role="alert" tabindex="-1">{{ error }}</p>{% endif %}
+            {% if card.deletion %}
+              {% include "delete_case.html" %}
+            {% else %}
+              {% set editable = card.status!="confirmed" %}
+              <div class="table-actions">
+                <a href="/review?case_id={{ card.id }}&amp;move=open#case-{{ card.id }}">Open in Review</a>
+                <button type="submit" form="case-action" name="delete" value="{{ card.id }}" class="danger">Delete</button>
+              </div>
+              {% include "edit.html" %}
+            {% endif %}
+          </section>
+        </td></tr>
+      {% endif %}
+    {% else %}
+      <tr role="row"><td role="cell" colspan="5">No cases in this selection.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if more %}<a class="show-more" href="{{ link(limit=options.limit+50) }}#row-{{ more }}">Show more</a>{% endif %}
+</section>

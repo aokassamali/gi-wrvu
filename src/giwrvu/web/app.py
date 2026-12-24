@@ -56,6 +56,7 @@ from giwrvu.web.review import (
     preview_cards,
     review_page,
     step_message,
+    undo_info,
 )
 from giwrvu.web.visits import register_visits
 from giwrvu.web.wording import FLAGS, MODIFIER_NAMES, UNKNOWN, Picker, Prompts
@@ -105,7 +106,7 @@ def create_app(
         if demo
         else load_settings(root, data=desktop.store.data if desktop else None)
     )
-    if desktop and not demo:
+    if not demo:
         with connect(database) as db:
             prefs = dict(
                 db.execute(
@@ -116,7 +117,8 @@ def create_app(
             settings,
             date_precision=prefs.get("desktop.precision", settings.date_precision),
         )
-        reader_timeout = int(prefs.get("desktop.timeout", reader_timeout))
+        if desktop:
+            reader_timeout = int(prefs.get("desktop.timeout", reader_timeout))
     catalog = load_catalog(root / "catalog")
     reviewer = Review(database, catalog, settings, usage_log=usage_log)
     if tour:
@@ -226,14 +228,18 @@ def create_app(
             active.opened(request.url.path, values)
         with connect(database) as db:
             release = (
-                read_contract(db, settings).fee_schedule_release
+                (
+                    values.get("contract") or read_contract(db, settings)
+                ).fee_schedule_release
                 if demo
                 else settings.fee_schedule_release
             )
             due = due_count(db, datetime.now(UTC).astimezone().date())
-            pending = db.execute(
-                "SELECT count(*) FROM cases WHERE status!='confirmed' AND flag_level!='clear'"
-            ).fetchone()[0]
+            pending = values.pop("pending_badge", None)
+            if pending is None:
+                pending = db.execute(
+                    "SELECT count(*) FROM cases WHERE status!='confirmed' AND flag_level!='clear'"
+                ).fetchone()[0]
         full_page = (
             desktop
             and request.method == "GET"
@@ -245,6 +251,7 @@ def create_app(
                 "add.html",
                 "review.html",
                 "month.html",
+                "summary.html",
                 "visits.html",
                 "credentials.html",
                 "guide_page.html",
@@ -442,6 +449,24 @@ def create_app(
             return Response(headers={"HX-Redirect": target})
         return RedirectResponse(target, 303)
 
+    def edit_fields(card, edit, findings, query):
+        if edit is not None:
+            card["form"] = edit
+            card["findings"] = findings
+            card["warning_parts"] = _warning_parts(edit.get("text", ""), findings)
+            card["additions"] = [
+                (
+                    value,
+                    catalog.actions[value[7:]][0].label
+                    if value.startswith("action:") and value[7:] in catalog.actions
+                    else value[5:],
+                )
+                for value in edit["addition"]
+            ]
+        if query is not None:
+            card["matches"] = picker.matches(query, card["context"])
+            card["query"] = query
+
     def queue(
         request,
         case_id,
@@ -454,50 +479,31 @@ def create_app(
         findings=(),
         deletion=None,
     ):
+        if request.query_params.get("summary") == "1":
+            return summary(
+                request,
+                focus=case_id,
+                move=move,
+                edit=edit,
+                findings=findings,
+                query=query,
+                error=error,
+            )
         partial = request.headers.get("HX-Request") == "true"
         with reviewer.history.lock, connect(database) as db:
             db.execute("BEGIN")
             snapshot = review_page(
                 db, case_id, catalog, contract=read_contract(db, settings)
             )
-            undo = None
-            if step := reviewer.history.available(db):
-                message = step.message
-                if step.operation == "confirm_clear":
-                    count = len(step.before)
-                    message = f"{count} case{'s' if count != 1 else ''} confirmed"
-                undo = {
-                    "id": step.key,
-                    "token": step.token,
-                    "message": message
-                    if message.endswith("?")
-                    else message.rstrip(".") + ".",
-                }
+            step = reviewer.history.available(db)
+            undo = undo_info(step)
             for card in snapshot["cards"]:
                 card["checklist"] = prompts.checklist(card["asked"])
                 if card["id"] == focus:
                     card["editing"] = move.partition("-")[0] in {"edit", "modifier"}
                     card["deletion"] = deletion
                     focus_change(card, move, step)
-                    if edit is not None:
-                        card["form"] = edit
-                        card["findings"] = findings
-                        card["warning_parts"] = _warning_parts(
-                            edit.get("text", ""), findings
-                        )
-                        card["additions"] = [
-                            (
-                                value,
-                                catalog.actions[value[7:]][0].label
-                                if value.startswith("action:")
-                                and value[7:] in catalog.actions
-                                else value[5:],
-                            )
-                            for value in edit["addition"]
-                        ]
-                    if query is not None:
-                        card["matches"] = picker.matches(query, card["context"])
-                        card["query"] = query
+                    edit_fields(card, edit, findings, query)
         cards = snapshot["cards"]
         next_id = next(
             (
@@ -880,16 +886,28 @@ def create_app(
 
     @app.post("/review/{case_id}/delete")
     def delete_case(
-        case_id: int, revision: str = Form(""), confirmation: str = Form("")
+        request: Request,
+        case_id: int,
+        revision: str = Form(""),
+        confirmation: str = Form(""),
     ):
         try:
             reviewer.delete(case_id, int(revision), confirmation)
         except ReviewError as exc:
-            return PlainTextResponse(str(exc), 409)
+            error = str(exc)
         except (ValueError, OverflowError, sqlite3.Error):
-            return PlainTextResponse(
-                "Could not delete this case. Return to Review and try again.", 409
+            error = "Could not delete this case. Return to Review and try again."
+        else:
+            error = ""
+        if request.query_params.get("summary") == "1":
+            return summary(
+                request,
+                focus=case_id,
+                move="delete" if error else "deleted",
+                error=error,
             )
+        if error:
+            return PlainTextResponse(error, 409)
         return RedirectResponse("/review?move=open", 303)
 
     @app.post("/review/{case_id}/edit")
@@ -907,7 +925,10 @@ def create_app(
         )
         try:
             if intent == "cancel":
-                pass
+                if request.query_params.get("summary") == "1":
+                    return await run_in_threadpool(
+                        summary, request, focus=case_id, move="cancel"
+                    )
             elif intent == "reset":
                 fields.update(reset="yes", addition=[])
                 return await run_in_threadpool(render_edit)
@@ -961,6 +982,10 @@ def create_app(
             return await run_in_threadpool(
                 render_edit, error="Check the values and try again."
             )
+        if request.query_params.get("summary") == "1":
+            return await run_in_threadpool(
+                summary, request, focus=case_id, move="saved"
+            )
         if request.headers.get("HX-Request") != "true":
             return RedirectResponse(
                 f"/review?case_id={case_id}&move={move}#case-{case_id}", 303
@@ -1003,6 +1028,10 @@ def create_app(
                     reviewer.undo_step, fields.get("undo", ""), case_id
                 )
                 if undone is None:
+                    if request.query_params.get("summary") == "1":
+                        return await run_in_threadpool(
+                            summary, request, focus=case_id, move="deleted"
+                        )
                     return RedirectResponse("/review", 303)
                 case_id, editor = undone.key, undone.editor
                 before = undone.before[case_id]
@@ -1031,6 +1060,10 @@ def create_app(
             error = str(exc)
         except (ValueError, OverflowError):
             error = "Check the values and try again."
+        if operation == "undo" and request.query_params.get("summary") == "1":
+            return await run_in_threadpool(
+                summary, request, focus=case_id, move="undo", error=error
+            )
         if not error and operation == "context":
             await run_in_threadpool(worker.enqueue, [case_id])
         move = "answer"
@@ -1074,10 +1107,24 @@ def create_app(
             queue, request, case_id, error=error, focus=case_id, move=move
         )
 
-    register_month(app, database, settings, catalog, render)
-    register_hospital(app, database, settings, render)
+    def full_dates():
+        nonlocal settings
+        with connect(database) as db:
+            db.execute(
+                "INSERT OR REPLACE INTO app_settings VALUES ('desktop.precision','day')"
+            )
+        settings = replace(settings, date_precision="day")
+        reviewer.settings = settings
+
+    summary = register_month(app, reviewer, render, edit_fields, full_dates)
+    register_hospital(app, database, lambda: settings, render)
     register_visits(
-        app, database, settings, root / "catalog/visits.csv", render, _warning_parts
+        app,
+        database,
+        lambda: settings,
+        root / "catalog/visits.csv",
+        render,
+        _warning_parts,
     )
 
     register_credentials(app, database, root, render)

@@ -135,16 +135,18 @@ def test_invalid_contract_keeps_previous_settings(log, key, value):
     assert read_contract(db, settings) == previous
 
 
-def test_elapsed_days_and_estimated_payout_use_whole_contract_year():
+def test_weekday_targets_and_estimated_payout_use_whole_contract_year():
     contract = Contract(rate_per_wrvu=D("2.5"), base_salary=D("915"), start_month=7)
     period = Period.for_month("2024-02", 7, today=date(2024, 2, 4))
     assert period.start == date(2023, 7, 1)
     assert period.days == 366 and period.elapsed == 219
     earned = pay(contract, D("10"), D("438"), period)
-    assert earned.ytd_line == D("219.00")
-    assert earned.ytd_gap == D("219.00")
+    # 155 of 260 weekdays, including two in February.
+    assert earned.month_line == D("2.82")
+    assert earned.ytd_line == D("218.19")
+    assert earned.ytd_gap == D("219.81")
     assert earned.performance_ytd == D("1095.00")
-    assert earned.projected_payout == D("915.00")
+    assert earned.projected_payout == D("921.77")
     assert pay(contract, D("1"), D("1"), period).projected_payout == D("0.00")
     closed = Period.for_month("2024-06", 7, today=date(2024, 7, 1))
     assert closed.elapsed == closed.days == 366

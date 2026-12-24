@@ -74,6 +74,15 @@ Replaces Month in the menu. Old Month links keep working.
 - Edit opens the same form as Review, under the row. Delete is there too.
 - wRVUs are never typed in. Long lists show 50 rows and a Show more button.
 
+**Dates without a day**
+- Logs can hold dates saved to the month only. These cases still count in every total for a period that covers their month.
+- For the running total, a month-only case counts on the last day of its month, or today when that is earlier.
+- Weekly bars need the day. If anything counted in the period has no day, the bars go by month and one line says so.
+- When dates are being saved to the month or year, that line has a button, "Save full dates from now on". It changes the existing date setting for new cases only. The app never fills in a day it does not have.
+
+**Before the contract starts**
+- The Contract button shows "Starts on" and the date, with no target or pace, until that day. The other buttons work as usual.
+
 **Four buttons** at the bottom, each opening its own page for the chosen period: Pay, Hospital check, Call weeks, More detail. They hold everything the Month page has today. Nothing is lost. Print keeps its content.
 
 **Numbers**
@@ -86,6 +95,8 @@ Replaces Month in the menu. Old Month links keep working.
 
 - The top line keeps the version and Check for updates.
 - Six rows, each opening its own short page with a Back button: My contract, Coding choices, Sharing, Backups, Medicare files and AI reader, Advanced. Each row says its current state in a few words.
+- New installs save the full date of each case by default. Setup and Settings still offer day, month or year.
+- An existing log keeps the date setting it has now, even when that came from the old default and was never saved. Only the user changes it, in Settings, setup or with the Summary button. Dates already saved never change.
 - Old Settings links still land in the right place.
 - Every other page follows the button rule above.
 - Help, the guide, the tour and INSTALL match the new screens.

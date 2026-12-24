@@ -1,0 +1,91 @@
+{% set pace = view.pace %}
+{% if pace %}
+  <section class="ledger pace">
+    <div>
+      <h2>Pace to target</h2>
+      {% if pace.salary %}<p class="subtle">Using wRVUs that cover your salary.</p>{% endif %}
+      <strong class="gap {{ 'behind' if pace.gap < 0 else 'ahead' }}">
+        <span aria-hidden="true">{{ '↓' if pace.gap<0 else '↑' if pace.gap>0 else '✓' }}</span>
+        {% if pace.gap %}{{ number(pace.gap|abs) }} {{ 'behind' if pace.gap<0 else 'ahead of' }} target{% else %}On target{% endif %}
+      </strong>
+      <svg class="progress-track" role="img" aria-label="{{ number(r.month.total) }} of {{ number(pace.target) }} wRVUs. Expected {{ number(pace.expected) }}." viewBox="-1 0 402 18" preserveAspectRatio="none">
+        <rect y="5" width="400" height="8" rx="4" fill="#e1e7ee"/>
+        <rect y="5" width="{{ 400*r.month.total/pace.scale }}" height="8" rx="4" fill="#1f4f82"/>
+        <path d="M{{ 400*pace.expected/pace.scale }} 0v18" stroke="#1c2530" stroke-width="2"/>
+      </svg>
+      <div class="progress-labels"><span>Expected {{ number(pace.expected) }}</span><span>Target {{ number(pace.target) }}</span></div>
+      <dl>
+        <div><dt>Weekly average</dt><dd>{{ number(pace.average) }} wRVUs</dd></div>
+        <div><dt>Needed per week</dt><dd>{{ number(pace.needed) }}{% if pace.needed is not none %} wRVUs{% endif %}</dd></div>
+        {% if span.kind=="year" %}
+          <div><dt>Projected total</dt><dd>{{ number(pace.projected) }} wRVUs</dd></div>
+          <div><dt>Projected pay above salary</dt><dd>{% if r.pay and r.pay.projected_payout is not none %}${{ number(r.pay.projected_payout) }}{% else %}—{% endif %}</dd></div>
+        {% endif %}
+      </dl>
+    </div>
+    <figure>
+      <figcaption><span>Running total</span><span>Target</span></figcaption>
+      <svg role="img" viewBox="0 0 404 172" aria-labelledby="running-title">
+        <title id="running-title">Running wRVUs from zero to {{ number(r.month.total) }}. Target from zero to {{ number(pace.expected) }}.</title>
+        <path d="M8 10V140H284" fill="none" stroke="#b7c1cd"/>
+        {% for coords,y,value in pace.lines() %}
+          <polyline points="{{ coords }}" fill="none" stroke="{{ '#1f4f82' if loop.first else '#8a5a00' }}" stroke-width="2.5"{% if loop.last %} stroke-dasharray="6 4"{% endif %}/>
+          <text x="294" y="{{ y }}" dominant-baseline="middle" fill="{{ '#1f4f82' if loop.first else '#8a5a00' }}">{{ number(value) }}</text>
+        {% endfor %}
+        <text x="8" y="164">{{ date_label(span.first,false) }}</text>
+        <text x="284" y="164" text-anchor="end">{{ date_label(span.through,false) }}</text>
+      </svg>
+    </figure>
+    <p class="subtle">The target is spread evenly over weekdays, so time off and slow weeks show as behind for a while.</p>
+  </section>
+{% elif contract.yearly_target is none and contract.break_even is none %}
+  <p><a href="/settings#contract">Add a yearly target or set up salary break-even</a></p>
+{% endif %}
+
+<section id="credit-bars" class="ledger">
+  {% set dollars = options.units=="dollars" %}
+  <div class="bar-title">
+    <h2>What makes up the total</h2>
+    <div class="choices" role="group" aria-label="Bar units">
+      <a href="{{ link(units='work') }}#credit-bars"{% if not dollars %} aria-current="true"{% endif %}>wRVUs</a>
+      {% if contract.rate_per_wrvu is none %}<button disabled aria-label="Add a rate for dollars">$</button>
+      {% else %}<a href="{{ link(units='dollars') }}#credit-bars" aria-label="Dollars"{% if dollars %} aria-current="true"{% endif %}>$</a>{% endif %}
+    </div>
+  </div>
+  {% if view.missing_days or precision!="day" %}
+    <form class="date-note subtle" method="post" action="{{ link('dates') }}">
+      {% if view.missing_days %}Some dates have no day, so bars are by month.{% else %}New dates are saved to the {{ precision }}.{% endif %}
+      {% if precision!="day" %}<button>Save full dates from now on</button>{% endif %}
+    </form>
+  {% endif %}
+  {% if view.legend and not dollars %}
+    <ul class="type-legend">
+    {% for label,color in view.legend.values() %}
+      <li><svg width="12" height="12" aria-hidden="true"><rect width="12" height="12" fill="{{ color }}" rx="2"/></svg>{{ label }}</li>
+    {% endfor %}
+    </ul>
+  {% endif %}
+  {% if r.month.calls is none %}<p>Only known credit is shown.</p>{% endif %}
+  <ul class="credit-bars" aria-label="{{ 'Weekly' if view.weekly else 'Monthly' }} {{ 'dollars' if dollars else 'wRVUs' }}">
+  {% for bar in view.bars %}
+    <li tabindex="0" aria-describedby="parts-{{ loop.index }}">
+      <span>{% if view.weekly %}{{ date_label(bar.first,false) }} – {{ date_label(bar.last,false) }}{% else %}{{ bar.first.strftime('%b %Y') }}{% endif %}</span>
+      <svg width="100%" height="18" viewBox="0 0 400 18" preserveAspectRatio="none" aria-hidden="true">
+        {% if dollars %}
+          <rect width="{{ 400*bar.total/view.peak }}" height="18" fill="#1f4f82"/>
+        {% else %}
+          {% set offset=namespace(amount=0) %}
+          {% for key,value in bar.parts.items() %}
+            <rect x="{{ 400*offset.amount/view.peak }}" width="{{ 400*value/view.peak }}" height="18" fill="{{ view.legend[key][1] }}"/>
+            {% set offset.amount=offset.amount+value %}
+          {% endfor %}
+        {% endif %}
+      </svg>
+      <strong>{% if dollars %}${{ number(bar.dollars) }}{% else %}{{ number(bar.display) }}{% endif %}</strong>
+      <span class="bar-parts" id="parts-{{ loop.index }}" role="tooltip">
+        {% for key,amount in bar.breakdown(dollars) %}{{ view.legend[key][0] }} {% if dollars %}${{ number(amount) }}{% else %}{{ number(amount) }} wRVUs{% endif %}{{ " · " if not loop.last }}{% else %}No credit{% endfor %}
+      </span>
+    </li>
+  {% endfor %}
+  </ul>
+</section>

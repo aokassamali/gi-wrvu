@@ -2,17 +2,20 @@
 
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from functools import partial
 from typing import Annotated
 
 from fastapi import Form, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse
 
 from giwrvu.contract import DATE_BASES, change_week, read_contract, releases
-from giwrvu.engine.pay import Period, rounded, shift
+from giwrvu.engine.pay import Period, Span, rounded, shift
 from giwrvu.intake import connect
 from giwrvu.reports.hospital import save_month
 from giwrvu.reports.hospital_lines import credit_dates
 from giwrvu.reports.month import month_report
+from giwrvu.reports.summary import charts
+from giwrvu.web.summary import SECTIONS, cases_table, navigation, state, url
 
 
 def number(amount, signed=False):
@@ -22,7 +25,120 @@ def number(amount, signed=False):
     return ("+" if signed and value > 0 else "") + f"{value:,.2f}"
 
 
-def register_month(app, database, settings, catalog, render):
+def local_today():
+    return datetime.now(UTC).astimezone().date()
+
+
+def register_month(app, reviewer, render, edit_fields, full_dates):
+    database, catalog = reviewer.database, reviewer.catalog
+
+    @app.get("/summary")
+    @app.get("/summary/{section}")
+    def summary_page(request: Request, section: str = ""):
+        if section and section not in SECTIONS and section != "print":
+            return PlainTextResponse("Choose a Summary page.", 404)
+        return summary(request, section)
+
+    @app.post("/summary/dates")
+    def dates(request: Request):
+        full_dates()
+        return RedirectResponse(url(state(request.query_params)), 303)
+
+    def summary(
+        request,
+        section="",
+        *,
+        focus=None,
+        move="",
+        edit=None,
+        findings=(),
+        query=None,
+        error="",
+        fields=None,
+    ):
+        args = request.query_params
+        options = state(args)
+        today = local_today()
+        fragment = not section and request.headers.get("HX-Request") == "true"
+        template = (
+            "month.html"
+            if section
+            else "summary_content.html"
+            if fragment
+            else "summary.html"
+        )
+        with reviewer.history.lock, connect(database, read_only=True) as db:
+            db.execute("BEGIN")
+            available = releases(db)
+            contract = read_contract(db, reviewer.settings, available=available)
+            try:
+                span = Span.select(options["period"], contract, today, options["month"])
+            except (ValueError, OverflowError):
+                return PlainTextResponse("Choose a valid period.", 400)
+            if contract.rate_per_wrvu is None:
+                options["units"] = "work"
+            options["month"] = span.month
+            values = navigation(span, contract, today)
+            if span.first > today:
+                template = "summary_content.html" if fragment else "summary.html"
+            else:
+                report = month_report(
+                    db,
+                    span.month,
+                    contract,
+                    catalog,
+                    today=today,
+                    span=span,
+                    available=available,
+                )
+                values.update(
+                    report=report,
+                    pending_badge=report.pending_badge,
+                    loaded=set(report.release.split(", ")) <= set(available),
+                )
+                if section:
+                    months = [m.isoformat()[:7] for m, _ in report.trend[3:]]
+                    entry = args.get("entry")
+                    entry = entry if entry in months else span.month
+                    values.update(
+                        month=entry,
+                        months=months,
+                        hospital_error=error,
+                        hospital_fields=fields or report.statements.get(entry),
+                    )
+                else:
+                    values.update(
+                        cases_table(
+                            db, reviewer, contract, report, options, args, focus, move
+                        )
+                    )
+                    if values["card"] and not values["card"].get("deletion"):
+                        edit_fields(values["card"], edit, findings, query)
+                    values["view"] = charts(report, span, contract)
+
+        return render(
+            request,
+            template,
+            "Month",
+            status=400 if error and section else 200,
+            summary=True,
+            section=section,
+            partial=fragment,
+            error=error,
+            link=partial(url, options),
+            options=options,
+            printing=section == "print",
+            include_pay=section == "print" and args.get("include_pay") == "1",
+            contract=contract,
+            precision=reviewer.settings.date_precision,
+            mode=contract.credit_mode,
+            credit_basis=DATE_BASES[contract.credit_date_basis],
+            hospital_basis=contract.credit_date_basis != "service_date",
+            credit_uplift=contract.credit_uplift,
+            number=number,
+            **values,
+        )
+
     @app.get("/month")
     @app.get("/month/print")
     def month_page(request: Request, month: str = ""):
@@ -30,10 +146,11 @@ def register_month(app, database, settings, catalog, render):
 
     def display(request, month, *, error="", fields=None):
         printing = request.url.path.endswith("/print")
-        today = datetime.now(UTC).astimezone().date()
+        today = local_today()
         with connect(database) as db:
             db.execute("BEGIN")
-            contract = read_contract(db, settings)
+            available = releases(db)
+            contract = read_contract(db, reviewer.settings, available=available)
             if not month:
                 latest = db.execute(
                     """SELECT max(m) FROM (
@@ -52,8 +169,10 @@ def register_month(app, database, settings, catalog, render):
                 Period.for_month(month, contract.start_month, today=today)
             except (ValueError, OverflowError):
                 return PlainTextResponse("Choose a month in YYYY-MM format.", 400)
-            report = month_report(db, month, contract, catalog, today=today)
-            loaded = set(report.release.split(", ")) <= set(releases(db))
+            report = month_report(
+                db, month, contract, catalog, today=today, available=available
+            )
+            loaded = set(report.release.split(", ")) <= set(available)
         return render(
             request,
             "month.html",
@@ -75,6 +194,7 @@ def register_month(app, database, settings, catalog, render):
             after=shift(report.period.month, 1).isoformat()[:7],
         )
 
+    @app.post("/summary/hospital")
     @app.post("/month/hospital")
     def hospital(
         request: Request,
@@ -94,17 +214,32 @@ def register_month(app, database, settings, catalog, render):
             with connect(database) as db:
                 save_month(db, month, **fields)
         except ValueError as exc:
+            if request.url.path == "/summary/hospital":
+                return summary(request, "hospital", error=str(exc), fields=fields)
             return display(request, month, error=str(exc), fields=fields)
+        if request.url.path == "/summary/hospital":
+            return RedirectResponse(
+                url(state(request.query_params), "hospital", entry=month), 303
+            )
         return RedirectResponse(f"/month?month={month}#hospital", 303)
 
+    @app.post("/summary/weeks")
     @app.post("/month/weeks")
     def weeks(
+        request: Request,
         week_start: Annotated[str, Form()] = "",
         operation: Annotated[str, Form()] = "add",
     ):
         try:
-            day = date.fromisoformat(week_start)
-            if week_start != day.isoformat() or not 3 <= day.year <= 9998:
+            coarse = operation == "remove" and len(week_start) == 7
+            if coarse:
+                Period.for_month(week_start, 1)
+                day = week_start
+            else:
+                day = date.fromisoformat(week_start)
+            if not coarse and (
+                week_start != day.isoformat() or not 3 <= day.year <= 9998
+            ):
                 raise ValueError
         except ValueError:
             return PlainTextResponse("Choose a valid week start date.", 400)
@@ -113,4 +248,8 @@ def register_month(app, database, settings, catalog, render):
                 change_week(db, day, operation)
         except ValueError as exc:
             return PlainTextResponse(str(exc), 400)
+        if request.url.path == "/summary/weeks":
+            return RedirectResponse(url(state(request.query_params), "weeks"), 303)
         return RedirectResponse(f"/month?month={week_start[:7]}#call-weeks", 303)
+
+    return summary
