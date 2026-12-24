@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import re
+import shutil
 import tarfile
 import threading
 from collections import Counter
@@ -67,7 +68,16 @@ def cache(tmp_path_factory):
     return folder, packages
 
 
-def test_build_checks_cached_and_missing_packages(tmp_path, cache, monkeypatch):
+def test_build_checks_cached_and_missing_packages(
+    tmp_path, cache, app_root, monkeypatch
+):
+    # Each bad package reaches verification after the app archive is built.
+    # Reuse the real log from the module build for these failure paths.
+    monkeypatch.setattr(
+        builder,
+        "practice_log",
+        lambda path: shutil.copyfile(app_root / "demo.sqlite3", path),
+    )
     folder, packages = cache
     bad = packages[1] | {"sha256": "0" * 64}
     with pytest.raises(ValueError, match="SHA-256"):
@@ -387,8 +397,6 @@ def test_local_apps_keep_controls_and_post_protection(tmp_path, demo, monkeypatc
 
 
 def test_history_rejects_a_question(tmp_path, monkeypatch):
-    import shutil
-
     for folder in ("catalog", "sample"):
         shutil.copytree(PROJECT_ROOT / folder, tmp_path / folder)
     source = tmp_path / "sample/demo_cases.csv"
