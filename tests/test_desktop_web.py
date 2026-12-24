@@ -63,7 +63,10 @@ QUIT_FIRST = (
     "To install it, save anything you are typing, right-click GI Log in the Dock "
     "and choose Quit. Wait 15 seconds, then open GI Log again."
 )
-READY = 'GI Log v0.12.0 is ready. <a href="/update">See what changed</a>'
+READY = "A new version of GI Log is ready"
+UPDATED = "GI Log is up to date"
+NEWEST = "You have the newest version"
+OFFLINE = "Could not check. Try again when you are online."
 
 
 def test_open_while_running_offers_update_without_blocking_work(appdir):
@@ -75,7 +78,9 @@ def test_open_while_running_offers_update_without_blocking_work(appdir):
         )
         page = web.get("/open")
         assert page.url.path == "/update" and "Friendlier buttons" in page.text
-        assert SAVE_FIRST in page.text and READY not in page.text
+        assert SAVE_FIRST in page.text and READY in page.text
+        assert '<dialog id="update-offer"' in page.text and "v0.12.0" in page.text
+        assert "See what changed" not in page.text
         assert "Update now</button>" in page.text and QUIT_FIRST not in page.text
         assert not (appdir.home / "request.json").exists()
         assert web.app.state.desktop.medicare._eligible()
@@ -83,6 +88,16 @@ def test_open_while_running_offers_update_without_blocking_work(appdir):
             assert web.post("/desktop/update").status_code == 409
         saved = web.post("/add", data=form("token"))
         assert saved.url.path == "/review" and READY in saved.text
+        assert "Friendlier buttons" in saved.text
+        assert "data-required" not in saved.text
+        assert READY in web.get("/month/print").text
+        for headers in ({"HX-Request": "true"}, {"X-GI-Probe": "1"}):
+            assert READY not in web.get("/settings", headers=headers).text
+        assert READY not in web.get("/desktop/medicare/status?return_to=/review").text
+        assert (
+            READY
+            not in web.post("/add", data=dict(form("token"), action="preview")).text
+        )
         with connect(appdir.db) as db:
             assert db.execute("SELECT raw_text FROM cases").fetchone()[0] == "token"
 
@@ -109,6 +124,9 @@ def test_old_launcher_shows_quit_steps_and_cannot_restart_for_running_offer(appd
 def test_startup_offer_works_with_either_launcher(appdir, options):
     with client(appdir, available=["v0.12.0", "New buttons"], **options) as web:
         page = web.get("/").text
+        assert READY in page and "data-required" in page
+        assert web.get("/settings").url.path == "/update"
+        assert web.post("/desktop/check-updates").status_code == 409
         assert (
             "Update now saves a backup first." in page and "Update now</button>" in page
         )
@@ -190,6 +208,20 @@ def test_later_hides_update_until_local_midnight_or_full_start(appdir, monkeypat
         assert web.get("/open").url.path == "/update"
 
 
+def test_startup_later_becomes_a_running_offer_next_day(appdir, monkeypatch):
+    now = datetime.now(UTC).astimezone().replace(hour=23, minute=59)
+    monkeypatch.setattr("giwrvu.desktop.web.now", lambda: now)
+    with client(appdir, available=["v0.12.0", "New buttons"]) as web:
+        assert READY in web.get("/").text
+        assert READY not in web.post("/desktop/later").text
+        assert READY not in web.get("/settings").text
+        now += timedelta(minutes=1)
+        page = web.get("/review")
+        assert page.url.path == "/review" and READY in page.text
+        assert QUIT_FIRST in page.text and "data-required" not in page.text
+        assert READY not in web.post("/desktop/later").text
+
+
 def test_daily_update_check_is_off_request_and_respects_notices(appdir, monkeypatch):
     now = datetime.now(UTC)
     monkeypatch.setattr("giwrvu.desktop.web.now", lambda: now)
@@ -227,25 +259,110 @@ def test_daily_update_check_is_off_request_and_respects_notices(appdir, monkeypa
         job.state.update(digest="terms", missing=["2027Q1"])
         state.sharing.consent.write_text("yes")
         usage = web.get("/review").text
-        assert "Share future usage with Asad?" in usage and READY not in usage
-        web.post("/sharing/usage", data={"choice": "no"})
+        assert "Share future usage with Asad?" not in usage and READY in usage
         with job.lock:
             busy = web.get("/review").text
-            assert "Checking Medicare files" in busy and READY not in busy
+            assert "Checking Medicare files" in busy and READY in busy
+            assert "Start tour" not in busy
         notice = web.get("/review").text
-        assert notice.index("Medicare files are missing") < notice.index(READY)
+        assert "Medicare files are missing" in notice and READY in notice
         assert (
             "Review the Medicare licence" not in notice and "Start tour" not in notice
         )
         page = web.get("/update").text
         assert "New buttons" in page and QUIT_FIRST in page
         web.post("/desktop/later")
+        usage = web.get("/review").text
+        assert "Share future usage with Asad?" in usage and READY not in usage
+        assert "Review the Medicare licence" not in usage and "Start tour" not in usage
+        web.post("/sharing/usage", data={"choice": "no"})
         deferred = web.get("/review").text
         assert READY not in deferred and "Review the Medicare licence" in deferred
         assert "Start tour" not in deferred
         job.state.update(decision="decline")
         assert "Start tour" in web.get("/review").text
         assert len(calls) == 1
+
+
+def test_update_finished_waits_for_a_real_page_and_outranks_other_prompts(appdir):
+    # An existing launcher passes only this status sentence to the new server.
+    old = "GI Log was updated. A backup was saved."
+    with client(appdir, message=old, available=["v0.12.0", "Changes"]) as web:
+        desktop = web.app.state.desktop
+        desktop.sharing.consent.write_text("yes")
+        desktop.medicare.state.update(digest="terms")
+        offer = web.get("/").text
+        assert READY in offer and UPDATED not in offer and old not in offer
+        web.post("/desktop/later", follow_redirects=False)
+        for headers in ({"X-GI-Probe": "1"}, {"HX-Request": "true"}):
+            assert UPDATED not in web.get("/", headers=headers).text
+        assert UPDATED not in web.get("/desktop/medicare/status").text
+        first = web.get("/review").text
+        assert '<dialog id="update-finished"' in first and UPDATED in first
+        assert (
+            "You now have v0.11.0. Your cases are unchanged and a backup was saved."
+            in first
+        )
+        dialog = first.split('id="update-finished"')[1].split("</dialog>")[0]
+        assert ">OK</button>" in dialog and dialog.count("<button") == 1
+        assert old not in first and "Share future usage with Asad?" not in first
+        assert "Review the Medicare licence" not in first and "Start tour" not in first
+        next_page = web.get("/review").text
+        assert UPDATED not in next_page and "Share future usage with Asad?" in next_page
+
+
+def test_manual_check_shows_version_result_and_overrides_later(appdir):
+    latest = appdir.home / "latest.json"
+    with client(appdir, supports_running_updates=True) as web:
+        page = web.get("/settings").text
+        assert (
+            page.index("GI Log v0.11.0")
+            < page.index("Check for updates")
+            < page.index('<details class="settings-group"')
+        )
+        assert 'action="/desktop/check-updates"' in page
+        assert NEWEST not in page and OFFLINE not in page
+        web.app.state.desktop.sharing.consent.write_text("yes")
+        page = web.get("/settings").text
+        assert page.index("Check for updates") < page.index(
+            "Share future usage with Asad?"
+        )
+        web.app.state.desktop.sharing.consent.unlink()
+        for contents in (None, "bad JSON", "{}", '{"tag_name":"v0.11.0"}'):
+            if contents:
+                latest.write_text(contents)
+            page = web.post("/desktop/check-updates").text
+            top = page.split('<details class="settings-group"')[0]
+            assert (NEWEST if contents and "tag_name" in contents else OFFLINE) in top
+            assert READY not in page
+        note = "<em>New</em> " + "x" * 1500
+        latest.write_text(json.dumps({"tag_name": "v0.12.0", "body": note}))
+        for _ in range(2):
+            page = web.post("/desktop/check-updates")
+            assert page.url.path == "/settings" and READY in page.text
+            assert "v0.12.0" in page.text and "&lt;em&gt;New&lt;/em&gt;" in page.text
+            assert (
+                'class="release-notes"' in page.text
+                and "Update now</button>" in page.text
+            )
+            assert OFFLINE not in page.text and NEWEST not in page.text
+            assert (
+                READY
+                not in web.post("/desktop/later", data={"return_to": "/settings"}).text
+            )
+            assert READY not in web.get("/open").text
+
+
+def test_manual_check_timeout_is_not_success(appdir, monkeypatch):
+    finish = Event()
+    monkeypatch.setattr(launch, "CHECK_TIMEOUT", 0.02)
+    monkeypatch.setattr(updates, "available", lambda *_: finish.wait(2))
+    try:
+        with client(appdir) as web:
+            page = web.post("/desktop/check-updates").text
+            assert OFFLINE in page and NEWEST not in page
+    finally:
+        finish.set()
 
 
 @pytest.mark.parametrize("mode", ["demo", "preview", "quitting"])
@@ -258,6 +375,8 @@ def test_no_update_checks_outside_active_log(appdir, monkeypatch, mode):
         state.last_checked -= timedelta(hours=24)
         response = web.get("/open", follow_redirects=False)
         assert response.status_code == 303 and response.headers["location"] == "/"
+        assert web.post("/desktop/check-updates").status_code in (403, 409)
+        assert "Check for updates</button>" not in web.get("/settings").text
         web.get("/review")
         assert not calls
 
@@ -578,7 +697,7 @@ def test_preview_isolated_setup_and_sharing_no_network(tmp_path, monkeypatch):
         sharing, "configure", lambda: pytest.fail("Keychain in preview")
     )
     with TestClient(preview(tmp_path)) as web:
-        assert "Update available" in web.get("/").text
+        assert READY in web.get("/").text
         assert "Welcome" in web.post("/desktop/later").text
         demo = web.post("/desktop/demo")
         assert demo.url.path == "/review"

@@ -1,0 +1,11 @@
+{% if can_quit %}
+  <button type="button" id="quit" aria-haspopup="dialog" aria-controls="quit-dialog">Quit</button>
+  <dialog id="quit-dialog" aria-labelledby="quit-title">
+    <h2 id="quit-title">Quit GI Log? Your cases are saved.</h2>
+    <p id="quit-warning" hidden>You have unsaved text on this page. If you quit, you’ll lose it.</p>
+    <form method="post" action="/desktop/quit" class="form-end">
+      <button formmethod="dialog" autofocus>Cancel</button>
+      <button class="primary">Quit</button>
+    </form>
+  </dialog>
+{% endif %}

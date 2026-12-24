@@ -3,11 +3,13 @@
 import fcntl
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
 import sys
 import time
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 from threading import Thread
 
@@ -18,6 +20,7 @@ from giwrvu.desktop.usage import UsageLog
 from giwrvu.intake import connect
 
 ROLLBACK = "The update could not finish. Your previous version and data are back."
+UPDATED = "GI Log was updated. A backup was saved."
 CHECK_TIMEOUT = 3.5
 
 
@@ -36,6 +39,7 @@ class ReleaseCheck:
 
     def __init__(self, installed, fixtures):
         self.result = None
+        self.succeeded = False
         self.deadline = time.monotonic() + CHECK_TIMEOUT
 
         def read():
@@ -45,6 +49,7 @@ class ReleaseCheck:
                 return
             if time.monotonic() <= self.deadline:
                 self.result = offer
+                self.succeeded = True
 
         self.thread = Thread(target=read, daemon=True)
         self.thread.start()
@@ -152,6 +157,7 @@ class Launcher:
         log(self.store, "update")
 
     def run(self):
+        (self.home / "ci-quit").unlink(missing_ok=True)
         signal.signal(signal.SIGTERM, self.stop)
         signal.signal(signal.SIGINT, self.stop)
         home = self.home
@@ -183,7 +189,7 @@ class Launcher:
                         available = check(self.installed(), self.fixtures)
                     if available:
                         self.update(available[0])
-                        info = "GI Log was updated. A backup was saved."
+                        info = UPDATED
                     else:
                         info = "Could not get the update. Nothing was changed. Open GI Log again to retry."
                     available = None
@@ -251,17 +257,46 @@ class Launcher:
         log(self.store, "stop")
 
 
+def running_url(home, timeout):
+    """Probe only the launcher's loopback address, without following redirects."""
+    try:
+        url = (home / "url").read_text().strip()
+    except FileNotFoundError:
+        return None
+    match = re.fullmatch(r"http://127\.0\.0\.1:([0-9]{1,5})/", url)
+    if not match or not 0 < int(match[1]) <= 65535:
+        return None
+    client = HTTPConnection("127.0.0.1", int(match[1]), timeout=timeout)
+    try:
+        client.request("GET", "/", headers={"X-GI-Probe": "1"})
+        if 200 <= client.getresponse().status < 400:
+            return url
+    except (OSError, HTTPException):
+        pass
+    finally:
+        client.close()
+    return None
+
+
 def main():
     home = Path(sys.argv[1])
     os.umask(0o077)
     with (home / "lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            if (home / "url").exists():
-                browse((home / "url").read_text().rstrip("/") + "/open")
-            return
-        Launcher(home).run()
+        deadline = time.monotonic() + 20
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return
+                if url := running_url(home, min(1, remaining)):
+                    browse(url + "open")
+                    return
+                time.sleep(max(0, min(0.1, deadline - time.monotonic())))
+            else:
+                Launcher(home).run()
+                return
 
 
 if __name__ == "__main__":

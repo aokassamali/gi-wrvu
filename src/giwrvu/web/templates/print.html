@@ -3,13 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>{{ month }} · Procedure summary</title>
+  <title>GI Log · {{ month }} · Procedure summary</title>
+  {% include "icons.html" %}
   <link rel="stylesheet" href="/static/tracker.css">
   <meta name="htmx-config" content='{"historyCacheSize":0,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true}'>
   <script defer src="/static/htmx-2.0.8.min.js"></script>
   <script defer src="/static/tracker.js"></script>
 </head>
 <body class="printing">
+  {% set return_to = request.url.path ~ ("?" ~ request.url.query if request.url.query else "") %}
+  {% include "update_dialog.html" %}
   {% if demo %}{% include "demo_banner.html" %}{% endif %}
   <main class="wrap">
     {% if tour %}{% include "tour.html" %}{% endif %}
@@ -25,6 +28,7 @@
           {% if include_pay %}checked{% endif %}> Include pay figures</label>
       {% endif %}
       <button type="button" class="primary" data-print>Print summary</button>
+      {% include "quit.html" %}
     </div>
     {% block content %}{% endblock %}
   </main>

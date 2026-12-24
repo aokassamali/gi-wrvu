@@ -2,7 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 from time import perf_counter
 
 from giwrvu import labels
@@ -62,6 +62,7 @@ class BackgroundReader:
         self.local = None
         self.identity = None
         self.stopped = False
+        self.reading_done = None
         self.required_hash = None
         self.measure = None
         self.usage_log = None
@@ -123,8 +124,13 @@ class BackgroundReader:
             self._unload()
             if self.required_hash and fingerprint(path) != self.required_hash:
                 return None
+            if self.stopped:
+                return None
             self.local = LocalReader(
-                path, Protocol(self.catalog, self.root), timeout=self.timeout
+                path,
+                Protocol(self.catalog, self.root),
+                timeout=self.timeout,
+                cancelled=lambda: self.stopped,
             )
             self.identity = identity
             _save_hash(self.database, folder, self.local.version)
@@ -133,6 +139,7 @@ class BackgroundReader:
     def _predict(self, reader, text, context):
         # A timed-out response has no access to SQLite, even if it arrives later.
         results = []
+        done = self.reading_done = Event()
 
         def read():
             try:
@@ -141,11 +148,13 @@ class BackgroundReader:
                 results.append((None, True))
             except Exception:  # noqa: BLE001 - exception messages may include note text
                 return
+            finally:
+                done.set()
 
-        thread = Thread(target=read, daemon=True)
-        thread.start()
-        thread.join(self.timeout)
-        if thread.is_alive():
+        if self.stopped:
+            return None, False
+        Thread(target=read, daemon=True).start()
+        if not done.wait(self.timeout):
             self._unload()
             return None, True
         return results[0] if results else (None, False)
@@ -155,6 +164,8 @@ class BackgroundReader:
         outcome = "reader_unavailable"
         details = {}
         try:
+            if self.stopped:
+                return
             with connect(self.database) as db:
                 row = db.execute(
                     "SELECT family,raw_text FROM cases WHERE case_id=?", (key,)
@@ -170,6 +181,8 @@ class BackgroundReader:
                 return
             start = perf_counter()
             answer, timed_out = self._predict(reader, row["raw_text"], row["family"])
+            if self.stopped:
+                return
             if timed_out:
                 outcome = "reader_timeout"
             if self.measure:
@@ -206,8 +219,13 @@ class BackgroundReader:
     def drain(self):
         self.executor.submit(lambda: None).result()
 
-    def close(self):
+    def cancel(self):
         self.stopped = True
+        if self.reading_done:
+            self.reading_done.set()
+
+    def close(self):
+        self.cancel()
         self.executor.shutdown(cancel_futures=True)
         self._unload()
         self._recover()

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block content %}
+{% block page_header %}
   <div class="bar settings-links">
     <h1>Settings</h1>
     <span class="spacer"></span>
@@ -8,6 +8,18 @@
     <a href="#get-help">Help</a>
     <a href="#advanced">Advanced</a>
   </div>
+  {% if support and not desktop.preview %}
+    <form method="post" action="/desktop/check-updates" class="bar version">
+      <strong>GI Log {{ desktop.info.version }}</strong>
+      <button>Check for updates</button>
+      {% if not (update_offer or update_finished) %}
+        {% if saved == "current" %}<span role="status">You have the newest version</span>
+        {% elif saved == "offline" %}<span role="status">Could not check. Try again when you are online.</span>{% endif %}
+      {% endif %}
+    </form>
+  {% endif %}
+{% endblock %}
+{% block content %}
   {% if error %}<p class="resolve" role="alert">{{ error }}</p>{% endif %}
   <details class="settings-group" open>
     <summary id="my-setup">My setup</summary>

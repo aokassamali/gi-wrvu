@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="htmx-config" content='{"historyCacheSize":0,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"attributesToSettle":["class"]}'>
-  <title>{{ title }} · GI Log</title>
+  <title>GI Log · {{ title }}</title>
+  {% include "icons.html" %}
   <link rel="stylesheet" href="/static/tracker.css">
   <script defer src="/static/htmx-2.0.8.min.js"></script>
   <script defer src="/static/tracker.js"></script>
@@ -28,12 +29,16 @@
           {% endfor %}
         </div>
       </details>
+      {% include "quit.html" %}
     </nav>
   </header>
+  {% set return_to = request.url.path ~ ("?" ~ request.url.query if request.url.query else "") %}
+  {% include "update_dialog.html" %}
   <main class="wrap">
+    {% block page_header %}{% endblock %}
     {% if tour %}{% include "tour.html" %}{% endif %}
-    {% set return_to = request.url.path ~ ("?" ~ request.url.query if request.url.query else "") %}
     {% if desktop and not demo and not desktop.demo and not desktop.available %}
+      {% set ask_usage = desktop.sharing.needs_usage_choice %}
       {% if desktop.medicare and title != "Medicare files" %}
         {% set ms = desktop.medicare.status(opened=request.method=="GET" and "hx-request" not in request.headers and "x-gi-probe" not in request.headers) %}
       {% endif %}

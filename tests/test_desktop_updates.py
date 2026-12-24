@@ -3,6 +3,7 @@
 import io
 import json
 import tarfile
+from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
 import pytest
@@ -55,6 +56,10 @@ def test_launch_bundle_uses_local_paths_and_icon():
 
 def test_second_launcher_opens_running_server(tmp_path, monkeypatch):
     opened = []
+    listener = Mock()
+    listener.getresponse.return_value.status = 303
+    connect_local = Mock(return_value=listener)
+    monkeypatch.setattr(launch, "HTTPConnection", connect_local)
     (tmp_path / "url").write_text("http://127.0.0.1:8011/")
     monkeypatch.setattr(launch.sys, "argv", ["launch", str(tmp_path), "--reopen"])
     monkeypatch.setattr(launch.os, "umask", lambda _: None)
@@ -63,6 +68,62 @@ def test_second_launcher_opens_running_server(tmp_path, monkeypatch):
         launch.fcntl.flock(lock, launch.fcntl.LOCK_EX)
         launch.main()
     assert opened == ["http://127.0.0.1:8011/open"]
+    assert connect_local.call_args.args == ("127.0.0.1", 8011)
+    assert listener.request.call_args.kwargs["headers"] == {"X-GI-Probe": "1"}
+    listener.close.assert_called_once()
+
+
+@pytest.mark.parametrize("reason", ["missing", "offline", "closing", "timeout"])
+def test_reopen_waits_for_the_closing_owner(tmp_path, monkeypatch, reason):
+    elapsed = 0
+    opened, started = [], []
+    listener = Mock()
+    if reason == "offline":
+        listener.request.side_effect = ConnectionRefusedError
+    else:
+        listener.getresponse.return_value.status = 409
+    if reason != "missing":
+        (tmp_path / "url").write_text("http://127.0.0.1:8011/")
+
+    def advance(seconds):
+        nonlocal elapsed
+        elapsed += seconds
+        if reason != "timeout" and elapsed >= 1:
+            launch.fcntl.flock(lock, launch.fcntl.LOCK_UN)
+
+    monkeypatch.setattr(launch, "HTTPConnection", Mock(return_value=listener))
+    monkeypatch.setattr(
+        launch, "time", SimpleNamespace(monotonic=lambda: elapsed, sleep=advance)
+    )
+    monkeypatch.setattr(launch.sys, "argv", ["launch", str(tmp_path)])
+    monkeypatch.setattr(launch.os, "umask", lambda _: None)
+    monkeypatch.setattr(launch, "browse", opened.append)
+    monkeypatch.setattr(launch.Launcher, "run", lambda self: started.append(self.home))
+    with (tmp_path / "lock").open("a") as lock:
+        launch.fcntl.flock(lock, launch.fcntl.LOCK_EX)
+        launch.main()
+    assert not opened
+    if reason == "timeout":
+        assert elapsed == pytest.approx(20) and not started
+    else:
+        assert 1 <= elapsed < 2 and started == [tmp_path]
+
+
+def test_launcher_removes_leftover_quit_before_recovery(appdir, monkeypatch):  # noqa: F811
+    marker = appdir.home / "ci-quit"
+    marker.touch()
+    launcher = launch.Launcher(appdir.home)
+    monkeypatch.setattr(launch.signal, "signal", lambda *_: None)
+
+    def recover(store):
+        assert not marker.exists()
+        return False
+
+    monkeypatch.setattr(launch.updates, "recover", recover)
+    monkeypatch.setattr(launcher, "installed", lambda: "v0.12.1")
+    monkeypatch.setattr(launcher, "server", lambda options: None)
+    launcher.run()
+    assert not marker.exists()
 
 
 @pytest.mark.parametrize("startup_offer", [False, True])
@@ -113,7 +174,12 @@ def test_running_update_and_failed_recheck_keep_cases(
                 assert web.post("/add", data=form("token")).is_success
                 latest.write_text('{"tag_name":"v0.12.0"}')
             elif len(versions) == 2:
-                assert "GI Log was updated. A backup was saved." in page.text
+                assert "GI Log is up to date" in page.text
+                assert (
+                    "You now have v0.12.0. Your cases are unchanged and a backup was saved."
+                    in page.text
+                )
+                assert "GI Log is up to date" not in web.get("/").text
                 assert (home / "rollback.json").exists()
                 latest.write_text('{"tag_name":"v0.13.0"}')
             with connect(appdir.db) as db:

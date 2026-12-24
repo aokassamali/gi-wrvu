@@ -1,0 +1,31 @@
+use,context,text
+review,colon,Colonoscopy with cold snare removal of two polyps in the ascending colon
+review,egd,EGD for trouble swallowing with balloon dilation of a narrowing in the lower esophagus
+review,ercp,"ERCP with biliary sphincterotomy, balloon sweep of two stones and a plastic stent in the bile duct"
+review,eus,EUS with FNA of a cyst in the tail of the pancreas
+review,colon,"Colonoscopy with EMR of a large flat polyp in the cecum, lift injection and clips"
+review,egd,EGD with banding of esophageal varices
+review,sig,Flexible sigmoidoscopy with biopsies for ongoing diarrhea
+review,egd,EGD with removal of a food bolus from the esophagus
+review,ercp,ERCP with stent exchange in the common bile duct and brushings of a stricture
+review,colon,"Colonoscopy to the cecum, normal, screening"
+history,colon,"Colonoscopy, screening, no polyps found"
+history,colon,Colonoscopy with cold snare of a sigmoid polyp
+history,colon,Colonoscopy with random biopsies for diarrhea
+history,colon,Colonoscopy with hot snare of a polyp in the descending colon
+history,colon,Colonoscopy with cold snare of a rectal polyp and biopsy of the terminal ileum
+history,colon,Colonoscopy with APC of bleeding vessels in the cecum
+history,egd,EGD for reflux with biopsies of the lower esophagus
+history,egd,"EGD for anemia, normal exam"
+history,egd,EGD with snare removal of a stomach polyp
+history,egd,EGD with bipolar treatment of a bleeding duodenal ulcer
+history,egd,EGD with savary dilation of an esophageal ring
+history,egd,EGD with esophageal stent placement
+history,eus,"EUS of the pancreas, no sampling"
+history,eus,EUS with FNB of a lymph node near the stomach
+history,eus,EUS with celiac plexus block
+history,ercp,ERCP with biliary sphincterotomy and stone extraction
+history,ercp,ERCP with biliary stent removal and balloon sweep
+history,ercp,ERCP with a metal stent in the common bile duct
+history,sig,Flexible sigmoidoscopy with snare removal of a rectal polyp
+history,sig,"Flexible sigmoidoscopy, normal"
