@@ -135,18 +135,18 @@ ACTIONS = {
     "needs:count": "Enter the count and save.",
     "needs:screening_risk": "Answer the risk question on the card.",
     "needs:sedation_confirmation": "Choose who gave it and enter minutes if asked.",
-    "needs:partial_interval": "Check units in Edit codes and use Looks right.",
+    "needs:partial_interval": "Check the count in Edit and choose Save. Use Looks right if offered.",
     "needs:manual_value": "Check the code and modifiers. Use the comparison choice if offered, or review later.",
     "needs:no_code": "Choose Omit this action and add the correct entry if appropriate, or review later.",
-    "needs:no_lines": "Answer the questions or add a code under Edit codes.",
+    "needs:no_lines": "Answer the questions or add a code under Edit.",
     "needs:never_together": "Check the pair and correct or remove a line.",
     "needs:primary": "Check for a missing action or remove the line.",
-    "needs:unit_limit_exceeded": "Check the units across all lines and correct them in Edit codes.",
+    "needs:unit_limit_exceeded": "Check each count in Edit. Save any changes.",
     "check:attempted": "Leave No selected unless you choose to count it.",
     "check:default_held": "Choose Yes or No for this case.",
     "check:sp_read_as_done": "Use Looks right or Right every time.",
     "check:planned_mention": "Review the step under Planned.",
-    "check:diagnosis_only": "Check the exam or use Edit codes.",
+    "check:diagnosis_only": "Check the exam or use Edit.",
     "check:history_mention": "Add it if it was done today. Otherwise leave it in history.",
     "check:extra_words": "Pick a procedure, mark Not a procedure or confirm after checking the words.",
     "check:assumed_site": "Check the organ and choose another option if needed.",
@@ -169,7 +169,7 @@ for key in (
     "separate_service",
     "allowed_with_modifier",
 ):
-    ACTIONS["check:" + key] = "Check the modifiers. Use Edit codes to change them."
+    ACTIONS["check:" + key] = "Check the modifiers. Use Edit to change them."
 for key in ("assumed_default", "variant", "payer"):
     ACTIONS["check:" + key] = "Choose the applicable option or use Looks right."
 
@@ -180,7 +180,7 @@ class Guidance:
     action: str
 
 
-DEFAULT_ACTION = "Compare the line with your words. Use Edit codes or Looks right."
+DEFAULT_ACTION = "Compare the line with your words. Use Edit or Looks right."
 UNKNOWN = Guidance(
     "Review this item.",
     "Check the case and use the available controls or review later.",

@@ -1,29 +1,19 @@
 {% if line.unlisted %}
   <span class="subtle">Unlisted codes take no modifiers.</span>
 {% else %}
-  <details class="modifiers" name="modifier-{{ card.id }}"{% if line.focus=="modifier" %} open{% endif %}>
+  <details class="modifiers"{% if line.focus=="modifier" %} open{% endif %}>
     <summary class="line-action" aria-label="Modifier for {{ line.display }}">Modifier</summary>
     <div class="modifier-options">
       {% for mod, (origin, index) in line.origins.items() %}
-        {% call post(card, "modifier_remove", line=line) %}
-          <input type="hidden" name="modifier" value="{{ mod }}">
-          <strong>{{ mod }}</strong> {{ origin }}
-          {% if index is not none %}<a href="#answer-{{ card.id }}-{{ index }}">{{ card.answers[index].label }}</a>{% endif %}
-          <button aria-label="Remove {{ mod }}">Remove</button>
-        {% endcall %}
+        <label><input type="checkbox" name="drop_{{ key }}_{{ mod }}"{% if form.get('drop_' ~ key ~ '_' ~ mod) %} checked{% endif %}>
+          Remove {{ mod }}{% if mod in modifier_names %} · {{ modifier_names[mod] }}{% endif %}
+          <small>{{ origin }}{% if index is not none %} · {{ card.answers[index].label }}{% endif %}</small>
+        </label>
       {% endfor %}
-      {% call post(card, "modifier_add", line=line) %}
-        {% for mod, name in modifier_names.items() if mod not in line.modifiers %}
-          <button name="modifier" value="{{ mod }}">{{ mod }} · {{ name }}</button>
-        {% endfor %}
-      {% endcall %}
-      <details>
-        <summary>Another modifier</summary>
-        {% call post(card, "modifier_add", line=line) %}
-          <label>Modifier <input type="text" name="modifier" pattern="[A-Za-z0-9]{2}" size="3" maxlength="2" autocomplete="off" required></label>
-          <button>Save</button>
-        {% endcall %}
-      </details>
+      {% for mod,name in modifier_names.items() if mod not in line.modifiers %}
+        <label><input type="checkbox" name="add_{{ key }}_{{ mod }}"{% if form.get('add_' ~ key ~ '_' ~ mod) %} checked{% endif %}> {{ mod }} · {{ name }}</label>
+      {% endfor %}
+      <label>Another modifier <input type="text" name="other_{{ key }}" pattern="[A-Za-z0-9]{2}" size="3" maxlength="2" value="{{ form.get('other_' ~ key,'') }}"></label>
     </div>
   </details>
 {% endif %}

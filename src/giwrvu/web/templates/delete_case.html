@@ -1,19 +1,15 @@
-{% extends "base.html" %}
-{% block content %}
-  <h1>Delete this case?</h1>
-  <section class="panel">
-    <p class="words">{{ raw }}</p>
-    <p>Deleting this case, its readings, answers and private note is permanent. There is no Undo.</p>
-    <p>Earlier backups still contain this case. Deleting it cannot recall a copy already sent to Asad.
-      GI Log removes the case from local feedback attachments and keeps the messages.
-      Phrases you saved stay under <a href="/settings#aliases">My saved phrases</a>.</p>
-    <p>To fix the date, site or text, delete this case and add it again.</p>
-    <form class="bar" method="post" action="/review/{{ case_id }}/delete">
-      <input type="hidden" name="revision" value="{{ revision }}">
-      <input type="hidden" name="confirmation" value="{{ confirmation }}">
-      <a href="/review?case_id={{ case_id }}&amp;move=open">Cancel</a>
-      <span class="spacer"></span>
-      <button class="danger">Delete case permanently</button>
-    </form>
-  </section>
-{% endblock %}
+<form class="delete-case" method="post" action="/review/{{ card.id }}/delete" aria-labelledby="delete-{{ card.id }}">
+  <input type="hidden" name="revision" value="{{ card.deletion.revision }}">
+  <input type="hidden" name="confirmation" value="{{ card.deletion.confirmation }}">
+  <strong id="delete-{{ card.id }}">Delete this case? This can't be undone.</strong>
+  <p>Earlier backups, copies already sent to Asad and saved phrases will remain.</p>
+  <div class="bar">
+    <button type="submit" class="danger">Delete case</button>
+    <button form="keep-{{ card.id }}">Keep it</button>
+  </div>
+</form>
+<form id="keep-{{ card.id }}" method="get" action="/review#case-{{ card.id }}"
+      hx-get="/review" hx-target="#queue" hx-swap="outerHTML">
+  <input type="hidden" name="case_id" value="{{ card.id }}">
+  <input type="hidden" name="move" value="open">
+</form>

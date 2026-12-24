@@ -75,7 +75,8 @@ def test_preview_tour_uses_review_and_doing_the_wrong_thing_does_not_advance(tmp
         )
         page = add(web, page)
         assert all(
-            name in stage(page, 2) for name in ("Change", "Edit", "More", "Later")
+            name in stage(page, 2)
+            for name in ("Change", "Edit", "More", "Set aside for later")
         )
         assert all(page.context["counts"][key] for key in ("needs", "check", "clear"))
         assert f"{page.context['counts']['clear']} cases are ready" in page.text
@@ -98,11 +99,16 @@ def test_preview_tour_uses_review_and_doing_the_wrong_thing_does_not_advance(tmp
         page = web.get("/review")
         assert page.context["opened"] == 11 and 'id="case-7"' not in page.text
         assert "Edit" in page.text
-        page = submit(web, page, "units", units="1")
-        assert "Start this case over" not in stage(page, 4)
-        page = submit(web, page, "units", units="2")
-        assert "Start this case over" in stage(page, 4) and "More" in stage(page, 4)
-        page = submit(web, page, "reset")
+        from test_review_edit import edit_case
+
+        line = page.context["practice_card"]["lines"][0]["line_id"]
+        page = edit_case(web, 11, **{f"units_{line}": "1"})
+        assert "Start over" not in stage(page, 4).split("</h2>")[1]
+        page = edit_case(web, 11, **{f"units_{line}": "2"})
+        assert "Start over" in stage(page, 4) and "Save" in stage(page, 4)
+        page = edit_case(web, 11, intent="reset")
+        assert "Save to start over" in page.text
+        page = edit_case(web, 11, reset="yes")
         stage(page, 5)
         page = submit(web, page, "confirm")
         assert "Undo" in stage(page, 5) and "again" in stage(page, 5)

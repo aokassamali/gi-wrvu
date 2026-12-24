@@ -33,9 +33,6 @@ def prepare(card, result, catalog, state):
     flags = result.flags
     blocking = result.questions
     card.update(diagnosis="check:diagnosis_only" in flags, blocking=blocking)
-    if card["status"] == "confirmed":
-        card.update(questions=[], notices=[], needs=0)
-        return
     answers = {
         tuple(path): index
         for index, answer in enumerate(card["answers"])
@@ -274,6 +271,9 @@ def prepare(card, result, catalog, state):
         if key == "needs:manual_value" and "needs:unlisted" in covered:
             continue
         add(key, "flag", title=PLAIN.get(key, flag_message(key)))
+    if card["status"] == "confirmed":
+        card.update(questions=[], notices=[], needs=0)
+        return
     card.update(questions=questions, notices=notices, needs=len(questions))
     card["level"] = "needs" if questions or card.get("waiting") else result.group
     if card["status"] == "draft":
@@ -330,7 +330,7 @@ def focus_change(card, move, step):
     if not number.isdecimal() or len(number) > 18:
         return
     before = step.before[card["id"]] if step and step.key == card["id"] else None
-    if kind == "change" and before and step.operation == "change_answer":
+    if kind == "change" and before and step.operation in {"change_answer", "edit"}:
         state = json.loads(before.row["review_state"])
         if int(number) < len(state.get("answers", [])):
             _revisit(card, int(number), state)

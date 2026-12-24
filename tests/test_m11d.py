@@ -100,8 +100,8 @@ def test_label_capture_in_edit_and_saved_phrase(work, browser, tmp_path):
     key = add(work, "token | indigo")
     url = f"/review/{key}/"
     page = browser.post(url + "add", data={"action": "stamp"}).text
-    assert "Written in the note" in page and "Remember this phrase" not in page
-    assert re.search(r'value="no"\s+aria-pressed="true"', page)
+    assert "Written in the note" in page and 'name="written_stamp"' in page
+    assert re.search(r'<option value="no" selected>', page)
     page = browser.post(
         url + "written", data={"action": "stamp", "decision": "yes"}
     ).text
@@ -180,7 +180,7 @@ def test_question_order_audit_wording_and_unchanged_skip(work, browser):
     deliver(work, key, "colon_diagnostic")
     page = browser.get("/review").text
     assert "Is this exactly what your note says you did?" in page
-    assert "Answer to confirm" in page
+    assert "Answer 1 to confirm" in page
     assert page.count('name="open-case" open') == 1
     result = browser.post(f"/review/{key}/reader_audit", data={"decision": "skip"})
     assert "Undo" in result.text
@@ -329,10 +329,10 @@ def test_remember_applies_to_existing_drafts_in_same_batch(work, browser):
     assert row(work, 2)["revision"] > 0
 
 
-def test_collapsed_ready_row_has_one_click_confirm_and_undo(work, browser):
+def test_ready_row_opens_to_confirm_and_undo(work, browser):
     key = add(work)
     page = browser.get("/review").text
-    assert 'class="choice quick-confirm"' in page
+    assert "quick-confirm" not in page and "data-confirm" in page
     result = browser.post(
         f"/review/{key}/confirm", data={"revision": 0}, headers={"HX-Request": "true"}
     )
@@ -345,7 +345,7 @@ def test_collapsed_ready_row_has_one_click_confirm_and_undo(work, browser):
         f"/review/{key}/undo", data={"undo": token}, headers={"HX-Request": "true"}
     )
     assert "0.00 wRVU confirmed this month" in undone.text
-    assert 'class="choice quick-confirm"' in undone.text
+    assert "quick-confirm" not in undone.text and "data-confirm" in undone.text
 
 
 def test_explicit_screening_is_editable_and_suppresses_the_question(work, browser):

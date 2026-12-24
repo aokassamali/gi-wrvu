@@ -32,15 +32,15 @@ The folder route also works offline. Choose **Open reference folder**. Place the
 
 Check **My setup → Contract → Fee schedule release** against the hospital's choice. Each case uses its service quarter for checks. A new release leaves the existing fee selection in place. Changing the release rechecks all drafts and set-aside cases. Changing just the credit mode rechecks affected drafts and set-aside cases. The Medicare section shows the impact of revisions on confirmed work. Keep all, apply selected changes or apply all. Changed pair or unit checks reopen selected cases for review.
 
-**Past months.** A change to the selected release leaves saved visits and confirmed case amounts alone. Choosing **Edit** on a confirmed case uses the current settings. The same applies when revised Medicare checks send a case back to Review. To change saved prices without recoding, use **My setup → Recalculate past months**. Choose a release and credit months, including both months of a split case. Check the old and new totals and the difference before confirming. To undo, use **This Mac → Restore from a backup** and choose the corresponding `before-` copy. Restoring replaces the whole log, including any later edits.
+**Past months.** A change to the selected release leaves saved visits and confirmed case amounts alone. Saving a change to a confirmed case uses the current settings. The same applies when revised Medicare checks send a case back to Review. To change saved prices without recoding, use **My setup → Recalculate past months**. Choose a release and credit months, including both months of a split case. Check the old and new totals and the difference before confirming. To undo, use **This Mac → Restore from a backup** and choose the corresponding `before-` copy. Restoring replaces the whole log, including any later edits.
 
 **Network use.** GI Log uses the network only for GitHub release checks and updates, the pinned model download, encrypted case sharing, encrypted saved feedback and opted-in technical reports to the private repository, and the Medicare licence, listings and downloads from cms.gov. Usage entries can leave the Mac only while case sharing is on and after consent to share future usage. The app sends CMS no cookies, identifiers, settings or case data.
 
 ## Changes on Review
 
-Use **Change** beside an answer. **Edit** shows controls under each code and one **Add a procedure or code** box below the lines. On a confirmed case, **Edit** takes the case out of the total until the next **Confirm**. **More → Later** sets a case aside. Answering a question, editing a line or confirming brings it back.
+Use **Change** beside an answer. **Edit** opens the case details, procedures and **Add a procedure** in one form. Saving a change takes a confirmed case out of the total until the next **Confirm**. A date correction updates the month and the applicable pair and unit checks. The fee schedule comes from the contract. **More → Set aside for later** sets a case aside. Answering a question, saving an edit or confirming brings it back.
 
-At the top of Review, **Undo** names the last step. It works repeatedly for up to 50 steps until GI Log closes. It can reverse **More → Start this case over**. It skips deleted cases and leaves private notes, duration and complexity alone. If a case has changed elsewhere, check its current values before editing it again. In **More → Settings → Advanced**, **Ask me again** brings a saved question back for future cases.
+At the top of Review, **Undo** names the last step. It works repeatedly for up to 50 steps until GI Log closes. It can reverse **Edit → Start over → Save**. It skips deleted cases and leaves private notes, duration and complexity alone. If a case has changed elsewhere, check its current values before editing it again. In **More → Settings → Advanced**, **Ask me again** brings a saved question back for future cases.
 
 ## Reviewing hospital credit
 
@@ -50,7 +50,7 @@ Use **Save for future** to remember a code and modifier together. To change the 
 
 ## Deleting a case
 
-Open the draft or set-aside case in **Review → More → Delete case**. For a confirmed case, choose **Edit** first. It leaves the total until you confirm it again. Check the original words and choose **Cancel** or **Delete case permanently**. If the case changed in another tab, open it again and check the latest version. To correct the date, site or text, add the case again after deleting it.
+Open any case in Review and choose **Delete**. Check the words on the card and choose **Delete case** or **Keep it**. If the case changed in another tab, open it again and check the latest version. To correct the date, site or words, use **Edit** and **Save**.
 
 There is no Undo. The app removes the case, its lines, answers, note, readings, edit history and sharing receipt together. It clears the case from local feedback attachments and keeps the messages. If a Medicare load is using a working copy, the case stays intact. Try again in a minute. The first deletion after an upgrade can take longer while SQLite clears old free space. Let it finish. Earlier backups still contain the case, and a copy already sent to Asad cannot be recalled. Phrases saved separately remain under **Settings → My setup → My saved phrases**.
 
@@ -103,7 +103,7 @@ Choose **Give feedback** on any installed screen. Describe a problem or suggesti
 
 Remove any record numbers, long numbers or full dates the app highlights. If ordinary words were mistaken for a name, check the box for each occurrence. Editing the message clears those confirmations. GI Log keeps the text in the form while you correct it and saves nothing until the checks pass.
 
-On an open Review card, **More → Give feedback on this case** offers **Attach this case**. Leave it unchecked to send just the message. Checking it adds that case’s original text, first reading, second reading if available and random reference. Service date, site, private note, duration, codes and financial values stay out. Any identifier warning on the case blocks the attachment, even if you cleared it during intake. You can still send your message alone.
+Open a case in Review and choose **Give feedback** at the top. If the case has a reference, the form offers **Attach this case**. Leave it unchecked to send just the message. Checking it adds that case’s original text, first reading, second reading if available and random reference. Service date, site, private note, duration, codes and financial values stay out. Any identifier warning on the case blocks the attachment, even if you cleared it during intake. You can still send your message alone.
 
 Choose **Save feedback**. This saves the checked message on the Mac and authorizes automatic encrypted delivery of this message and the attachments you chose. Unsaved text stays in the form. GI Log tries right away, when it opens, every four hours, after a token change and when you save another message. **More → Settings → Help → My feedback** lists saved messages and lets you delete one that is still waiting. After three days, a persistent failure appears only in **This Mac → Sharing** and is recorded as a technical error. Demo and preview never save or send feedback.
 
@@ -228,8 +228,8 @@ Choose **Start tour** in Help, at the end of Setup or on Review. **No thanks** h
 
 1. Choose **Save drafts and review** on the filled-in case. Read the three types of card and choose **I’ve read the cards**.
 2. Follow the two prompts on the highlighted case. Compare the credit and the lines after each answer.
-3. On the case you added, choose **Edit**. Press **+** beside the count to change it to 2. Choose **More → Start this case over**. With JavaScript off, the controls are already visible.
-4. Choose **Confirm**, then **Undo** at the top of Review. If GI Log closed after confirmation, choose **Edit** on the practice case to try again.
+3. On the case you added, choose **Edit**. Change the count to 2 and choose **Save**. Choose **Edit → Start over → Save** to restore the original count.
+4. Choose **Confirm**, then **Undo** at the top of Review. If GI Log closed after confirmation, choose **Edit** on the practice case and save a change to try again.
 5. Choose the button above the ready group, such as **Confirm all 2** for two cases. Check **Month → Work credit → Confirmed cases**.
 6. Open **Help**, then **Give feedback** and choose **Leave demo**. Check that you return to the screen where you started.
 

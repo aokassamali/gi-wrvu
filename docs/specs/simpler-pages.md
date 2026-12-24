@@ -31,7 +31,7 @@ Approved 23 December 2026. Replaces the matching parts of the Interface section 
 
 **Edit** opens one form in the card: date, site, what you did, each procedure with its count, modifier by name and a remove button, Add a procedure, Start over, Cancel and Save.
 - Nothing changes until Save. Cancel restores the card exactly. Save is one step for Undo.
-- A new date uses the fee schedule release and rules for that date, and moves the case to that month.
+- A new date uses the code-pair and unit rules for that date, and moves the case to that month. The fee schedule stays the one chosen in the contract, exactly as when a case is added on that date.
 - Changing the words reads the case again and replaces its procedures and answers. Say so beside the field before saving. The identifier check runs on the new words, as in Add cases.
 - The case keeps its number, private note and complexity.
 - Saving a change to a confirmed case takes it out of the total until it is confirmed again. Say so. Save with no change leaves it confirmed.

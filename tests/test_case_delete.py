@@ -34,7 +34,10 @@ def confirm_fields(web, key):
     response = web.get(f"/review/{key}/delete")
     assert response.status_code == 200
     return dict(
-        re.findall(r'name="(revision|confirmation)" value="([^"]+)"', response.text)
+        re.findall(
+            r'name="(revision|confirmation)" value="([^"]+)"',
+            response.text.split('class="delete-case"')[1].split("</form>")[0],
+        )
     )
 
 
@@ -100,18 +103,18 @@ def test_delete_erases_rows_and_freed_bytes_but_keeps_confirmed_work_and_phrases
             ]
 
         assert all(counts())
-        assert f'href="/review/{key}/delete"' in browser.get("/review").text
+        assert f'action="/review/{key}/delete"' in browser.get("/review").text
         path = f"/review/{key}/delete"
         page = browser.get(path)
         assert all(
             word in page.text
             for word in (
                 marker,
-                "permanent",
-                "Undo",
-                "backup",
-                "Asad",
-                "My saved phrases",
+                "Delete this case? This can't be undone.",
+                "Delete case</button>",
+                "Keep it",
+                "backups",
+                "sent",
             )
         )
         fields = confirm_fields(browser, key)
@@ -149,8 +152,8 @@ def test_confirmation_required_and_old_tabs_cannot_delete_edits_or_new_cases(
 ):
     key = confirmed(review)
     path = f"/review/{key}/delete"
-    assert "Delete case" not in browser.get("/review").text
-    assert browser.get(path).status_code == 409
+    assert ">Delete</button>" in browser.get("/review").text
+    assert browser.get(path).context["opened"] == key
     assert (
         browser.post(
             path, data={"revision": snapshot(review, key)[0]["revision"]}
@@ -158,7 +161,7 @@ def test_confirmation_required_and_old_tabs_cannot_delete_edits_or_new_cases(
         == 409
     )
     review.change(key, "reopen")
-    assert "Delete case" in browser.get("/review").text
+    assert ">Delete</button>" in browser.get("/review").text
     fields = confirm_fields(browser, key)
     for bad in ({}, {"revision": fields["revision"]}, dict(fields, revision="bad")):
         assert browser.post(path, data=bad).status_code == 409
@@ -322,3 +325,19 @@ def test_sharing_handles_disappearance_before_or_during_upload(
         assert not db.execute(
             "SELECT 1 FROM app_settings WHERE name='desktop.last_sent'"
         ).fetchone()
+
+
+def test_confirmed_case_deletes_directly_after_inline_check(review, browser):
+    key = confirmed(review)
+    before = credit(review)
+    page = browser.get(f"/review/{key}/delete")
+    case = page.text.split(f'id="case-{key}"')[1].split("</section>")[0]
+    assert "Delete this case? This can't be undone." in case and "Keep it" in case
+    assert credit(review) == before > 0
+    assert '<button form="keep-' in case and 'class="case-actions"' not in case
+    assert browser.get(f"/review?case_id={key}&move=open").context["opened"] == key
+    assert credit(review) == before
+    assert browser.post(
+        f"/review/{key}/delete", data=confirm_fields(browser, key)
+    ).is_success
+    assert credit(review) == 0

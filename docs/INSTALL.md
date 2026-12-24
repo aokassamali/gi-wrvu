@@ -23,7 +23,7 @@ After the update, choose **OK** when GI Log confirms the installed version and b
 3. **Review the Medicare licence** opens the terms in Settings. **Not now** hides this reminder for a week. You can still decide in Settings. Warnings about missing files stay visible.
 4. **Start tour** opens the separate practice log. **No thanks** hides the invitation on Review. You can always start the tour from **Help**.
 
-On Review, **Change** is beside an answer and **Edit** is for codes, counts and modifiers. Choosing **Edit** on a confirmed case takes it out of your total until you confirm it again. Look in **More** for **Later** and **Start this case over**, and use **Undo** at the top of Review to go back one step at a time.
+On Review, choose **Change** beside an answer or **Edit** to correct a case. A confirmed case stays in your total until you **Save** a change. Then choose **Confirm** to count it again. Use **Undo** at the top of Review to go back one step at a time.
 
 An update to Medicare files leaves the release on your confirmed work in place. Check **More → Settings → My setup → Contract** before changing it. To preview a different release for saved work, choose **Recalculate past months** below **Save contract**.
 
@@ -76,9 +76,9 @@ Check the site, service date and procedure type. GI Log remembers the last site 
 
 Answer the questions in yellow. Point to a code to see its words in blue. On a **Take a look** case, check the rows under your words. Choose **Change** beside an answer to choose again. Use **Confirm** for one case or the button above the ready cases for a group. With two ready, it says **Confirm all 2**. Only confirmed work counts.
 
-Choose **Edit** to change a count, remove a line or open **Modifier** beside a code. Type a name, short form or code in **Add a procedure or code** below the lines. Pick a matching procedure or choose **Add** for a code. If you added a procedure mentioned in your words, choose **Yes** under **Written in the note?** to see **Remember this phrase**.
+Choose **Edit** to correct the date, site or words, change a count, remove a line or open **Modifier** beside a code. Changing the words replaces the procedures and answers. In **Add a procedure**, pick a matching name or type a code and choose **Add**. Choose **Save** to apply your changes. To teach GI Log a phrase for a procedure you added, open **Edit** again and choose **Yes** under **Written in the note?** to see **Remember this phrase**.
 
-Use **More → Later** to set a case aside. When you come back, answer a question, edit a code or confirm it. **More** also holds **Private note**, **This was more complex**, **Copy codes**, **Report checklist**, **Give feedback on this case**, **Start this case over** and **Delete case**.
+Choose **More → Set aside for later** to come back to a case. **More** also offers **Private note**, **Harder than usual**, **Copy codes** and any **Report reminders**. To restore the original suggestions, choose **Edit → Start over → Save**. To delete a case, choose **Delete** on its card, then **Delete case** or **Keep it**. For feedback about the open case, choose **Give feedback** at the top.
 
 **Undo** at the top of Review names the last step. Choose it again to go back further. GI Log keeps up to 50 steps until you close it. Private notes, duration and complexity save separately. Deleting a case is permanent.
 

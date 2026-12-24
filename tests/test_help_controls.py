@@ -11,6 +11,7 @@ from test_feedback import channel, example  # noqa: F401
 from test_reader_labels import add, deliver, row
 from test_review import line
 from test_review_card import card_markup, web, work  # noqa: F401
+from test_review_edit import edit_case
 from test_review_undo import submit, undo
 from test_visit_web import fields
 from test_web import form, project  # noqa: F401
@@ -62,10 +63,14 @@ def review_screens(web, work):  # noqa: F811
     group = web.post("/review/2/confirm_clear", data={"expected": 2})
     assert undo(web, group).context["ready"] == 2
     change("confirm")
-    confirmed_edit = review_form(card(), "reopen")
+    confirmed_edit = card()
     assert "Edit" in labels(confirmed_edit)
-    opened = change("reopen")
-    assert "Done editing" in labels(opened.text)
+    opened = web.get(f"/review?case_id={key}&move=edit")
+    assert row(work, key)["status"] == "confirmed"
+    assert edit_case(
+        web, key, **{f"units_{line(work, key)['line_id']}": "2"}
+    ).is_success
+    assert row(work, key)["status"] == "draft"
     change("confirm")
     path = "/settings/recalculate"
     screens["past-months"] = [
@@ -117,47 +122,37 @@ def review_screens(web, work):  # noqa: F811
     saved = card()
     assert "Marked complex" in saved and "check tomorrow" in saved
 
-    edit("units", set_units="2", units="1")
-    screens["change-count"] = [answered, card()]
-    edit("units", set_units="1", units="2")
-    edit("units", units="3")
+    def save_line(name, value):
+        field = name.format(line(work, key)["line_id"])
+        assert edit_case(web, key, **{field: value}).is_success
+
+    save_line("units_{}", "3")
     assert line(work, key)["units"] == 3
-    edit("modifier_add", modifier="22")
+    screens["change-count"] = [answered, card()]
+    save_line("add_{}_22", "on")
     panel = card().split('class="modifiers"', 1)[1].split("</details>")[0]
-    assert "Remove" in labels(panel)
-    screens["modifiers"] = [foot, panel]
-    edit("modifier_remove", modifier="22")
-    edit("modifier_add", modifier="Q7")
-    edit("modifier_remove", modifier="Q7")
-    edit("remove")
+    assert "Remove 22" in panel
+    screens["modifiers"] = [answered, card()]
+    save_line("drop_{}_22", "on")
+    save_line("other_{}", "Q7")
+    save_line("drop_{}_Q7", "on")
+    save_line("remove_{}", "yes")
     empty = card()
-    change("add", query="Z0006")
+    assert edit_case(web, key, query="Z0006").is_success
     assert "Z0006" in card()
-    screens["fix-code"] = [
-        actions,
-        review_form(answered, "remove"),
-        review_form(empty, "add"),
-    ]
-    change("reset")
-    matches = change("add", query="double tok")
-    assert submit(web, matches.text, "add", key=key, action="stamp").is_success
+    screens["fix-code"] = [answered, empty]
+    assert edit_case(web, key, reset="yes").is_success
+    matches = edit_case(web, key, query="double tok", intent="add")
+    assert 'name="action" value="stamp"' in matches.text
+    assert edit_case(web, key, addition="action:stamp").is_success
     written = card()
-    change("written", action="stamp", decision="yes")
-    phrase = card()
-    change("remember_phrase", action="stamp", phrase="indigo")
+    assert edit_case(
+        web, key, written_stamp="yes", remember_stamp="on", phrase_stamp="indigo"
+    ).is_success
     settings = web.get("/settings").text.split('id="aliases"')[1].split("</details>")[0]
     assert "indigo" in settings
-    screens["add-procedure"] = [
-        foot,
-        review_form(draft, "add"),
-        review_form(written, "written"),
-    ]
-    screens["teach-phrase"] = [
-        foot,
-        review_form(written, "written"),
-        review_form(phrase, "remember_phrase"),
-        settings,
-    ]
+    screens["add-procedure"] = [draft, written]
+    screens["teach-phrase"] = [written, settings]
     assert web.post("/settings/aliases/1/delete").is_success
     path = f"/review/{key}/delete"
     screens["delete-case"] = [confirmed_edit, actions, web.get(path).text]
@@ -173,7 +168,7 @@ def review_screens(web, work):  # noqa: F811
 
     web.post("/settings/contract", data={"credit_mode": "modifier_adjusted"})
     key = add(work, "token")
-    edit("modifier_add", modifier="AS")
+    save_line("other_{}", "AS")
     question = card()
     edit("hospital_value", work_rvu="0.875", remember="on")
     rules = (
@@ -195,7 +190,8 @@ def review_screens(web, work):  # noqa: F811
     key = add(work, "token")
     deliver(work, key, "combine")
     screens["ai-check"] = [review_form(card(), "reader_choice")]
-    assert "Done editing" in labels(change("reader_choice", decision="neither").text)
+    opened = change("reader_choice", decision="neither")
+    assert next(c for c in opened.context["cards"] if c["id"] == key)["editing"]
 
     screens["log-visit"] = [
         web.get("/visits").text,
@@ -256,7 +252,11 @@ def desktop_screens(browser, monkeypatch):
     # Follow the case link and check the saved message while offline.
     example(desktop.store.db, status="draft")
     review = browser.get("/review").text
-    url = unescape(re.search(r'href="([^"]+)">Give feedback on this case', review)[1])
+    url = unescape(
+        re.search(
+            r'href="(/feedback\?page=Review&amp;case=[^"]+)">Give feedback', review
+        )[1]
+    )
     message = browser.get(url)
     assert "Attach this case" in message.text
 

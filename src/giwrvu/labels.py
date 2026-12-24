@@ -80,10 +80,16 @@ def augmented(catalog, raw, matches):
 
 
 def begin(db, case_id, case, digest, matches):
+    # Re-reading changed words keeps the existing sharing reference and receipts.
     db.execute(
         """INSERT INTO case_readings
         (case_id,first_reading,matcher_version,personal_matches,holdout,alias_from_holdout)
-        VALUES (?,?,?,?,?,?)""",
+        VALUES (?,?,?,?,?,?)
+        ON CONFLICT(case_id) DO UPDATE SET
+            first_reading=excluded.first_reading, matcher_version=excluded.matcher_version,
+            personal_matches=excluded.personal_matches, alias_from_holdout=excluded.alias_from_holdout,
+            second_reading=NULL, model_version=NULL, reader_state='unavailable',
+            audit=0, audit_skipped=0, final_actions='[]', removed='[]', outcome='accepted'""",
         (
             case_id,
             json.dumps(case.reading),
@@ -103,11 +109,18 @@ def pending_question(record, state):
     return None
 
 
-def receive(db, case_id, answer, model_version, catalog):
+def receive(db, case_id, answer, model_version, catalog, *, expected=None):
     """Commit a late answer without replacing a single matcher line or review edit."""
     db.execute("BEGIN IMMEDIATE")
     case = db.execute("SELECT * FROM cases WHERE case_id=?", (case_id,)).fetchone()
     record = get(db, case_id)
+    if expected is not None and (
+        not case
+        or (case["family"], case["raw_text"]) != expected
+        or not record
+        or record["reader_state"] != "pending"
+    ):
+        return
     if not record or record["reader_state"] not in {"pending", "unavailable"}:
         return
     if (
@@ -271,7 +284,7 @@ def record_choice(db, row, state, operation, fields):
             else None
         )
         require(
-            manual[name]["written"]
+            state.get("written", {}).get(name, manual[name]["written"])
             and row["family"] in CONTEXTS
             and match
             and WORD.search(phrase)

@@ -1,9 +1,11 @@
 """Synthetic errors, simulated time and in-memory encrypted deliveries only."""
 
 import json
+import socket
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from threading import Event
+from urllib.error import URLError
 
 import pytest
 from test_desktop_web import appdir, client  # noqa: F401
@@ -285,6 +287,46 @@ def test_failed_start_and_later_server_stop_wait_for_next_open(
         if when == "version":
             assert error["version"] == "unknown"
         assert all(marker not in str(error) for marker in MARKERS)
+
+
+@pytest.mark.parametrize(
+    "failure,category",
+    [
+        (ConnectionResetError(), "connection"),
+        (socket.gaierror(), "connection"),
+        (TimeoutError(), "timeout"),
+        (URLError(TimeoutError()), "timeout"),
+    ],
+)
+def test_offline_delivery_and_update_keep_only_operation_failures(
+    appdir,  # noqa: F811
+    channel,  # noqa: F811
+    monkeypatch,
+    failure,
+    category,
+):
+    def offline(*args, **kwargs):
+        raise failure
+
+    monkeypatch.setattr(launch.updates, "available", offline)
+    monkeypatch.setattr(sharing, "upload", offline)
+    with client(appdir) as web:
+        state = web.app.state.desktop
+        example(appdir.db)
+        state.sharing.choose(True)
+        state.sharing.wait()
+        assert not state.check_updates(background=False)
+        monkeypatch.setattr(state.messages, "cutoff", lambda: "9999")
+        web.post("/feedback", data={"text": "contrast"})
+        state.messages.wait()
+        assert not state.messages.history()[0]["sent_at"]
+        failed = [r for r in entries(state.usage) if r["event"] == "sharing"]
+        assert failed and all(
+            not r["worked"] and r["error"] == category for r in failed
+        )
+        assert not errors(state.usage)
+        state.usage.error("Reader", TimeoutError())
+        assert [r["page"] for r in errors(state.usage)] == ["Reader"]
 
 
 def test_background_failures_are_closed(appdir, channel, monkeypatch):  # noqa: F811

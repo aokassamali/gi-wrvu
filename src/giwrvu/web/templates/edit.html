@@ -1,19 +1,97 @@
-<div class="editor" id="edit-{{ card.id }}"{% if not card.editing %} hidden{% endif %}>
-  {% set _ = card.update(editor=0) %}
-  {% call post(card, "add", css="add-procedure") %}
-    <label>Add a procedure or code
-      <input type="search" name="query" data-procedure data-context="{{ card.context or '' }}" autocomplete="off" required
-             value="{{ card.query }}" placeholder="Type a name, short form or code">
+{% set form = card.form|default({}) %}
+<form class="editor" id="edit-{{ card.id }}" method="post" action="/review/{{ card.id }}/edit"
+      hx-post="/review/{{ card.id }}/edit" hx-target="#queue" hx-swap="outerHTML"
+      autocomplete="off" aria-label="Edit case {{ card.number }}"{% if not card.editing %} hidden{% endif %}>
+  <input type="submit" name="intent" value="save" hidden>
+  <input type="hidden" name="revision" value="{{ form.get('revision', card.revision) }}">
+  <div class="edit-fields">
+    <label>Date
+      <input type="{{ {10:'date',7:'month',4:'number'}[selected.service_date|length] }}" name="service_date"
+             value="{{ form.get('service_date', selected.service_date) }}" required>
     </label>
-    <button>Add</button>
-    <div class="results" role="group" aria-label="Matching procedures">
-      {% if card.matches is defined %}
-        {% for entry in card.matches %}
-          <button name="action" value="{{ entry.id }}">{{ entry.label }}</button>
-        {% else %}No match. Try another name.{% endfor %}
-        {% if card.query|length == 5 and card.query.isalpha() %}<button name="code">Add as code</button>{% endif %}
-      {% endif %}
+    <label>Site
+      <select name="site_id" required>
+        {% for site in sites %}<option value="{{ site.site_id }}"{% if site.site_id == form.get('site_id',selected.site_id)|int %} selected{% endif %}>{{ site.name }}</option>{% endfor %}
+      </select>
+    </label>
+  </div>
+  <label>What you did
+    <textarea name="text" rows="2" spellcheck="false" required aria-describedby="reread-{{ card.id }}">{{ form.get('text',card.raw) }}</textarea>
+  </label>
+  <p class="subtle" id="reread-{{ card.id }}">Changing these words reads the case again and replaces its procedures and answers. Leave out identifiers.</p>
+  {% if card.findings %}
+    <fieldset class="warning" tabindex="-1">
+      <legend>Check for identifiers before saving</legend>
+      <div class="words">{% for phrase,marked in card.warning_parts %}{% if marked %}<mark>{{ phrase }}</mark>{% else %}{{ phrase }}{% endif %}{% endfor %}</div>
+      <p>Nothing has been saved. Correct the text above or confirm each highlighted item.</p>
+      {% for finding in card.findings %}
+        <label><input type="checkbox" name="accepted" value="{{ finding.token }}"{% if finding.token in form.accepted %} checked{% endif %}> {{ finding.kind }} {{ loop.index }} is not an identifier.</label>
+      {% endfor %}
+    </fieldset>
+  {% endif %}
+  {% if form.reset %}
+    <input type="hidden" name="reset" value="yes">
+    <p role="status">Save to start over with the original suggestions and clear your answers and edits.</p>
+  {% else %}
+    {% if form.change is defined %}
+      <input type="hidden" name="change" value="{{ form.change }}">
+      <p role="status">Save to answer this again · {{ card.answers[form.change|int].label if form.change|int < card.answers|length }}</p>
+    {% endif %}
+    {% for line in card.lines if line.editable %}{% include "edit_line.html" %}{% endfor %}
+    {% for item in card.unplaced %}{% include "written.html" %}{% endfor %}
+    {% if card.edit_screening %}
+      <details class="edit-screening"{% if form.screening or form.risk %} open{% endif %}><summary>Change screening</summary>
+        <label>Screening
+          <select name="screening">
+            <option value="">Keep current choice</option>
+            {% for key,label in question("screening",{"none":"Not screening","medicare":"Screening, Medicare","other":"Screening, other payer"}).options.items() %}
+              <option value="{{ key }}"{% if form.screening==key %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        {% if card.edit_risk %}
+          <label>Risk <select name="risk">
+            {% for key,label in question("risk",card.risks).options.items() %}
+              <option value="{{ key }}"{% if form.get('risk',card.risk)==key %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select></label>
+        {% endif %}
+      </details>
+    {% endif %}
+    {% for value,label in card.additions %}
+      <div class="edit-line">
+        <input type="hidden" name="addition" value="{{ value }}">
+        <strong>{{ label }}</strong>
+        <button name="intent" value="discard_{{ loop.index0 }}" formnovalidate>Remove</button>
+      </div>
+    {% endfor %}
+    <div class="add-procedure">
+      <label>Add a procedure
+        <input type="search" name="query" data-procedure data-context="{{ card.context or '' }}"
+               value="{{ card.query }}" placeholder="Type a name, short form or code">
+      </label>
+      <button name="intent" value="add" formnovalidate>Add</button>
+      <div class="results" role="group" aria-label="Matching procedures">
+        {% if card.matches is defined %}
+          {% for entry in card.matches %}
+            <button name="action" value="{{ entry.id }}" formnovalidate>{{ entry.label }}</button>
+          {% else %}No match. Try another name.{% endfor %}
+          {% if card.query|length == 5 and card.query.isalpha() %}<button name="code" formnovalidate>Add as code</button>{% endif %}
+        {% endif %}
+      </div>
     </div>
-  {% endcall %}
-  {% set _ = card.update(editor=none) %}
-</div>
+  {% endif %}
+  <div class="case-reading">
+    {% if card.reading %}
+      <strong>How GI Log read it</strong>
+      <dl class="reading">{% for title,names in card.reading.items() if names %}<div><dt>{{ title }}</dt><dd>{{ names|join(" · ") }}</dd></div>{% endfor %}</dl>
+    {% endif %}
+    <small class="subtle">Fee schedule {{ card.release }}</small>
+  </div>
+  {% if not editable %}<p>Saving changes takes this case out of your total until you confirm it again.</p>{% endif %}
+  <div class="edit-actions">
+    {% if not form.reset %}<button name="intent" value="reset" formnovalidate>Start over</button>{% endif %}
+    <button name="intent" value="cancel" formnovalidate>Cancel</button>
+    <button name="intent" value="save" class="primary">Save</button>
+  </div>
+</form>

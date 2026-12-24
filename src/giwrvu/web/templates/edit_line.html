@@ -1,37 +1,30 @@
-{% set _ = card.update(editor=line.line_id if line else 0) %}
-<div class="edit-line"{% if line and line.focus %} data-edit-focus id="edit-focus"{% endif %}{% if not card.editing %} hidden{% endif %}>
-  {% if line and not line.dropped %}
-    {% call post(card, "units", line=line, css="unit-edit") %}
-      <input type="submit" hidden>
-      <button aria-label="Fewer {{ line.code }}" name="set_units" value="{{ line.units-1 }}"{% if line.units<=1 %} disabled{% endif %}>−</button>
-      <input type="number" name="units" min="1" required value="{{ line.units }}" aria-label="Units for {{ line.code }}" title="Press Enter to save">
-      <button aria-label="More {{ line.code }}" name="set_units" value="{{ line.units+1 }}">+</button>
-      <noscript><button>Save</button></noscript>
-    {% endcall %}
-    {% call post(card,"remove",line=line) %}<button class="danger line-action">Remove</button>{% endcall %}
-    {% include "modifiers.html" %}
-  {% endif %}
-  {% if line.edit_variant %}
-    {{ variant(card, line.subject, line.source, line.attribute, line.variant_options, line.current) }}
-  {% endif %}
-  {% if card.edit_screening and card.screening_line==(line.review_key if line else none) %}
-    <details class="edit-screening"><summary>Change screening</summary>
-      {% set item = dict(kind="screening") %}
-      {% include "decision.html" %}
-      {% if card.edit_risk %}
-        {% set item = dict(kind="risk") %}
-        {% include "decision.html" %}
-      {% endif %}
-    </details>
-  {% endif %}
-  {% if line %}
-    {% for field in ("site","lesion") if line["ask_"+field] %}
-      {% set item = dict(kind=field, line=line, subject=line.subject) %}
-      {% include "decision.html" %}
+{% set key = line.line_id %}
+{% if form.get("remove_" ~ key) %}
+  <input type="hidden" name="remove_{{ key }}" value="yes">
+  <p role="status">{{ line.label }} · Removed on Save</p>
+{% else %}
+  <fieldset class="edit-line"{% if line.focus %} data-edit-focus id="edit-focus"{% endif %}>
+    <legend>{{ line.label }} · {{ line.display }}{% if line.dropped %} · {{ line.why }}{% endif %}</legend>
+    {% if not line.dropped %}
+      <label class="unit-edit">Count
+        <input type="number" name="units_{{ key }}" min="1" required value="{{ form.get('units_' ~ key,line.units) }}">
+      </label>
+      {% include "modifiers.html" %}
+      <button class="danger line-action" name="intent" value="remove_{{ key }}" formnovalidate>Remove</button>
+    {% endif %}
+    {% if line.edit_variant %}
+      {% set prompt = question(line.attribute, line.variant_options, card.context) %}
+      {{ heading(prompt, [line.subject], line.attribute) }}
+      <select name="variant_{{ key }}" aria-label="{{ prompt.about([line.subject]) }}">
+          {% if line.current not in line.variant_options %}<option value="">Keep current choice</option>{% endif %}
+          {% for value,label in prompt.options.items() %}
+            <option value="{{ value }}"{% if value==form.get('variant_' ~ key,line.current) %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+      </select>
+    {% endif %}
+    {% for attr in ("site","lesion") if line["ask_"+attr] %}
+      <label>{{ attr|capitalize }} <input name="{{ attr }}_{{ key }}" maxlength="60" value="{{ form.get(attr ~ '_' ~ key,'') }}"></label>
     {% endfor %}
     {% if line.written %}{% set item = line.written %}{% include "written.html" %}{% endif %}
-  {% else %}
-    {% for item in card.unplaced %}{% include "written.html" %}{% endfor %}
-  {% endif %}
-</div>
-{% set _ = card.update(editor=none) %}
+  </fieldset>
+{% endif %}

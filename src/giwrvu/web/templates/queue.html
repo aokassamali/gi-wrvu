@@ -25,8 +25,8 @@
       {% endif %}
     </div>
     {% endif %}
+    {% if error %}<p role="alert" tabindex="-1">{{ error }}</p>{% endif %}
   </div>
-  {% if error %}<p role="alert" tabindex="-1" class="panel">{{ error }}</p>{% endif %}
   {% if missing_pairs or missing_fees %}
     <div role="status" class="panel files-warning">
       {% if missing_pairs %}Code-pair checks are off for {{ period }}, so totals may be too high.{% endif %}
@@ -40,18 +40,17 @@
     <div class="panel all-done">Everything you added is confirmed and counted. <a href="/month?month={{ month }}">View Month</a></div>
   {% endif %}
   {% for key, label in groups.items() if (counts[key] or (waiting and key in levels)) and (not practice_card or key==practice_card.group) and (not tour or tour.step!=6 or key=="clear") %}
-    {% if key!="confirmed" %}<div data-review-group="{{ key }}">{% endif %}
+    <div data-review-group="{{ key }}">
     {% if key=="clear" and counts[key] and not practice_card %}
       {{ parts.ready_group() }}
     {% elif key=="review_later" %}<h2>Set aside · {{ counts[key] }}</h2>
     {% elif key=="confirmed" %}
-      <details class="confirmed-group"{% if opened and cards|selectattr('id','equalto',opened)|selectattr('status','equalto','confirmed')|list %} open{% endif %}>
-      <summary>Confirmed · {{ counts[key] }}</summary>
+      <h2>Confirmed · {{ counts[key] }}</h2>
     {% endif %}
     {% for card in cards if card.group==key and (not practice_card or card.id==practice_card.id) %}
       {{ parts.review_card(card) }}
     {% endfor %}
-    {% if key=="confirmed" %}</details>{% else %}</div>{% endif %}
+    </div>
   {% endfor %}
   {% if cards %}
   <div class="day-info">

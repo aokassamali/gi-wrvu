@@ -489,7 +489,7 @@ def controls(row, lines, catalog):
 
 
 def _questions(options, lines, screening):
-    """Identify questions on the snapshot, including the choices in Edit codes."""
+    """Identify questions on the snapshot, including the choices in Edit."""
     if options["ask_context"]:
         yield "procedure_type", ""
     for action in options["unresolved"]:
