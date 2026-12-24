@@ -97,9 +97,13 @@ def create_app(
         quit_request = None
     usage_log = desktop.usage if desktop and not desktop.usage.disabled else None
     tour = desktop.tour if desktop and desktop.demo and demo else None
-    settings = (
-        demo_settings(root, database)[1] if demo else load_settings(root, data=data)
-    )
+    in_browser = bool(desktop and desktop.in_browser)
+    if in_browser:
+        settings = load_settings(root, example=True)
+    elif demo:
+        settings = demo_settings(root, database)[1]
+    else:
+        settings = load_settings(root, data=data)
     settings = replace(
         settings,
         date_precision=prefs.get("desktop.precision", settings.date_precision),
@@ -274,6 +278,7 @@ def create_app(
                 no_match=FLAGS["needs:unmapped"].sentence,
                 levels=LEVELS,
                 demo=demo,
+                in_browser=in_browser,
                 desktop=desktop,
                 can_quit=quit_request is not None,
                 update_offer=offer,
@@ -608,6 +613,10 @@ def create_app(
                 headers={"Content-Disposition": f'attachment; filename="{name}"'},
             )
 
+    pages = PAGES
+    if in_browser:
+        pages = {key: PAGES[key] for key in ("contract", "coding", "advanced")}
+
     @app.get("/settings")
     def preferences(request: Request, section: str = "", saved: str = ""):
         if section and section not in PAGES:
@@ -617,6 +626,8 @@ def create_app(
         )
 
     def settings_page(request, section, *, saved="", error="", focus=""):
+        if section and section not in pages:
+            return RedirectResponse("/settings", 303)
         installed = desktop if desktop and not demo and not desktop.demo else None
         with connect(database, read_only=True) as db:
             db.execute("BEGIN")
@@ -630,7 +641,7 @@ def create_app(
             saved=saved,
             settings_focus=focus,
             section=section,
-            pages=PAGES,
+            pages=pages,
             precision=settings.date_precision,
             **values,
         )
@@ -752,7 +763,7 @@ def create_app(
             )
 
     def help_page(request, question=None):
-        example = example_card(root)
+        example = example_card(root, practice=in_browser)
         results = help_index.search(question) if question else []
         return render(
             request,
@@ -1084,7 +1095,7 @@ def create_app(
 
     # The demo and preview use a separate practice log seeded in a future month.
     practice = None
-    if demo or (desktop and desktop.preview):
+    if not in_browser and (demo or (desktop and desktop.preview)):
         practice = practice_day(settings.fee_schedule_release if demo else "SAMPLE")
     summary = register_month(app, reviewer, render, edit_fields, save_dates, practice)
     register_hospital(app, database, lambda: settings, render)

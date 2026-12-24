@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Try GI Log</title>
+  <link rel="icon" href="./__ASSETS__/icon-32.png">
+  <link rel="stylesheet" href="./__ASSETS__/shell.css">
+  <script type="module" src="./__ASSETS__/shell.js"></script>
+</head>
+<body>
+  <header>
+    <strong>Demo. Everything here is made up: cases, wRVUs and pay.</strong>
+    <span>Don't enter real patient information. Nothing leaves this browser tab, and it's gone when you close it.</span>
+  </header>
+  <main id="loading">
+    <section>
+      <h1>Try GI Log</h1>
+      <p id="status" role="status">Opening the demo…</p>
+      <progress aria-label="Download" id="download"></progress>
+      <div id="actions" hidden>
+        <button id="retry">Try again</button>
+        <a href="https://github.com/aokassamali/gi-wrvu/blob/main/docs/INSTALL.md">Mac install guide</a>
+      </div>
+      <noscript>Turn on JavaScript to open the demo.</noscript>
+    </section>
+  </main>
+  <iframe title="GI Log practice log" id="app" hidden></iframe>
+</body>
+</html>

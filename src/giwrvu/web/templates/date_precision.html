@@ -5,4 +5,4 @@
     {% endfor %}
   </select>
 </label>
-<p class="subtle" id="date-privacy">Dates stay on this Mac and in its backups and are never in shared cases.</p>
+<p class="subtle" id="date-privacy">{% if in_browser %}Dates stay in this tab.{% else %}Dates stay on this Mac and in its backups and are never in shared cases.{% endif %}</p>

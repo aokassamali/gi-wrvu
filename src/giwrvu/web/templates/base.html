@@ -13,16 +13,16 @@
 </head>
 <body hx-history="false"{% if tour %} hx-disable{% endif %}{% if title == "Review" %} class="review-page"{% elif summary %} class="summary-page"{% elif title=="Settings" %} class="settings-screen"{% endif %}>
   {% if desktop and desktop.preview %}<div class="banner"><div class="wrap"><strong>Mac preview</strong> · Practice values · Temporary practice log · Nothing will be sent. Use made-up entries only.</div></div>{% endif %}
-  {% if demo %}{% include "demo_banner.html" %}{% endif %}
+  {% if demo and not in_browser %}{% include "demo_banner.html" %}{% endif %}
   <header class="top">
     <nav class="wrap" aria-label="Main">
-      <span class="brand">GI Log</span>
+      <span class="brand">GI Log{% if in_browser %} <small>· Practice values</small>{% endif %}</span>
       {% for url, label in [('/add','Add cases'), ('/review','Review'), ('/summary','Summary')] %}
         <a href="{{ url }}"{% if label == title or (label=="Summary" and title=="Month") %} class="on" aria-current="page"{% endif %}>{{ label }}{% if label == "Review" %} <span id="pending" class="count" aria-label="{{ pending }} flagged cases">{{ "{:,}".format(pending) if pending else '' }}</span>{% endif %}</a>
       {% endfor %}
       <span class="spacer"></span>
       <a class="text-link help-link" href="/help"{% if title=="Help" %} aria-current="page"{% endif %}>Help</a>
-      {% if desktop %}<a class="text-link give-feedback" href="/feedback?page={{ desktop.feedback_page(title)|urlencode }}{% if feedback_case %}&amp;case={{ feedback_case }}{% endif %}">Give feedback</a>{% endif %}
+      {% if desktop and not in_browser %}<a class="text-link give-feedback" href="/feedback?page={{ desktop.feedback_page(title)|urlencode }}{% if feedback_case %}&amp;case={{ feedback_case }}{% endif %}">Give feedback</a>{% endif %}
       <details class="more"><summary>More</summary>
         <div>
           {% for url, label in [('/visits','Visits'), ('/credentials','Credentials'), ('/guide','Guide'), ('/settings','Settings'), ('/accuracy','Accuracy')] %}

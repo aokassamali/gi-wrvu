@@ -14,13 +14,14 @@
 <body class="printing{% if summary %} summary-page{% endif %}">
   {% set return_to = request.url.path ~ ("?" ~ request.url.query if request.url.query else "") %}
   {% include "update_dialog.html" %}
-  {% if demo %}{% include "demo_banner.html" %}{% endif %}
+  {% if demo and not in_browser %}{% include "demo_banner.html" %}{% endif %}
   <main class="wrap">
+    {% if in_browser %}<strong>Practice values</strong>{% endif %}
     {% if tour %}{% include "tour.html" %}{% endif %}
     <div class="bar screen-only">
       {% if summary %}<a href="{{ link() }}">Back to Summary</a>{% else %}<a href="/month?month={{ month }}">Back to Month</a>{% endif %}<span class="spacer"></span>
       <a class="text-link" href="/help">Help</a>
-      {% if desktop %}<a class="text-link" href="/feedback?page=Month">Give feedback</a>{% endif %}
+      {% if desktop and not in_browser %}<a class="text-link" href="/feedback?page=Month">Give feedback</a>{% endif %}
       {% if report.pay and (report.hospital.ytd or report.hospital.month) %}
         {% if summary %}<div id="print-month">{% for name,value in options.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}</div>
         {% else %}<input id="print-month" type="hidden" name="month" value="{{ month }}">{% endif %}

@@ -10,6 +10,7 @@ from itertools import pairwise
 
 from giwrvu import labels
 from giwrvu.contract import read_contract
+from giwrvu.demo import PRACTICE_VALUE
 from giwrvu.engine.choices import controls, review_lines
 from giwrvu.engine.resolve import flag_message
 from giwrvu.engine.review_policy import assess
@@ -51,13 +52,16 @@ def _flags(keys):
     ]
 
 
-def example_card(root):
+def example_card(root, *, practice=False):
     """Render the normal card using only a fake action, phrase and price."""
     sample = root / "sample"
     with (sample / "catalog/actions.csv").open(encoding="utf-8-sig") as source:
         action = next(r for r in csv.DictReader(source) if r["action_id"] == "piece")
-    with (sample / "fee_schedule.csv").open(encoding="utf-8-sig") as source:
-        fee = next(r for r in csv.DictReader(source) if r["code"] == action["code"])
+    if practice:
+        fee = {"release": "SAMPLE", "work_rvu": PRACTICE_VALUE}
+    else:
+        with (sample / "fee_schedule.csv").open(encoding="utf-8-sig") as source:
+            fee = next(r for r in csv.DictReader(source) if r["code"] == action["code"])
     return {
         "level": "check",
         "number": 1,

@@ -1,0 +1,156 @@
+[
+  {
+    "file": "pyodide-314.0.8.tgz",
+    "kind": "engine",
+    "licence": "MPL-2.0",
+    "url": "https://registry.npmjs.org/pyodide/-/pyodide-314.0.8.tgz",
+    "sha256": "9a52704e0ae5b07aaacb8e4fed9f1658e8024694a078695ea45ac79dee4cefcb"
+  },
+  {
+    "file": "annotated_doc-0.0.7-py3-none-any.whl",
+    "kind": "pypi",
+    "licence": "MIT",
+    "url": "https://files.pythonhosted.org/packages/5e/b1/9530d6bee606979d54501adcc767d958a38929827f11a524b0d93429d2ad/annotated_doc-0.0.7-py3-none-any.whl",
+    "sha256": "6bc31bbbec6dfaaedc1676dbc11dbda96fe22a2b5c400e9ebad113fec44a9dc6"
+  },
+  {
+    "file": "annotated_types-0.7.0-py3-none-any.whl",
+    "kind": "pyodide",
+    "licence": "MIT",
+    "url": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/annotated_types-0.7.0-py3-none-any.whl",
+    "sha256": "6541523b4b16c1953d2fc9b82fb86c540eea9f78fca329ab371ed13a8b0faa51"
+  },
+  {
+    "file": "anyio-4.13.0-py3-none-any.whl",
+    "kind": "pyodide",
+    "licence": "MIT",
+    "url": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/anyio-4.13.0-py3-none-any.whl",
+    "sha256": "ea08c971f29d33d940864407ceb08601836ac8924d3b4f27db6612ed47faeafc"
+  },
+  {
+    "file": "cffi-2.0.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+    "kind": "pyodide",
+    "licence": "MIT",
+    "url": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/cffi-2.0.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+    "sha256": "9ae1a61096321cef7248e02293f42d000fa87b73a3e795705a2444290590459d"
+  },
+  {
+    "file": "click-8.3.1-py3-none-any.whl",
+    "kind": "pyodide",
+    "licence": "BSD-3-Clause",
+    "url": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/click-8.3.1-py3-none-any.whl",
+    "sha256": "d3118144289833a6a3868e953a63a57f6166b33497e1cbe6231423de27465f78"
+  },
+  {
+    "file": "fastapi-0.168.1-py3-none-any.whl",
+    "kind": "pypi",
+    "licence": "MIT",
+    "url": "https://files.pythonhosted.org/packages/f9/3a/6a75da06cb28e7e59588d6b856e5456b08a7cebf0e6009a7283b52e8e04d/fastapi-0.168.1-py3-none-any.whl",
+    "sha256": "8d1c9698383b146ec270dbe27d117371d899e0976f703e2b4c404eadc0308e3e"
+  },
+  {
+    "file": "h11-0.16.0-py3-none-any.whl",
+    "kind": "pyodide",
+    "licence": "MIT",
+    "url": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/h11-0.16.0-py3-none-any.whl",
+    "sha256": "d920caa25363694bc8de71ba42e5e2bc3353c8df6bcf5025551386e279bca264"
+  },
+  {
+    "file": "idna-3.11-py3-none-any.whl",
+    "kind": "pyodide",
+    "licence": "BSD-3-Clause",
+    "url": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/idna-3.11-py3-none-any.whl",
+    "sha256": "1619419bc899f07c7a608a12e8238e5e0bc15bb25fec90cfe20a86bb849ba0d8"
+  },
+  {
+    "file": "jinja2-3.1.6-py3-none-any.whl",
+    "kind": "pyodide",
+    "licence": "BSD-3-Clause",
+    "url": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/jinja2-3.1.6-py3-none-any.whl",
+    "sha256": "9330ec9cf2241fb8fc352928ea5e72016bf82de1d3d3b71ffea52a093a3ebab8"
+  },
+  {
+    "file": "markupsafe-3.0.3-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+    "kind": "pyodide",
+    "licence": "BSD-3-Clause",
+    "url": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/markupsafe-3.0.3-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+    "sha256": "b44c364dc0d19e4210ce68ab77833c2b5d608f78fe6966263add4fc1fa667d97"
+  },
+  {
+    "file": "opentelemetry_api-1.46.1-py3-none-any.whl",
+    "kind": "pypi",
+    "licence": "Apache-2.0",
+    "url": "https://files.pythonhosted.org/packages/f1/f0/20152aa78eaed1f3546b5ab5694084370244c562f930f74c4ad8a31170dd/opentelemetry_api-1.46.1-py3-none-any.whl",
+    "sha256": "d1250d198381c8e55dc42239e073a9c413cd4149281419971ab766f9e8e2e4b5"
+  },
+  {
+    "file": "pycparser-3.0-py3-none-any.whl",
+    "kind": "pyodide",
+    "licence": "BSD-3-Clause",
+    "url": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pycparser-3.0-py3-none-any.whl",
+    "sha256": "0b4cbc12c42e25df55343342fb0da45b189181e4f360602f9721db2016fc3a4b"
+  },
+  {
+    "file": "pydantic-2.12.5-py3-none-any.whl",
+    "kind": "pyodide",
+    "licence": "MIT",
+    "url": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pydantic-2.12.5-py3-none-any.whl",
+    "sha256": "04854875001e07a8a74d87b7c80296cba168773d8c9804e232d695f82484d7d7"
+  },
+  {
+    "file": "pydantic_core-2.41.5-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+    "kind": "pyodide",
+    "licence": "MIT",
+    "url": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pydantic_core-2.41.5-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+    "sha256": "54703fa42a0d4d574283cfb8f08050ba7820c9a42b0a21bc1286407d9a9e54da"
+  },
+  {
+    "file": "pynacl-1.6.2-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+    "kind": "pyodide",
+    "licence": "Apache-2.0",
+    "url": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pynacl-1.6.2-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+    "sha256": "6c778778e04ebea37ab645f94634957c6c808e96c410610fc3094a72d111bde1"
+  },
+  {
+    "file": "python_multipart-0.0.34-py3-none-any.whl",
+    "kind": "pypi",
+    "licence": "Apache-2.0",
+    "url": "https://files.pythonhosted.org/packages/f5/0e/090c52b122d8ec5fa37942c1410fea9cf04ce98bca0c84dde7f0aa11594d/python_multipart-0.0.34-py3-none-any.whl",
+    "sha256": "ebacd224bd686eee2f9aa1066a657affe07435a185834e05e5235e2e59173e91"
+  },
+  {
+    "file": "sniffio-1.3.1-py3-none-any.whl",
+    "kind": "pyodide",
+    "licence": "MIT OR Apache-2.0",
+    "url": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/sniffio-1.3.1-py3-none-any.whl",
+    "sha256": "1e0f350ca8eac5252c1af9a8d93a7edd70056c1eddf5661f6950688094d1f670"
+  },
+  {
+    "file": "starlette-1.10.0-py3-none-any.whl",
+    "kind": "pypi",
+    "licence": "BSD-3-Clause",
+    "url": "https://files.pythonhosted.org/packages/88/2e/947cfe02def9371c07cd5bf5b6b61c829e9aecb9904db02a66cfafbc1eec/starlette-1.10.0-py3-none-any.whl",
+    "sha256": "478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4"
+  },
+  {
+    "file": "typing_extensions-4.15.0-py3-none-any.whl",
+    "kind": "pyodide",
+    "licence": "PSF-2.0",
+    "url": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/typing_extensions-4.15.0-py3-none-any.whl",
+    "sha256": "4fec68770a05408e668a4fa53d6bf4f0f684b9dacf820c7c5d6e97d3ad225e29"
+  },
+  {
+    "file": "typing_inspection-0.4.2-py3-none-any.whl",
+    "kind": "pyodide",
+    "licence": "MIT",
+    "url": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/typing_inspection-0.4.2-py3-none-any.whl",
+    "sha256": "deb989630985f7a7296b90357a947a804a7612cecbb6439d6e71128e01f61051"
+  },
+  {
+    "file": "uvicorn-0.57.0-py3-none-any.whl",
+    "kind": "pypi",
+    "licence": "BSD-3-Clause",
+    "url": "https://files.pythonhosted.org/packages/52/10/be7ba43079ce8f0d73c4b33a084dcec26e8d99b1ca898158ccbf033e70fd/uvicorn-0.57.0-py3-none-any.whl",
+    "sha256": "b43db6f4fd31710c256e4f026f06c04a3a299e41941894a5ceba3b96c137e374"
+  }
+]

@@ -31,7 +31,7 @@
     <div role="status" class="panel files-warning">
       {% if missing_pairs %}Code-pair checks are off for {{ period }}, so totals may be too high.{% endif %}
       {% if missing_fees %}Work values are unavailable for this release.{% endif %}
-      <a href="/settings?section=medicare#medicare-files">Check Medicare files</a>
+      {% if not in_browser %}<a href="/settings?section=medicare#medicare-files">Check Medicare files</a>{% endif %}
     </div>
   {% endif %}
   {% if not cards %}
