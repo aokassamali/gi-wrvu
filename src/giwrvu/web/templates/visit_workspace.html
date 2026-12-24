@@ -142,15 +142,15 @@ hx-post="/visits/preview" hx-include="closest form" hx-target="{{ target }}" hx-
   </div>
   {% if visits %}
     <div class="scroll-table">
-      <table class="reference visit-list">
-        <thead><tr><th>Setting and kind</th><th>Level</th><th>Payer</th><th>Code</th><th>Credit</th><th>Note</th><th>Actions</th></tr></thead>
-        <tbody>
+      <table role="table" class="reference visit-list">
+        <thead role="rowgroup"><tr role="row"><th role="columnheader">Setting and kind</th><th role="columnheader">Level</th><th role="columnheader">Payer</th><th role="columnheader">Code</th><th role="columnheader">Credit</th><th role="columnheader">Note</th><th role="columnheader">Actions</th></tr></thead>
+        <tbody role="rowgroup">
           {% for v in visits %}
-          <tr id="visit-{{ v.visit_id }}">
-            <td>{{ v.setting|capitalize }} · {{ v.kind|capitalize }}{% if sites|length > 1 %}<div class="subtle">{{ v.site }}</div>{% endif %}</td>
-            <td>{{ v.level }} · {% if v.basis == 'time' %}{{ v.minutes }} min{% else %}{{ v.mdm }}{% endif %}</td>
-            <td>{{ v.payer|capitalize }}</td>
-            <td><strong class="mono">{{ v.display }}</strong>
+          <tr role="row" id="visit-{{ v.visit_id }}">
+            <td role="cell">{{ v.setting|capitalize }} · {{ v.kind|capitalize }}{% if sites|length > 1 %}<div class="subtle">{{ v.site }}</div>{% endif %}</td>
+            <td role="cell">{{ v.level }} · {% if v.basis == 'time' %}{{ v.minutes }} min{% else %}{{ v.mdm }}{% endif %}</td>
+            <td role="cell">{{ v.payer|capitalize }}</td>
+            <td role="cell"><strong class="mono">{{ v.display }}</strong>
               {% if v.check %}
                 <form method="post" action="/visits/{{ v.visit_id }}/always">
                   <input type="hidden" name="revision" value="{{ v.revision }}">
@@ -159,9 +159,9 @@ hx-post="/visits/preview" hx-include="closest form" hx-target="{{ target }}" hx-
                 </form>
               {% endif %}
             </td>
-            <td>{% if v.credit is none %}No value in fee schedule.{% else %}{{ number(v.credit) }} wRVUs{% endif %} <small>{{ v.release }}</small></td>
-            <td>{{ v.note }}</td>
-            <td>
+            <td role="cell">{% if v.credit is none %}No value in fee schedule.{% else %}{{ number(v.credit) }} wRVUs{% endif %} <small>{{ v.release }}</small></td>
+            <td role="cell">{{ v.note }}</td>
+            <td role="cell">
               <a href="/visits?edit={{ v.visit_id }}">Edit</a>
               <details>
                 <summary>Delete</summary>

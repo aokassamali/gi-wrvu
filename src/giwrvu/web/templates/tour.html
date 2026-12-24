@@ -14,7 +14,7 @@
     {% elif tour.phase=="help" %}
       <p>You found Help. Look beside Help at the top and open <strong>Give feedback</strong>.</p>
     {% else %}
-      <p>In Month, look under Work credit for Confirmed cases. Only the cases you confirmed count. Now choose <strong>Help</strong> at the top.</p>
+      <p>In Summary, look for <strong>Confirmed cases</strong> beside your wRVUs. Only the cases you confirmed count. Now choose <strong>Help</strong> at the top.</p>
     {% endif %}
   {% elif title!="Review" %}
     <a class="help-action" href="{{ tour.destination }}">Return to the practice cards</a>
@@ -50,7 +50,7 @@
   {% elif tour.step==6 %}
     {% include "tour_ready.html" %}
   {% elif tour.step==7 %}
-    <p>Open <a href="/month?month={{ month }}">Month</a> to see the credit for those cases.</p>
+    <p>Open <a href="/summary">Summary</a> to see the credit for those cases.</p>
   {% endif %}
   <form class="tour-controls" method="post">
     <button formaction="/tour/back">Back</button>

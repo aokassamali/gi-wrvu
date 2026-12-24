@@ -1,11 +1,11 @@
 {% if ms.checking %}
   <p role="status" class="subtle" hx-get="/desktop/medicare/status?return_to={{ return_to|urlencode }}" hx-trigger="load delay:2s" hx-swap="outerHTML">Checking Medicare files…</p>
 {% else %}
-  {% if ms.notice and title != "Settings" %}
+  {% if ms.notice and section != "medicare" %}
     <p role="status">Medicare files updated for {{ ms.period }}</p>
   {% endif %}
   {% if ms.release and ms.selected != ms.release %}
-    <p role="status">{{ ms.release }} loaded. Totals still use {{ ms.selected }}. <a href="/settings#contract">Choose release</a></p>
+    <p role="status">{{ ms.release }} loaded. Totals still use {{ ms.selected }}. <a href="/settings?section=contract#contract">Choose release</a></p>
   {% endif %}
   {% if ms.unavailable %}
     <p role="status">Medicare has already replaced the files for {{ ms.unavailable }}. Checks for that quarter are unavailable from the site.</p>
@@ -16,5 +16,5 @@
       <button>Open CMS links and import from Downloads</button>
     </form>
   {% endif %}
-  {% if ms.changed %}<p><a href="/settings#medicare-files">Review changes to confirmed cases</a></p>{% endif %}
+  {% if ms.changed %}<p><a href="/settings?section=medicare#medicare-files">Review changes to confirmed cases</a></p>{% endif %}
 {% endif %}

@@ -27,10 +27,6 @@ def project(tmp_path):
         "visits,B1 and B2: two circles,Second shape.,\n"
         "visits,Consults and hospital visits,Third shape.,\n"
     )
-    config = tmp_path / "sample/settings.example.toml"
-    config.write_text(
-        config.read_text().replace('date_precision = "month"', 'date_precision = "day"')
-    )
     database = tmp_path / "log.db"
     load_fee_schedule(SAMPLE / "fee_schedule.csv", database, "SAMPLE")
     return tmp_path, database
@@ -82,7 +78,7 @@ def test_page_catalog_controls_and_links(client):
     ).text
     assert "small or medium" in hospital and 'name="ongoing"' not in hospital
     assert "entry-consults" in hospital
-    assert "Visit-complexity modifier" in client.get("/settings").text
+    assert "Visit-complexity modifier" in client.get("/settings?section=contract").text
 
 
 def test_preview_is_read_only_and_stale_preview_cannot_save(client, project):
@@ -182,7 +178,7 @@ def test_unsourced_choice_persists_and_undo_reinstates_check(client, project):
     assert client.post("/visits/1/always", data={"revision": "0"}).is_success
     with TestClient(create_app(project[1], root=project[0])) as again:
         assert "Right every time" not in again.post("/visits/preview", data=data).text
-        assert "Z0007" in again.get("/settings").text
+        assert "Z0007" in again.get("/settings?section=advanced").text
         again.post("/settings/reviews/1/undo")
         assert "Right every time" in again.post("/visits/preview", data=data).text
 
@@ -277,25 +273,19 @@ def test_right_every_time_stays_with_the_previewed_row(client):
 
 def test_recorded_dates_remain_accessible_when_precision_changes(project):
     root, database = project
-    config = root / "sample/settings.example.toml"
-    initial = config.read_text()
-    config.write_text(
-        initial.replace('date_precision = "day"', 'date_precision = "month"')
-    )
     with TestClient(create_app(database, root=root)) as browser:
+        browser.post("/settings/dates", data={"precision": "month"})
         assert save(
             browser, fields(service_date="2099-02", note="first shape")
         ).is_success
-    config.write_text(initial)
+        browser.post("/settings/dates", data={"precision": "day"})
     with TestClient(create_app(database, root=root)) as browser:
         page = browser.get("/visits?date=2099-02")
         assert page.is_success and "first shape" in page.text
         assert page.context["precision"] == "day"
         assert browser.get("/visits?edit=1").context["precision"] == "month"
         assert save(browser, fields(note="second shape")).is_success
-    config.write_text(
-        initial.replace('date_precision = "day"', 'date_precision = "month"')
-    )
+        browser.post("/settings/dates", data={"precision": "month"})
     with TestClient(create_app(database, root=root)) as browser:
         page = browser.get("/visits?date=" + DAY)
         assert page.is_success and "second shape" in page.text

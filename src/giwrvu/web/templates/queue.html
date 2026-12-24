@@ -1,8 +1,8 @@
 {% import "review_parts.html" as parts with context %}
-{% if partial %}<span id="pending" class="count" hx-swap-oob="true" aria-label="{{ pending }} flagged cases">{{ pending or '' }}</span>{% endif %}
+{% if partial %}<span id="pending" class="count" hx-swap-oob="true" aria-label="{{ pending }} flagged cases">{{ "{:,}".format(pending) if pending else '' }}</span>{% endif %}
 <div id="queue" data-move="{{ move }}"{% if focus %} data-focus="case-{{ focus }}"{% endif %}{% if waiting %} data-reading="{{ parts.reading_url() }}"{% endif %}>
   <div class="review-top">
-    {% if sharing_overdue %}<p role="status">No cases shared in 14 days. <a href="/settings#sharing">Check Sharing</a></p>{% endif %}
+    {% if sharing_overdue %}<p role="status">No cases shared in 14 days. <a href="/settings?section=sharing#sharing">Check Sharing</a></p>{% endif %}
     <div class="review-title">
       <h1>{{ parts.title() }}</h1>
       {% if cards %}<a class="month-credit" href="/month?month={{ month }}">{{ month_total }} confirmed this month</a>{% endif %}
@@ -31,7 +31,7 @@
     <div role="status" class="panel files-warning">
       {% if missing_pairs %}Code-pair checks are off for {{ period }}, so totals may be too high.{% endif %}
       {% if missing_fees %}Work values are unavailable for this release.{% endif %}
-      <a href="/settings#medicare-files">Check Medicare files</a>
+      <a href="/settings?section=medicare#medicare-files">Check Medicare files</a>
     </div>
   {% endif %}
   {% if not cards %}

@@ -8,9 +8,9 @@ GI Log works with its rule matcher alone. Comparisons use one local GGUF. The ap
 
 Follow the [Mac installation guide](INSTALL.md). The installer verifies the [official b13132 runtime](https://github.com/ggml-org/llama.cpp/releases/tag/b13132) for the chip. Intel uses CPU only. Apple silicon uses the runtime’s automatic placement. From v0.11.1 the installer retrieves the [pinned 4-bit file](../src/giwrvu/desktop/model.json) from [Hugging Face](https://huggingface.co/asadkass/gi-wrvu-readers). It needs no account or token. Only the model file downloads. The app never sends notes to Hugging Face.
 
-An upgrade from v0.11.0 keeps your existing reader choice. If you have no reader yet, choose **More → Settings → This Mac → AI double-check → Download AI double-check · 2.55 GiB**. A partial download changes the button to **Continue download · 2.55 GiB**. A verified copy enables **Download again · 2.55 GiB** in Settings. The working copy stays in place until the replacement passes its checks.
+An upgrade from v0.11.0 keeps your existing reader choice. If you have no reader yet, choose **More → Settings → Medicare files and AI reader → AI double-check → Download AI double-check · 2.55 GiB**. A partial download changes the button to **Continue download · 2.55 GiB**. A verified copy enables **Download again · 2.55 GiB** in Settings. The working copy stays in place until the replacement passes its checks.
 
-For manual setup, open **More → Settings → This Mac → AI double-check → Use a file from this Mac → Open models folder**. Put `giwrvu-qwen35-4b-v21-q4_k_m.gguf` directly there. Choose **Check copied file**. Wait for a matching SHA-256, then select **Test AI double-check**. It averages five synthetic examples, then sets a limit of three times the slowest plus two seconds, rounded up and bounded to 5–300 seconds. Repeat on a new Mac. Clearing the folder and choosing **Save folder** disables the reader, including after restart.
+For manual setup, open **More → Settings → Medicare files and AI reader → AI double-check → Use a file from this Mac → Open models folder**. Put `giwrvu-qwen35-4b-v21-q4_k_m.gguf` directly there. Choose **Check copied file**. Wait for a matching SHA-256, then select **Test AI double-check**. It averages five synthetic examples, then sets a limit of three times the slowest plus two seconds, rounded up and bounded to 5–300 seconds. Repeat on a new Mac. Clearing the folder and choosing **Save folder** disables the reader, including after restart.
 
 ## Apple silicon source checkout
 
@@ -57,7 +57,7 @@ Use the absolute path printed by `realpath`. The two environment settings above 
 uv run --locked giwrvu serve
 ```
 
-Open [Settings](http://127.0.0.1:8000/settings#reader) in the local app. Under **AI double-check**, paste the absolute folder path and save. Refresh after a few seconds and compare the displayed SHA-256 with the value above. The hash identifies the file. A saved hash alone does not establish that the server is installed or that inference succeeded.
+Open [Settings](http://127.0.0.1:8000/settings?section=medicare#reader) in the local app. Under **Local models folder**, paste the absolute folder path and save. Refresh after a few seconds and compare the displayed SHA-256 with the value above. The hash identifies the file. A saved hash alone does not establish that the server is installed or that inference succeeded.
 
 Save a synthetic draft with a procedure type to check the setup. Review appears immediately. The first comparison includes model load time. The app quietly continues with the matcher if the file or server is absent, a request times out, or a reply fails validation. If you need to diagnose an installation, first check `llama-server --version`, the file name, local permissions and the hash. The app never needs a key from a remote model provider.
 

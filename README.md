@@ -58,7 +58,7 @@ checks on every push.
 
 ## Review demo
 
-On the Mac, choose **Try demo** during setup or under **More → Settings → Help**.
+On the Mac, choose **Try demo** during setup or under **More → Settings → Advanced → Checks, setup and demo**.
 From source, run `uv run --locked giwrvu preview-mac` and open
 [the preview](http://127.0.0.1:8011/). Choose **Later → Try demo** to see
 the same ten practice cases, including two already confirmed in the preview.

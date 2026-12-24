@@ -87,7 +87,7 @@ def _selected(job, files):
 
 def register(app, render, reviewer, desktop):
     job = desktop.medicare = Medicare(desktop, reviewer)
-    back = "/settings#medicare-files"
+    back = "/settings?section=medicare#medicare-files"
 
     @asynccontextmanager
     async def lifespan(app):

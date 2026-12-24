@@ -4,21 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="htmx-config" content='{"historyCacheSize":0,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"attributesToSettle":["class"]}'>
-  <title>GI Log · {{ "Summary" if summary else title }}</title>
+  <title>GI Log · {{ pages[section][0] if title == "Settings" and section else "Summary" if summary else title }}</title>
   {% include "icons.html" %}
   <link rel="stylesheet" href="/static/tracker.css">
   {% if desktop and not desktop.usage.disabled %}<script defer src="/static/errors.js" data-page="{{ desktop.feedback_page(title) }}"></script>{% endif %}
   <script defer src="/static/htmx-2.0.8.min.js"></script>
   <script defer src="/static/tracker.js"></script>
 </head>
-<body hx-history="false"{% if tour %} hx-disable{% endif %}{% if title == "Review" %} class="review-page"{% elif summary %} class="summary-page"{% endif %}>
+<body hx-history="false"{% if tour %} hx-disable{% endif %}{% if title == "Review" %} class="review-page"{% elif summary %} class="summary-page"{% elif title=="Settings" %} class="settings-screen"{% endif %}>
   {% if desktop and desktop.preview %}<div class="banner"><div class="wrap"><strong>Mac preview</strong> · Practice values · Temporary practice log · Nothing will be sent. Use made-up entries only.</div></div>{% endif %}
   {% if demo %}{% include "demo_banner.html" %}{% endif %}
   <header class="top">
     <nav class="wrap" aria-label="Main">
       <span class="brand">GI Log</span>
       {% for url, label in [('/add','Add cases'), ('/review','Review'), ('/summary','Summary')] %}
-        <a href="{{ url }}"{% if label == title or (label=="Summary" and title=="Month") %} class="on" aria-current="page"{% endif %}>{{ label }}{% if label == "Review" %} <span id="pending" class="count" aria-label="{{ pending }} flagged cases">{{ pending or '' }}</span>{% endif %}</a>
+        <a href="{{ url }}"{% if label == title or (label=="Summary" and title=="Month") %} class="on" aria-current="page"{% endif %}>{{ label }}{% if label == "Review" %} <span id="pending" class="count" aria-label="{{ pending }} flagged cases">{{ "{:,}".format(pending) if pending else '' }}</span>{% endif %}</a>
       {% endfor %}
       <span class="spacer"></span>
       <a class="text-link help-link" href="/help"{% if title=="Help" %} aria-current="page"{% endif %}>Help</a>
@@ -26,7 +26,7 @@
       <details class="more"><summary>More</summary>
         <div>
           {% for url, label in [('/visits','Visits'), ('/credentials','Credentials'), ('/guide','Guide'), ('/settings','Settings'), ('/accuracy','Accuracy')] %}
-            <a href="{{ url }}"{% if label == title %} class="on" aria-current="page"{% endif %}>{{ label }}{% if label=="Credentials" %} <span id="credential-due" class="count" aria-label="{{ due }} due soon or overdue">{{ due or '' }}</span>{% endif %}</a>
+            <a href="{{ url }}"{% if label == title %} class="on" aria-current="page"{% endif %}>{{ label }}{% if label=="Credentials" %} <span id="credential-due" class="count" aria-label="{{ due }} due soon or overdue">{{ "{:,}".format(due) if due else '' }}</span>{% endif %}</a>
           {% endfor %}
         </div>
       </details>

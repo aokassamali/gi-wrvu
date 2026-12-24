@@ -475,3 +475,13 @@ def test_undo_and_modifier_help(help_index):
     modifier = help_index.pages["modifiers"]
     assert "GI Log adds most" in modifier.steps[0]
     assert modifier.guide
+
+
+def test_current_settings_and_date_instructions(appdir):  # noqa: F811
+    with client(appdir) as web:
+        for path in ("/help", "/guide"):
+            page = web.get(path).text
+            assert "My setup" not in page and "This Mac →" not in page
+            assert "Coding choices" in page and "full date" in page
+            assert "My contract" in page and "Summary" in page
+        assert "coding-defaults" in search("how do I save full dates")

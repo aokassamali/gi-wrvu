@@ -15,6 +15,7 @@ from giwrvu.engine.choices import ReviewError
 from giwrvu.extract.local_reader import fingerprint
 from giwrvu.intake import MIGRATION, connect, initialize
 from giwrvu.refdata.ncci import history_index
+from giwrvu.settings import pin_date_precision
 
 DEFAULT_HOME = Path.home() / "Library/Application Support/GI Log"
 DATABASE = "giwrvu.sqlite3"
@@ -60,8 +61,9 @@ def validate(path):
 
 
 def migrate(path):
-    initialize(path)
+    new_log = initialize(path)
     with connect(path) as db:
+        pin_date_precision(db, new_log, path.parent)
         for script in ("001_fee_schedule.sql", "002_ncci.sql", "medicare.sql"):
             db.executescript(MIGRATION.with_name(script).read_text())
         if not history_index(db):

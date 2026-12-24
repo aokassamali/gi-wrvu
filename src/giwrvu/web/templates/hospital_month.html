@@ -47,11 +47,11 @@
       <tbody>
         <tr>
           <th scope="rowgroup" rowspan="{{ 4 if item.hospital_visits is not none else 3 }}">{{ label }}{% if (label==period_name and summary and h.missing_months) or (label=="Contract YTD" and h.missing_ytd) %}<small>Reported months only</small>{% endif %}</th>
-          <th>Confirmed cases</th><td>{{ item.log_cases }}</td><td>{{ item.hospital_cases }}</td><td>{{ '%+d'|format(item.case_gap) if item.case_gap else '0' }}</td>
+          <th>Confirmed cases</th><td>{{ "{:,}".format(item.log_cases) }}</td><td>{{ "{:,}".format(item.hospital_cases) }}</td><td>{{ "{:+,}".format(item.case_gap) if item.case_gap else '0' }}</td>
           {% if show_dollars %}<td>—</td>{% endif %}
         </tr>
         {% if item.hospital_visits is not none %}
-          <tr><th>Visits</th><td>{{ item.log_visits }}</td><td>{{ item.hospital_visits }}</td><td>{{ '%+d'|format(item.visit_gap) if item.visit_gap else '0' }}</td>{% if show_dollars %}<td>—</td>{% endif %}</tr>
+          <tr><th>Visits</th><td>{{ "{:,}".format(item.log_visits) }}</td><td>{{ "{:,}".format(item.hospital_visits) }}</td><td>{{ "{:+,}".format(item.visit_gap) if item.visit_gap else '0' }}</td>{% if show_dollars %}<td>—</td>{% endif %}</tr>
         {% endif %}
         {% for key, name in [('full','Full'), ('modifier_adjusted','Modifier-adjusted')] %}
           {% set diff = item[key] %}

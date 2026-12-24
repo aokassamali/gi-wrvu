@@ -76,4 +76,6 @@ def register(app, render, reviewer, desktop):
                 stamp = datetime.now(UTC).astimezone().strftime("%Y-%m-%dT%H%M%S%f")
                 snapshot(path, path.with_name(f"before-{stamp}.sqlite3"))
             calculate(db, contract, reviewer.catalog, target, chosen)
-        return RedirectResponse("/settings?saved=recalculated#contract", 303)
+        return RedirectResponse(
+            "/settings?section=contract&saved=recalculated#recalculated", 303
+        )

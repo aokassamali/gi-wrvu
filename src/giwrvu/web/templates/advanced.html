@@ -1,0 +1,66 @@
+<div id="advanced">
+  <p>Choose <strong>Ask me again</strong> to bring a question back for future cases.</p>
+  <section class="answers" id="reviews" tabindex="-1">
+    <h2 class="group">Right every time</h2>
+    <p>These entries no longer need a routine check in this log. Other questions still appear.</p>
+    {% if entries %}
+    <table role="table" class="reference">
+      <thead role="rowgroup"><tr role="row"><th role="columnheader">Procedure</th><th role="columnheader">Reviewed on</th><th role="columnheader"></th></tr></thead>
+      <tbody role="rowgroup">
+      {% for entry in entries %}
+        <tr role="row">
+          <td role="cell">{{ entry.label }} <span class="mono">{{ entry.code }}{% if entry.modifier %}-{{ entry.modifier }}{% endif %}</span>
+            {% if entry.attr %}
+              {% set selected = question(entry.attr, {entry.value:entry.label}).options[entry.value] %}
+              {% if selected != entry.label %}<div class="subtle">{{ selected }}</div>{% endif %}
+            {% endif %}
+          </td>
+          <td role="cell" data-label="Reviewed on">{{ entry.reviewed_on }}</td>
+          <td role="cell">
+            <form method="post" action="/settings/reviews/{{ entry.review_id }}/undo"
+                  hx-post="/settings/reviews/{{ entry.review_id }}/undo" hx-select="#advanced" hx-target="#advanced" hx-swap="outerHTML">
+              <button class="small">Ask me again</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+      <p class="panel">No saved choices yet.</p>
+    {% endif %}
+  </section>
+  <section class="answers" id="comparisons" tabindex="-1">
+    <h2 class="group">Comparison codes</h2>
+    <p>Use this every time remembers a choice for a procedure and organ. Ask me again brings the question back for future cases.</p>
+    {% if comparisons %}
+    <table role="table" class="reference">
+      <thead role="rowgroup"><tr role="row"><th role="columnheader">Procedure</th><th role="columnheader">Answer</th><th role="columnheader">Saved on</th><th role="columnheader"></th></tr></thead>
+      <tbody role="rowgroup">
+      {% for entry in comparisons %}
+        <tr role="row">
+          <td role="cell">{{ entry.label }}
+            {% if entry.site %}<div class="subtle">{{ question("site", {entry.site:entry.site|replace('_',' ')|capitalize}).options[entry.site] }}</div>{% endif %}
+          </td>
+          <td role="cell" data-label="Answer">{{ entry.comparator or "Leave without a value" }}</td>
+          <td role="cell" data-label="Reviewed on">{{ entry.reviewed_on }}</td>
+          <td role="cell">
+            <form method="post" action="/settings/comparisons/{{ entry.answer_id }}/undo"
+                  hx-post="/settings/comparisons/{{ entry.answer_id }}/undo" hx-select="#advanced" hx-target="#advanced" hx-swap="outerHTML">
+              <button class="small">Ask me again</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+      <p class="panel">No saved comparison choices yet.</p>
+    {% endif %}
+  </section>
+</div>
+{% if support %}
+  {% include "desktop_help.html" %}
+{% else %}
+  <p id="get-help"><a id="help" href="/guide">Guide</a></p>
+{% endif %}

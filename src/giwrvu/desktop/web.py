@@ -62,7 +62,8 @@ def error_page(path):
     }.get(path.removeprefix("/").partition("/")[0], "Other")
 
 
-def export_file(path, *, repository=None):
+def export_file(path, *, repository=None, anchor="support"):
+    back = f"/settings?section=backups#{anchor}"
     if sys.platform != "darwin" or os.environ.get("GI_LOG_FIXTURES"):
         return FileResponse(path, filename=path.name)
     try:
@@ -79,10 +80,10 @@ def export_file(path, *, repository=None):
         )
     except subprocess.TimeoutExpired:
         path.unlink(missing_ok=True)
-        return RedirectResponse("/settings#support", 303)
+        return RedirectResponse(back, 303)
     if result.returncode:
         path.unlink(missing_ok=True)
-        return RedirectResponse("/settings#support", 303)
+        return RedirectResponse(back, 303)
     folder = Path(result.stdout.rstrip("\n"))
     if (
         repository
@@ -103,7 +104,7 @@ def export_file(path, *, repository=None):
             shutil.copyfileobj(src, dest)
         path.unlink()
     subprocess.run(["/usr/bin/open", "-R", folder / path.name], check=True)
-    return RedirectResponse("/settings#support", 303)
+    return RedirectResponse(back, 303)
 
 
 class Desktop:
@@ -257,7 +258,7 @@ class Desktop:
                 ("desktop." + name, str(value)),
             )
 
-    def settings(self):
+    def sharing_status(self):
         pending = self.sharing.pending()
         return {
             "waiting": len(pending.rows),
@@ -265,7 +266,11 @@ class Desktop:
             "legacy": pending.legacy,
             "consent": sharing.CONSENT,
             "feedback_overdue": self.messages.overdue(),
-            "backups": self.store.backups(),
+            "prefs": self.prefs(),
+        }
+
+    def advanced_settings(self):
+        return {
             "checks": checks(self.store),
             "prefs": self.prefs(),
             "rollback": (self.store.home / "rollback.json").is_file(),
@@ -352,7 +357,7 @@ class Desktop:
             )
         return None
 
-    def register(self, app, render, worker, reviewer):
+    def register(self, app, render, worker, reviewer, save_dates):
         if not self.demo and not self.preview:
             from giwrvu.desktop.server import DemoServer
 
@@ -368,7 +373,7 @@ class Desktop:
             self.reader.register(app, render)
             self.reader.refresh()
 
-        def redirect(url="/settings#support"):
+        def redirect(url="/settings?section=backups#support"):
             return RedirectResponse(url, 303)
 
         def invalid():
@@ -422,8 +427,9 @@ class Desktop:
                 "setup.html",
                 "Setup",
                 step=min(7, self.step),
-                support=self.settings(),
+                support={"consent": sharing.CONSENT},
                 site=site,
+                precision=reviewer.settings.date_precision,
             )
 
         @app.post("/desktop/import")
@@ -450,7 +456,7 @@ class Desktop:
         @app.get("/sharing/status")
         def sharing_status(request: Request):
             return render(
-                request, "sharing_status.html", "Sharing", support=self.settings()
+                request, "sharing_status.html", "Sharing", support=self.sharing_status()
             )
 
         @app.post("/sharing/consent")
@@ -467,7 +473,7 @@ class Desktop:
                 self.step = 8
                 self.save("step", self.step)
                 return redirect("/")
-            return redirect("/settings#sharing")
+            return redirect("/settings?section=sharing#sharing")
 
         @app.post("/sharing/usage")
         def usage_choice(choice: str = Form(""), return_to: str = Form("/")):
@@ -578,7 +584,7 @@ class Desktop:
                     self.sharing.start()
                 except Exception:  # noqa: BLE001 - Keep provider and Keychain errors private.
                     self.message = "Token not saved. Try again or ask Asad for help."
-            return redirect("/settings#sharing")
+            return redirect("/settings?section=sharing#sharing")
 
         def feedback_form(request, page, case, **fields):
             if (
@@ -697,7 +703,7 @@ class Desktop:
             if self.messages.disabled or not messages.REFERENCE.fullmatch(key):
                 return invalid()
             self.messages.delete(key)
-            return redirect("/settings#feedback")
+            return redirect("/settings?section=sharing#feedback")
 
         @app.post("/desktop/export")
         def move():
@@ -735,7 +741,7 @@ class Desktop:
                 return redirect(app_path(form.get("return_to", "/")))
             if operation == "auto":
                 self.save("auto", "yes" if form.get("auto") == "yes" else "no")
-                return redirect()
+                return redirect("/settings?section=advanced#updates")
             if operation == "setup":
                 if form.get("step") not in list("12345678"):
                     return invalid()
@@ -756,7 +762,7 @@ class Desktop:
                         "UPDATE sites SET name=? WHERE site_id=(SELECT min(site_id) FROM sites)",
                         (name,),
                     )
-                self.save("precision", precision)
+                save_dates(precision)
                 self.step = 6
                 self.save("step", self.step)
                 return restart(request, "preferences")
@@ -776,6 +782,7 @@ class Desktop:
                     subprocess.Popen, ["/usr/bin/open", self.store.home / folder]
                 )
                 if form.get("setup"):
-                    return redirect("/setup")
-                return redirect()
+                    return redirect("/setup#reader-local")
+                target = "reader-local" if operation == "models" else "medicare-files"
+                return redirect("/settings?section=medicare#" + target)
             return invalid()

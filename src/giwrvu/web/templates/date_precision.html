@@ -1,0 +1,8 @@
+<label>Save dates to the
+  <select name="precision" aria-describedby="date-privacy">
+    {% for value in ("day", "month", "year") %}
+      <option value="{{ value }}"{% if value == precision %} selected{% endif %}>{{ value }}</option>
+    {% endfor %}
+  </select>
+</label>
+<p class="subtle" id="date-privacy">Dates stay on this Mac and in its backups and are never in shared cases.</p>

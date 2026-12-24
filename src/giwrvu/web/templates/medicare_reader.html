@@ -1,0 +1,37 @@
+{% if support %}
+  <h2 class="group" id="medicare-files">Medicare files</h2>
+  {% if desktop.medicare %}
+    {% if ms and ms.updated %}<p role="status">Medicare files updated for {{ ms.period }}</p>{% endif %}
+    {% include "medicare_licence.html" %}
+    {% include "medicare_changes.html" %}
+  {% endif %}
+  <div class="panel">
+    <p>Load the files GI Log uses to check codes and look up work values.</p>
+    {% if support.files!="Loaded" %}<p>Load the local Medicare files before relying on codes, edits or work values.</p>{% endif %}
+    {% if desktop.medicare %}
+      <form method="post" action="/desktop/medicare/downloads"><button>Open CMS links and import from Downloads</button></form>
+    {% endif %}
+    <form method="post" class="bar" action="/desktop/reference"><button formaction="/desktop/folder">Open reference folder</button><button>Load local Medicare files</button></form>
+  </div>
+{% else %}
+  <h2 id="medicare-files">Medicare files</h2>
+  <p>Load the practitioner files for the quarter of the procedure. See Medicare files in docs/SUPPORT.md.</p>
+{% endif %}
+<h2 class="group" id="reader">AI double-check</h2>
+{% if support %}{% include "reader_setup.html" %}{% else %}<p>A small AI model on this Mac reads each note again. When it disagrees with the first reading, you are asked which is right.</p>{% endif %}
+<details class="setting" id="reader-folder"{% if saved == 'reader' or error %} open{% endif %}>
+  <summary>Local models folder</summary>
+  <form class="panel preferences" method="post" action="/settings/reader" autocomplete="off">
+    <label>Local models folder
+      <input name="folder" value="{{ reader.get('reader.folder','') }}" placeholder="Leave empty to use only the first reader">
+    </label>
+    <p class="subtle">Requires llama-server and <code>{{ model_name }}</code>. Both readings run on this computer.</p>
+    {% if reader.get("reader.sha256") %}
+      <p class="subtle">Model SHA-256 <code class="model-hash">{{ reader['reader.sha256'] }}</code></p>
+    {% elif reader.get("reader.folder") %}
+      <p class="subtle">No verified file yet. Refresh after a few seconds or check the folder and filename.</p>
+    {% endif %}
+    <button>Save folder</button>
+    {% if saved == 'reader' %}<span role="status">Saved</span>{% endif %}
+  </form>
+</details>

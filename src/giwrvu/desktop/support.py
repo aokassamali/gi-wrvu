@@ -70,6 +70,13 @@ def recent(store):
     return result
 
 
+def reference_status(db):
+    for table in ("fee_schedule", "ptp_edits", "unit_limits"):
+        if not db.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone():
+            return "Missing"
+    return "Loaded"
+
+
 def checks(store):
     state = {
         "Database": "OK",
@@ -80,11 +87,7 @@ def checks(store):
     try:
         validate(store.db)
         with connect(store.db, read_only=True) as db:
-            if all(
-                db.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone()
-                for table in ("fee_schedule", "ptp_edits", "unit_limits")
-            ):
-                state["Reference data"] = "Loaded"
+            state["Reference data"] = reference_status(db)
     except (sqlite3.Error, OSError, ValueError):
         state["Database"] = "Needs attention"
     if sys.platform == "darwin" and shutil.which("fdesetup"):

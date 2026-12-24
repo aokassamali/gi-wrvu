@@ -1,0 +1,88 @@
+<p id="contract">Enter the terms GI Log uses to estimate your pay and credit.</p>
+<form class="panel preferences" method="post" action="/settings/contract" autocomplete="off">
+  <div class="fields">
+    {% for key, label in [('rate_per_wrvu','Rate per wRVU'),('base_salary','Base salary'),('incentive','Incentive (0 to 0.05)')] %}
+    <label>{{ label }}
+      <input name="{{ key }}" type="number" step="any" min="0"{% if key == 'incentive' %} max="0.05"{% endif %}
+             value="{{ contract[key] if contract[key] is not none else '' }}">
+    </label>
+    {% endfor %}
+    <label>Credit mode
+      <select name="credit_mode">
+        <option value="full"{% if contract.credit_mode == "full" %} selected{% endif %}>Full</option>
+        <option value="modifier_adjusted"{% if contract.credit_mode == "modifier_adjusted" %} selected{% endif %}>Modifier-adjusted</option>
+      </select>
+    </label>
+    <label>Credit date basis
+      <select name="credit_date_basis">
+        {% for key, label in date_bases.items() %}
+          <option value="{{ key }}"{% if key == contract.credit_date_basis %} selected{% endif %}{% if key not in bases %} disabled{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <small class="subtle">Other dates require hospital lines. Each case line uses its earliest matching date. A missing date falls back to service date. Visits keep their service date.</small>
+    </label>
+    <label>Fee schedule release
+      <select name="fee_schedule_release">
+        {% if contract.fee_schedule_release not in releases %}<option selected value="{{ contract.fee_schedule_release }}">{{ contract.fee_schedule_release }} · unavailable</option>{% endif %}
+        {% for item in releases %}<option value="{{ item }}"{% if contract.fee_schedule_release == item %} selected{% endif %}>{{ item }}</option>{% endfor %}
+      </select>
+    </label>
+    {% for key, label in [('hospital_weekly','Weekly average from the hospital'),('benchmark_weekly','Weekly benchmark for call weeks')] %}
+    <label>{{ label }}
+      <input type="number" min="0" step="any" name="{{ key }}" value="{{ contract[key] if contract[key] is not none else '' }}">
+    </label>
+    {% endfor %}
+    <label>Visit-complexity modifier
+      <select name="visit_modifier">
+        {% for option in ("B1","B2") %}<option value="{{ option }}"{% if contract.visit_modifier == option %} selected{% endif %}>{{ option }}</option>{% endfor %}
+      </select>
+      {% if guidebook.modifiers.get("B1") %}<small><a href="/guide#{{ guidebook.modifiers['B1'] }}">Guide to B1 and B2</a></small>{% endif %}
+    </label>
+    <label>Count the uplift toward credit
+      <select name="credit_uplift">
+        <option value="yes"{% if contract.credit_uplift %} selected{% endif %}>Yes</option>
+        <option value="no"{% if not contract.credit_uplift %} selected{% endif %}>No</option>
+      </select>
+    </label>
+    <label>Contract year starts
+      <select name="start_month">
+        {% for n in range(1,13) %}<option value="{{ n }}"{% if contract.start_month == n %} selected{% endif %}>{{ month_names[n] }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Contract start date (optional)
+      <input type="date" name="start_date" value="{{ contract.start_date or '' }}">
+      <small class="subtle">The actual first day can differ from the start of the contract year.</small>
+    </label>
+    <label>Contract length in years (optional)
+      <input type="number" min="1" max="99" name="length_years" value="{{ contract.length_years or '' }}">
+    </label>
+    <label>Yearly wRVU target (optional)
+      <input type="number" min="0" step="any" name="yearly_target" value="{{ contract.yearly_target or '' }}">
+      <small class="subtle">Use the number in your contract, or the average your hospital compares you with.</small>
+    </label>
+  </div>
+  <p class="subtle">Call credit uses the hospital average first. Leave it blank to estimate from a full prior contract year in your log or, if incomplete, the benchmark.</p>
+  <div class="form-end">
+    <span class="subtle">Saved in this local log only. Add a rate for value and a salary for break-even.</span>
+    {% if saved == "contract" %}<span id="contract-saved" role="status">Contract saved</span>{% endif %}
+    <button class="primary">Save contract</button>
+  </div>
+</form>
+{% if not demo and not (desktop and desktop.preview) %}
+  <p class="subtle">Changing the release affects new work and unconfirmed cases. <a href="/settings/recalculate">Recalculate past months</a></p>
+  {% if saved == "recalculated" %}<p id="recalculated" role="status">Past months recalculated. A backup was saved first.</p>{% endif %}
+{% endif %}
+{% include "agreements.html" %}
+<details class="setting" id="hospital-values">
+  <summary>Saved hospital values</summary>
+  <p>These rules apply to future matching lines in modifier-adjusted mode. Removing one keeps the values already on your cases.</p>
+  <div class="panel">
+    {% for rule in hospital_values %}
+      <form class="alias-row" method="post" action="/settings/hospital-values/{{ rule.rule_id }}/delete">
+        <strong>{{ rule.code }}-{{ rule.modifier }}</strong>
+        <span>{{ rule.work_rvu }} wRVUs per unit</span>
+        <button class="small" aria-label="Remove rule for {{ rule.code }}-{{ rule.modifier }}">Remove</button>
+      </form>
+    {% else %}No saved hospital values yet.{% endfor %}
+  </div>
+</details>

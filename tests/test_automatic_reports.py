@@ -46,7 +46,7 @@ def test_page_error_drops_exception_values_everywhere(
         def crash(*args):
             raise sqlite3.OperationalError(" ".join(MARKERS))
 
-        monkeypatch.setattr(state, "settings", crash)
+        monkeypatch.setattr("giwrvu.web.settings.row_states", crash)
         page = web.get("/settings?secret=violet-note-marker")
         assert page.status_code == 500
         assert "Something went wrong. Your saved cases are safe." in page.text
@@ -431,10 +431,10 @@ def test_crash_feedback_is_optional_checked_and_linked_only_on_save(
     with client(appdir) as web:
         state = web.app.state.desktop
 
-        def crash():
+        def crash(*args):
             raise ValueError(" ".join(MARKERS))
 
-        monkeypatch.setattr(state, "settings", crash)
+        monkeypatch.setattr("giwrvu.web.settings.row_states", crash)
         page = web.get("/settings", headers={"HX-Request": "true"})
         assert page.status_code == 500
         assert "What were you doing?" in page.text and "Save feedback" in page.text
@@ -583,12 +583,12 @@ def test_three_day_warning_only_in_sharing_and_failure_has_no_text(
                 for word in ("token", "delivery", "try again", "set up")
             )
             current += timedelta(days=3, seconds=-1)
-            assert warning not in web.get("/settings").text
+            assert warning not in web.get("/settings?section=sharing").text
             assert not errors(state.usage)
             current += timedelta(seconds=1)
             state.delivery.tick(state.delivery.next_pass)
             state.messages.wait()
-            settings = web.get("/settings").text
+            settings = web.get("/settings?section=sharing").text
             assert settings.count(warning) == 1 and settings.index(
                 'id="sharing"'
             ) < settings.index(warning)
@@ -598,7 +598,7 @@ def test_three_day_warning_only_in_sharing_and_failure_has_no_text(
             assert all(secret not in str(rows) for secret in (*MARKERS, "violet note"))
         state.delivery.tick(state.delivery.next_pass)
         state.messages.wait()
-        assert warning not in web.get("/settings").text
+        assert warning not in web.get("/settings?section=sharing").text
 
 
 def test_browser_feedback_never_takes_diagnostics_from_a_form(

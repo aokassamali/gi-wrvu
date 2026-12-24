@@ -1,7 +1,7 @@
 <section class="panel">
   <p>A small AI model on this Mac reads each note again. When it disagrees with the first reading, you are asked which is right.</p>
   {% include "reader_status.html" %}
-  <details><summary>Use a file from this Mac</summary>
+  <details id="reader-local"><summary>Use a file from this Mac</summary>
     <p>Copy <code>giwrvu-qwen35-4b-v21-q4_k_m.gguf</code> into the models folder, then check it.</p>
     <form class="bar" method="post" action="/reader/local">
       {% if step %}<input type="hidden" name="setup" value="yes">{% endif %}
@@ -9,6 +9,6 @@
       <button>Check copied file</button>
     </form>
   </details>
-  <p class="subtle">The test runs five made-up notes and sets the time limit. Wait for a result or continue setup without an AI double-check.</p>
-  {% if not step %}<form class="bar" action="/reader/timeout" method="post"><label>Time limit in seconds <input name="seconds" type="number" min="5" max="300" required value="{{ desktop.reader.worker.timeout }}"></label><button>Save time limit</button></form>{% endif %}
+  <p class="subtle">The test runs five made-up notes and sets the time limit.{% if step %} Wait for a result or continue setup without an AI double-check.{% endif %}</p>
+  {% if not step %}<form class="bar" id="reader-timeout" action="/reader/timeout" method="post"><label>Time limit in seconds <input name="seconds" type="number" min="5" max="300" required value="{{ desktop.reader.worker.timeout }}"></label><button>Save time limit</button></form>{% endif %}
 </section>

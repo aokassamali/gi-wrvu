@@ -282,7 +282,7 @@ def test_licence_text_decision_daily_check_and_hash_gate(site, store):
         job = state.medicare
         job.wait()
         assert not site.pairs()
-        page = web.get("/settings").text
+        page = web.get("/settings?section=medicare").text
         assert "Test terms &amp; conditions" in page and "evil()" not in page
         assert "Test terms" in web.post("/desktop/setup", data={"step": "5"}).text
         digest = re.search('name="digest" value="([0-9a-f]+)"', page)[1]
@@ -292,7 +292,7 @@ def test_licence_text_decision_daily_check_and_hash_gate(site, store):
             web.post(url, data={"digest": "old", "choice": "accept"}).status_code == 400
         )
         assert web.post(url, data={"digest": digest, "choice": "decline"}).is_success
-        assert "Load local Medicare files" in web.get("/settings").text
+        assert "Load local Medicare files" in web.get("/settings?section=medicare").text
         job.check(date(2027, 3, 3))
         assert not site.pairs()
         site.pages[cms.LICENCE] = (
@@ -311,7 +311,7 @@ def test_licence_text_decision_daily_check_and_hash_gate(site, store):
         site.pages[cms.LICENCE] = TERMS.replace("conditions", "revised conditions")
         job.check(date(2027, 3, 4))
         assert not site.pairs()
-        assert "revised conditions" in web.get("/settings").text
+        assert "revised conditions" in web.get("/settings?section=medicare").text
 
 
 def test_daily_check_waits_for_update_on_first_open(site, store):
@@ -423,7 +423,7 @@ def test_revision_rechecks_pending_and_offers_choice_for_confirmed(site, store):
             )
         ] == ["1.00", "1.00", "3.00", "3.00"]
     with TestClient(create_app(store.db, desktop=installed(store))) as web:
-        page = web.get("/settings").text
+        page = web.get("/settings?section=medicare").text
         assert "2 confirmed cases" in page and "+4.00" in page
         assert web.post(
             "/desktop/medicare/revisions",
@@ -479,8 +479,8 @@ def test_help_opens_medicare_and_manual_import_without_a_warning(
         help_page = (
             web.get("/help").text.split('id="medicare-files"')[1].split("</details>")[0]
         )
-        assert 'href="/settings#medicare-files"' in help_page
-        settings = web.get("/settings#medicare-files").text
+        assert 'href="/settings?section=medicare#medicare-files"' in help_page
+        settings = web.get("/settings?section=medicare#medicare-files").text
         assert "Medicare files are missing" not in settings
         section = settings.split('id="medicare-files"')[1]
         assert "Review licence and change choice" in section
@@ -545,7 +545,7 @@ def test_same_hash_renamed_fee_and_revised_unit_check(site, store):
             db.execute("SELECT checks_changed FROM medicare_changes").fetchone()[0] == 1
         )
     with TestClient(create_app(store.db, desktop=installed(store))) as web:
-        page = web.get("/settings").text
+        page = web.get("/settings?section=medicare").text
         assert "Needs another review" in page
         assert web.post(
             "/desktop/medicare/revisions", data={"action": "all"}
@@ -682,7 +682,10 @@ def test_installed_preview_reversal_and_real_service_month_checks(site, store):
         path = "/settings/recalculate"
         task = web.get("/help").text.split('id="past-months"')[1].split("</details>")[0]
         assert f'href="{path}"' in task
-        assert f'href="{path}">Recalculate past months' in web.get("/settings").text
+        assert (
+            f'href="{path}">Recalculate past months'
+            in web.get("/settings?section=contract").text
+        )
         choose = web.get(path)
         for label in ("Fee schedule release", "Months", "2027-04", "Preview totals"):
             assert label in choose.text
@@ -985,15 +988,15 @@ def test_update_notice_is_only_for_next_page_and_remains_in_settings(
             page = web.get(url).text
             assert notice not in page
             assert "Choose release" in page and "missing for 2026Q4" in page
-        settings = web.get("/settings").text
+        settings = web.get("/settings?section=medicare").text
         assert settings.count(notice) == 1
         assert notice in settings.split('id="medicare-files"')[1]
         job.check(date(2027, 3, 3))
         assert notice not in web.get("/add").text
-        assert notice in web.get("/settings").text
+        assert notice in web.get("/settings?section=medicare").text
     with TestClient(create_app(store.db, desktop=installed(store))) as web:
         assert notice not in web.get("/add").text
-        assert notice in web.get("/settings").text
+        assert notice in web.get("/settings?section=medicare").text
 
 
 def test_manual_update_notice_rearms_for_same_period_and_survives_restart(
@@ -1006,7 +1009,7 @@ def test_manual_update_notice_rearms_for_same_period_and_survives_restart(
     state = installed(store)
     with TestClient(create_app(store.db, desktop=state)) as web:
         state.medicare.manual()
-        assert notice in web.get("/settings").text
+        assert notice in web.get("/settings?section=medicare").text
         assert notice not in web.get("/add").text
         state.medicare.manual()
     state = installed(store)
@@ -1058,7 +1061,7 @@ def test_upgrade_offers_one_question_at_a_time_and_keeps_warnings(
         fields = {"digest": job.state["digest"], "return_to": path}
         check(web.post("/desktop/medicare/later", data=fields), [tour])
         assert not job.state["decision"] and not site.pairs()
-        assert "Accept" in web.get("/settings#medicare-files").text
+        assert "Accept" in web.get("/settings?section=medicare#medicare-files").text
         check(web.post("/tour/dismiss", data={"return_to": path}), [])
         assert tour in web.get("/help").text
 

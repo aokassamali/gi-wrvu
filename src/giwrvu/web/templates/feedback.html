@@ -15,7 +15,7 @@
       {% else %}Saved. It goes to Asad automatically.{% endif %}
     </p>
     {% if desktop.available %}<a href="/update">Back to the update</a>
-    {% else %}<a href="/settings#feedback">View my feedback</a>{% endif %}
+    {% else %}<a href="/settings?section=sharing#feedback">View my feedback</a>{% endif %}
   {% else %}
     <form method="post" action="/feedback" autocomplete="off">
       <input type="hidden" name="page" value="{{ page }}">

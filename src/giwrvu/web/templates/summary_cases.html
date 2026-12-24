@@ -1,7 +1,7 @@
 {% from "forms.html" import heading, about, targets with context %}
 <section class="ledger case-table" id="cases" aria-labelledby="cases-title">
   <div class="case-tools">
-    <h2 id="cases-title" tabindex="-1">Cases <span>{{ count }}</span></h2>
+    <h2 id="cases-title" tabindex="-1">Cases <span>{{ "{:,}".format(count) }}</span></h2>
     <div class="choices" role="group" aria-label="Filter cases">
       {% for key,label in filters.items() %}
         <a href="{{ link(status=key,limit=50) }}#cases"{% if options.status==key %} aria-current="true"{% endif %}>{{ label }}</a>
@@ -37,9 +37,9 @@
     {% for item in rows %}
       {% set opened = card and card.id==item.case_id %}
       <tr role="row" id="row-{{ item.case_id }}" data-case-row="{{ item.case_id }}">
-        <td role="cell">{{ item.service_date }}</td>
+        <td role="cell">{{ service_date_label(item.service_date) }}</td>
         <td role="cell">{{ item.raw }}</td>
-        <td role="cell">{{ number(item.credit) }}{% if item.status!="confirmed" %}<small>Provisional</small>{% endif %}{% if item.missing %}<small>{{ item.missing }} unvalued</small>{% endif %}</td>
+        <td role="cell">{{ number(item.credit) }}{% if item.status!="confirmed" %}<small>Provisional</small>{% endif %}{% if item.missing %}<small>{{ "{:,}".format(item.missing) }} unvalued</small>{% endif %}</td>
         <td role="cell">{{ statuses[item.status] }}</td>
         <td role="cell"><button type="submit" form="case-action" name="edit" value="{{ item.case_id }}"
                aria-expanded="{{ 'true' if opened else 'false' }}" aria-label="Edit case {{ item.case_id }}">Edit</button></td>

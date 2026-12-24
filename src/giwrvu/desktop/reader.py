@@ -229,7 +229,7 @@ class ReaderSetup:
             if not 5 <= seconds <= 300:
                 return PlainTextResponse("Use 5 to 300 seconds.", 400)
             self.timeout(seconds)
-            return RedirectResponse("/settings#reader", 303)
+            return RedirectResponse("/settings?section=medicare#reader-timeout", 303)
 
         @app.post("/reader/{choice}")
         def run(choice: str, setup: str = Form("")):
@@ -242,7 +242,12 @@ class ReaderSetup:
             if choice not in jobs:
                 return PlainTextResponse("Unknown choice.", 400)
             self.start(jobs[choice])
-            return RedirectResponse("/setup" if setup else "/settings#reader", 303)
+            target = "/setup" if setup else "/settings?section=medicare"
+            if choice == "local":
+                target += "#reader-local"
+            elif not setup:
+                target += "#reader"
+            return RedirectResponse(target, 303)
 
     def values(self):
         prefs = self.current()
@@ -260,6 +265,7 @@ class ReaderSetup:
         partial = path.with_suffix(path.suffix + ".part")
         return {
             "check": check,
+            "checking": bool(selected and not digest),
             "status": self.status,
             "percent": self.percent,
             "busy": self.busy,

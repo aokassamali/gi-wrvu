@@ -136,7 +136,8 @@ document.addEventListener("drop", event => {
   if (drop.contains(event.target)) readFile(event.dataTransfer.files[0]);
 });
 document.addEventListener("htmx:afterSwap", event => {
-  if (!event.target.closest("#summary")) document.querySelector(".warning, [role=alert]")?.focus();
+  if (!event.target.closest("#summary")) event.target.querySelector(".warning, [role=alert]")?.focus();
+  event.target.querySelector("#lookup-results")?.focus();
 });
 
 function firstEditControl(card) {
@@ -604,9 +605,6 @@ document.addEventListener("click", async event => {
     box.select();
   }
 });
-document.addEventListener("htmx:afterSwap", () => {
-  document.getElementById("lookup-results")?.focus();
-});
 document.addEventListener("input", event => {
   if (event.target.closest("#intake") && !event.target.matches("[name=accepted]")) {
     document.getElementById("lookup-results")?.remove();
@@ -620,20 +618,56 @@ document.addEventListener("input", event => {
   if (save) save.disabled = true;
 });
 
-// Keep the destination visible after a save or a direct link to Settings.
+// Only the browser sees the fragment of a bookmark into the old Settings page.
 function revealSetting() {
-  const target = document.getElementById(location.hash.slice(1));
-  const group = target?.closest(".settings-group");
-  if (group) {
-    group.open = true;
-    target.scrollIntoView({block:"start"});
+  const page = document.querySelector(".settings-page");
+  const target = document.getElementById(location.hash.slice(1) || page?.dataset.focus || "");
+  if (!target) return;
+  const row = target.closest(".settings-row");
+  if (row && row !== target) {
+    location.replace(row.href + location.hash);
+    return;
   }
+  if (!row && !page?.contains(target) && !target.matches(".welcome #reader-local")) return;
+  for (let d = target.closest("details"); d; d = d.parentElement.closest("details")) {
+    d.open = true;
+  }
+  const control = target.matches("details") ? target.querySelector("summary") : target;
+  const alert = page?.querySelector(":scope > [role=alert]");
+  if (alert) {
+    if (control.matches("summary")) control.after(alert);
+    else control.before(alert);
+  }
+  if (control.tabIndex < 0) control.tabIndex = -1;
+  (alert || control).focus({preventScroll: true});
+  (alert || control).scrollIntoView({block: "start"});
 }
 window.addEventListener("hashchange", revealSetting);
-document.querySelector(".settings-links")?.addEventListener("click", event => {
-  if (event.target.hash === location.hash) revealSetting();
-});
 revealSetting();
+
+// Restore the same position in a list after Ask me again or a feedback refresh.
+// A poll must not move focus from another part of the page.
+const settingsFocus = new WeakMap();
+document.addEventListener("htmx:beforeSwap", event => {
+  const {target, requestConfig, xhr} = event.detail;
+  if (!target.matches("#advanced, #feedback-history")) return;
+  const control = target.id === "advanced"
+    ? requestConfig.elt.querySelector("button") : document.activeElement;
+  if (!control || !target.contains(control)) return;
+  const list = control.closest(".answers") || target;
+  const index = [...list.querySelectorAll("button, a")].indexOf(control);
+  settingsFocus.set(xhr, {id: list.id, index});
+});
+document.addEventListener("htmx:afterSettle", event => {
+  const saved = settingsFocus.get(event.detail.xhr);
+  if (!saved) return;
+  const list = document.getElementById(saved.id);
+  const actions = list.querySelectorAll("button, a");
+  const control = actions[saved.index] || actions[actions.length - 1] || list;
+  control.focus({preventScroll: true});
+  control.scrollIntoView({block: "nearest"});
+});
+
 const more = document.querySelector("nav .more");
 document.addEventListener("click", event => {
   if (more?.open && !more.contains(event.target)) more.open = false;

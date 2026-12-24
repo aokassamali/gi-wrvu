@@ -31,7 +31,7 @@
 {% if not (update_offer or update_finished or ask_usage or (ms and ms.checking)) and path != "/update" %}
   {% if ms and ms.ask_licence and path not in ["/settings", "/setup"] %}
     <form class="bar" method="post" action="/desktop/medicare/later">
-      <span><a href="/settings#medicare-files">Review the Medicare licence</a> to enable automatic downloads.</span>
+      <span><a href="/settings?section=medicare#medicare-files">Review the Medicare licence</a> to enable automatic downloads.</span>
       <input type="hidden" name="digest" value="{{ ms.digest }}">
       <input type="hidden" name="return_to" value="{{ return_to }}">
       <button>Not now</button>

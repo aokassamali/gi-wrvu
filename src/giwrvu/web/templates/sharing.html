@@ -1,28 +1,52 @@
-<h2 class="group" id="sharing">Sharing</h2>
-<section class="panel">
-  <p>Choose whether Asad receives your confirmed cases and future usage to improve GI Log.</p>
-  {% include "sharing_status.html" %}
-  {% if desktop.message %}<p role="status">{{ desktop.message }}</p>{% endif %}
-  <div class="sharing-actions">
-    <a href="/sharing/preview">Show what will be sent</a>
-    {% if desktop.sharing.enabled %}
+{% if support %}
+<div id="sharing">
+  <section class="panel">
+    <p>Choose whether Asad receives your confirmed cases and future usage to improve GI Log.</p>
+    {% include "sharing_status.html" %}
+    <div class="sharing-actions">
+      <a href="/sharing/preview">Show what will be sent</a>
+      {% if desktop.sharing.enabled %}
+        <form method="post" action="/sharing/consent">
+          {% if desktop.sharing.failed %}<button name="choice" value="on">Try again</button>{% endif %}
+          <button name="choice" value="pause">Pause</button>
+        </form>
+      {% endif %}
+    </div>
+    {% if not desktop.sharing.enabled %}
+      {% include "consent.html" %}
       <form method="post" action="/sharing/consent">
-        {% if desktop.sharing.failed %}<button name="choice" value="on">Try again</button>{% endif %}
-        <button name="choice" value="pause">Pause</button>
+        <input type="hidden" name="usage" value="yes">
+        <button name="choice" value="on" class="primary">{{ support.consent }}</button>
       </form>
+    {% else %}
+      <details><summary>How sharing works</summary>{% include "consent.html" %}</details>
     {% endif %}
-  </div>
-  {% if not desktop.sharing.enabled %}
-    {% include "consent.html" %}
-    <form method="post" action="/sharing/consent">
-      <input type="hidden" name="usage" value="yes">
-      <button name="choice" value="on" class="primary">{{ support.consent }}</button>
+    <form method="post" action="/sharing/token" class="bar">
+      <button class="small">Set or replace sharing token</button>
+      <span class="subtle">Asad sets this up once in the Mac Keychain.</span>
     </form>
-  {% else %}
-    <details><summary>How sharing works</summary>{% include "consent.html" %}</details>
-  {% endif %}
-  <form method="post" action="/sharing/token" class="bar">
-    <button class="small">Set or replace sharing token</button>
-    <span class="subtle">Asad sets this up once in the Mac Keychain.</span>
-  </form>
-</section>
+  </section>
+</div>
+<details class="setting" id="feedback">
+  <summary>My feedback</summary>
+  <section id="feedback-history" class="panel"{% if desktop.messages.busy %} hx-get="/settings?section=sharing" hx-select="#feedback-history" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+    <div class="sharing-actions">
+      <a href="/feedback?page=Settings">Give feedback</a>
+    </div>
+    {% for item in messages %}
+      <article>
+        <strong>{{ item.date }} · {{ item.page }}</strong> · {{ "Case attached" if item.attached else "No case attached" }}
+        <div class="words">{{ item.text }}</div>
+        {% if not item.sent_at %}
+          <form action="/feedback/{{ item.id }}/delete" method="post">
+            <button class="small">Delete</button>
+          </form>
+        {% endif %}
+      </article>
+    {% else %}<p>No feedback yet.</p>{% endfor %}
+  </section>
+</details>
+{% else %}
+  <p id="sharing">Sharing is off. Use the installed app outside the demo to manage sharing.</p>
+  <p id="feedback"><span id="feedback-history">My feedback is available in the installed app outside the demo.</span></p>
+{% endif %}

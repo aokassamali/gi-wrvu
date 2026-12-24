@@ -1,0 +1,48 @@
+<form id="dates" class="panel preferences" method="post" action="/settings/dates">
+  <h2>Dates for new entries</h2>
+  {% include "date_precision.html" %}
+  <div class="form-end">
+    <span class="subtle">Dates already saved stay as they are.</span>
+    {% if saved == "dates" %}<span role="status">Date choice saved</span>{% endif %}
+    <button>Save date choice</button>
+  </div>
+</form>
+<h2 class="group" id="coding">Coding defaults</h2>
+<p>Set the choices GI Log applies when you add or revise a case.</p>
+<form class="panel preferences" method="post" action="/settings/coding">
+  <div class="fields">
+    {% set toggles = {"off":"Off","on":"On"} %}
+    {% for key, label, choices, current in [
+      ('assume_one','Assume one unless my note says more',toggles,'on' if assume_one else 'off'),
+      ('modifier_51','Modifier 51',toggles,coding.modifier_51),
+      ('separate_service_modifier','Separate-service modifier',{'by_situation':'By situation','59':'59','XS':'XS'},coding.separate_service_modifier),
+      ('default_eus_extent','Default EUS extent',extents,coding.default_eus_extent),
+      ('ercp_image_interpretation_default','ERCP image interpretation',toggles,'on' if coding.ercp_image_interpretation_default else 'off'),
+      ('ercp_sweep_default','Add a balloon sweep to every completed ERCP.',toggles,'on' if coding.ercp_sweep_default else 'off'),
+      ('ercp_sphincterotomy_default','Add a sphincterotomy to a first ERCP.',toggles,'on' if coding.ercp_sphincterotomy_default else 'off')
+    ] %}
+    <label>{{ label }}
+      <select name="{{ key }}">
+        {% for key, text in choices.items() %}<option value="{{ key }}"{% if key == current %} selected{% endif %}>{{ text }}</option>{% endfor %}
+      </select>
+    </label>
+    {% endfor %}
+  </div>
+  <div class="form-end">
+    <span class="subtle">Used on new cases and when you revise a suggestion.</span>
+    {% if saved == "coding" %}<span id="coding-saved" role="status">Coding defaults saved</span>{% endif %}
+    <button class="primary">Save coding defaults</button>
+  </div>
+</form>
+<details class="setting" id="aliases">
+  <summary>My saved phrases</summary>
+  <p>Review or delete the phrases you taught GI Log to recognize.</p>
+  <div class="panel">
+    {% for alias in aliases %}
+      <form class="alias-row" method="post" action="/settings/aliases/{{ alias.alias_id }}/delete">
+        <span>{{ procedures[alias.context] }}</span><strong>{{ alias.phrase }}</strong>
+        <span>{{ alias.label }}</span><button class="small">Delete</button>
+      </form>
+    {% else %}No saved phrases yet.{% endfor %}
+  </div>
+</details>

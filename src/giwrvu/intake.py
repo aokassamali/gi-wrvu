@@ -42,7 +42,8 @@ def connect(database: Path, *, read_only=False):
 
 def initialize(
     database: Path, site_name: str = "Local site", *, use_golden_settings=False
-) -> None:
+) -> bool:
+    """Return whether this call created the case log, even in a preloaded fee database."""
     database.parent.mkdir(parents=True, exist_ok=True)
     with connect(database) as db:
         new_log = not db.execute(
@@ -115,6 +116,7 @@ def initialize(
             "INSERT INTO sites(name) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM sites)",
             (site_name,),
         )
+        return new_log
 
 
 @dataclass

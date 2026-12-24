@@ -8,7 +8,7 @@
     </select>
   </label>
   {% if item.remembered %}
-    <small>Saved in <a href="/settings#aliases">My saved phrases</a>.</small>
+    <small>Saved in <a href="/settings?section=coding#aliases">My saved phrases</a>.</small>
   {% else %}
     <div class="phrase">
       <label><input type="checkbox" name="remember_{{ item.action_id }}"{% if form.get("remember_" ~ item.action_id) %} checked{% endif %}> Remember this phrase</label>

@@ -131,7 +131,7 @@ def test_credit_prompt_contract_change_and_removing_rule(client, project):  # no
     assert url in client.get("/review").text
     assert post_line("hospital_value", work_rvu="0.875", remember="on").is_success
     assert client.post("/review/1/confirm").is_success
-    settings = client.get("/settings").text
+    settings = client.get("/settings?section=contract").text
     assert "Z0002-AS" in settings and "0.875" in settings
     remove = re.search(r'action="(/settings/hospital-values/\d+/delete)"', settings)
     assert remove and "Z0002-AS" not in client.post(remove[1]).text

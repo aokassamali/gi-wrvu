@@ -74,7 +74,7 @@ def review_screens(web, work):  # noqa: F811
     change("confirm")
     path = "/settings/recalculate"
     screens["past-months"] = [
-        web.get("/settings").text,
+        web.get("/settings?section=contract").text,
         web.get(path).text,
         web.post(path, data={"target": "SAMPLE", "months": "2099-01"}).text,
     ]
@@ -149,7 +149,11 @@ def review_screens(web, work):  # noqa: F811
     assert edit_case(
         web, key, written_stamp="yes", remember_stamp="on", phrase_stamp="indigo"
     ).is_success
-    settings = web.get("/settings").text.split('id="aliases"')[1].split("</details>")[0]
+    settings = (
+        web.get("/settings?section=coding")
+        .text.split('id="aliases"')[1]
+        .split("</details>")[0]
+    )
     assert "indigo" in settings
     screens["add-procedure"] = [draft, written]
     screens["teach-phrase"] = [written, settings]
@@ -172,7 +176,7 @@ def review_screens(web, work):  # noqa: F811
     question = card()
     edit("hospital_value", work_rvu="0.875", remember="on")
     rules = (
-        web.get("/settings")
+        web.get("/settings?section=contract")
         .text.split('id="hospital-values"')[1]
         .split('id="aliases"')[0]
     )
@@ -185,7 +189,11 @@ def review_screens(web, work):  # noqa: F811
     choice = card()
     screens["card-kinds"].append(choice)
     edit("always")
-    screens["coding-defaults"] = [choice, web.get("/settings").text]
+    screens["coding-defaults"] = [
+        choice,
+        web.get("/settings?section=coding").text,
+        web.get("/settings?section=advanced").text,
+    ]
     assert web.post("/settings/reviews/1/undo").is_success
     key = add(work, "token")
     deliver(work, key, "combine")
@@ -207,26 +215,29 @@ def desktop_screens(browser, monkeypatch):
     browser.post("/desktop/backup")
     desktop.medicare.state.update(digest="example", text="Example terms")
     reader = desktop.reader
-    monkeypatch.setattr(
-        reader, "values", lambda: {"check": "Example", "can_download": True}
-    )
-    settings = browser.get("/settings").text
-    monkeypatch.setattr(
-        reader, "values", lambda: {"check": "Example", "verified": True}
-    )
+    values = dict(reader.values(), check="Example", can_download=True, verified=False)
+    monkeypatch.setattr(reader, "values", lambda: values)
+
+    def settings(section=""):
+        page = browser.get("/settings", params={"section": section})
+        assert page.is_success
+        return page.text
+
+    medicare = settings("medicare")
+    values["verified"] = True
     screens = {
-        "update-app": [update, settings],
-        "medicare-files": [settings, browser.post("/desktop/medicare/downloads").text],
-        "ai-check": [settings, browser.get("/settings").text],
+        "update-app": [update, settings(), settings("advanced")],
+        "medicare-files": [medicare, browser.post("/desktop/medicare/downloads").text],
+        "ai-check": [medicare, settings("medicare")],
         "sharing": [
-            settings,
+            settings("sharing"),
             browser.get("/sharing/preview").text,
             browser.post(
                 "/sharing/consent", data={"choice": "on", "usage": "yes"}
             ).text,
         ],
-        "backup-restore": [settings],
-        "credit-modes": [browser.get("/summary/pay").text, settings],
+        "backup-restore": [settings("backups")],
+        "credit-modes": [browser.get("/summary/pay").text, settings("contract")],
         "print-month": [
             browser.get("/summary/detail").text,
             browser.get("/summary/print").text,
@@ -274,7 +285,7 @@ def desktop_screens(browser, monkeypatch):
         review.split('<details class="more"')[0],
         review.split('class="case-actions"')[1],
         message.text,
-        browser.get("/settings")
+        browser.get("/settings?section=sharing")
         .text.split('id="feedback-history"')[1]
         .split("</section>")[0],
     ]

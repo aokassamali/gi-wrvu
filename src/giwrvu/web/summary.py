@@ -1,5 +1,6 @@
 """Summary navigation, the cases table and its single Review editor."""
 
+from datetime import date
 from urllib.parse import urlencode
 
 from giwrvu.engine.pay import DAY, PERIODS
@@ -47,6 +48,14 @@ def date_label(day, year=True):
     return f"{day:%b} {day.day}" + (f", {day.year}" if year else "")
 
 
+def service_date_label(stamp):
+    if len(stamp) == 7:
+        return date.fromisoformat(stamp + "-01").strftime("%b %Y")
+    if len(stamp) == 10:
+        return date_label(date.fromisoformat(stamp))
+    return stamp
+
+
 def navigation(span, contract, today):
     periods = {key: name for key, (name, _) in PERIODS.items()}
     if contract.length_years:
@@ -61,6 +70,7 @@ def navigation(span, contract, today):
         "before": (first - DAY).isoformat()[:7] if first.year > 4 else None,
         "after": (span.end + DAY).isoformat()[:7] if span.end < today else None,
         "date_label": date_label,
+        "service_date_label": service_date_label,
     }
 
 

@@ -69,7 +69,7 @@ def test_links_only_pass_page_names_and_messages_leave_sharing_off(mac):
         assert "Saved. It goes to Asad automatically." in result.text
         web.app.state.desktop.messages.wait()
         assert not web.app.state.desktop.sharing.enabled
-        assert "Sharing is off" in web.get("/settings").text
+        assert "Sharing is off" in web.get("/settings?section=sharing").text
     (row,) = saved(store)
     (sealed,) = uploads
     assert text.encode() not in sealed
@@ -185,7 +185,7 @@ def test_review_attachment_is_optional_and_scoped_to_one_reading(mac):
         web.post("/feedback", data=dict(data, attach="yes"))
         web.app.state.desktop.messages.wait()
         assert not web.app.state.desktop.sharing.enabled
-        assert "Case attached" in web.get("/settings").text
+        assert "Case attached" in web.get("/settings?section=sharing").text
     plain, both, first = [json.loads(decrypt(owner, sealed)) for sealed in uploads]
     assert plain["attachment"] is None
     attachment = both["attachment"]
@@ -367,7 +367,7 @@ def test_history_automatic_retry_and_delete_only_waiting(mac, monkeypatch, trigg
                 assert "Saved. It goes to Asad automatically." in page
                 assert "token" not in page and "not set up" not in page
                 service.wait()
-            history = web.get("/settings").text
+            history = web.get("/settings?section=sharing").text
             assert history.index("newer words") < history.index("older words")
             assert "Waiting" not in history and "Send now" not in history
             older, newer = saved(store)
