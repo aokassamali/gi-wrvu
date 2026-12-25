@@ -65,7 +65,7 @@ def test_golden_month(log):
     db.execute("INSERT INTO call_weeks VALUES ('2099-01-08')")
     db.commit()
     add("2099-01-02")
-    result = month_report(db, "2099-01", contract, catalog)
+    result = month_report(db, "2099-01", contract, catalog, today=date(2099, 12, 31))
     assert result.month.visits == D(case["month"]["visit_credit"])
     assert len(result.weeks) == case["month"]["call_weeks"]
     observed = {
@@ -117,6 +117,7 @@ def test_contract_is_local_and_ignores_example_pay(log):
         ("base_salary", "NaN"),
         ("base_salary", "-4"),
         ("benchmark_weekly", "-1"),
+        ("call_week_wrvu", "-1"),
         ("incentive", "-0.001"),
         ("incentive", "0.0501"),
         ("incentive", "Infinity"),
@@ -201,7 +202,7 @@ def test_prior_year_or_benchmark_by_contract_year(log):
     add("2099-07-07")
 
     def run():
-        return month_report(db, "2099-08", contract, catalog)
+        return month_report(db, "2099-08", contract, catalog, today=date(2099, 12, 31))
 
     assert run().month.calls == D(15)
     assert run().call_source == "Benchmark · estimate"
@@ -215,24 +216,47 @@ def test_prior_year_or_benchmark_by_contract_year(log):
     assert done.ytd.case_count == 1
     assert done.weeks == ["2099-08-31"]
     override = save_contract(db, settings, {"hospital_weekly": "10.02"})
-    preferred = month_report(db, "2099-08", override, catalog)
+    preferred = month_report(db, "2099-08", override, catalog, today=date(2099, 12, 31))
     assert preferred.call_source == "Hospital"
     assert preferred.month.calls == D("7.52")
     assert preferred.ytd.calls == D("15.04")
     assert preferred.ytd.total == D("16.04")
-    assert month_report(db, "2099-09", override, catalog).month.calls == 0
+    assert (
+        month_report(
+            db, "2099-09", override, catalog, today=date(2099, 12, 31)
+        ).month.calls
+        == 0
+    )
 
 
-def test_call_week_without_a_benchmark_explains_incomplete_total(log):
-    db, _, catalog, settings = log
-    db.execute("INSERT INTO call_weeks VALUES ('2099-01-31')")
-    contract = save_contract(db, settings, {"rate_per_wrvu": "1", "base_salary": "10"})
-    report = month_report(db, "2099-01", contract, catalog)
-    assert report.month.calls is None and report.month.total is None
-    assert not report.prior_complete
-    assert report.pay.year_line == D("10.00")
-    assert report.pay.performance_month is None and report.pay.projected_payout is None
-    assert report.pay.month_gap is None
+def test_unpriced_call_keeps_known_totals_pay_and_hospital_differences(log):
+    from giwrvu.reports.hospital import save_month
+
+    db, add, catalog, settings = log
+    add("2024-02-01")
+    contract = save_contract(db, settings, {"rate_per_wrvu": "60", "base_salary": "10"})
+    save_month(db, "2024-02", "1", "3")
+
+    def report():
+        return month_report(db, "2024-02", contract, catalog, today=date(2024, 2, 15))
+
+    before = report()
+    db.executemany(
+        "INSERT INTO call_weeks VALUES (?)", [("2024-01-31",), ("2024-02-15",)]
+    )
+    after = report()
+    assert after.month.total == before.month.total == 1
+    assert after.ytd.total == before.ytd.total == 1
+    assert after.pay == before.pay
+    assert after.pay.performance_month == 60
+    assert after.trend == before.trend
+    assert after.month.calls == 0 and after.month.missing_calls == 1
+    assert after.ytd.missing_calls == 2
+    for comparison in (after.hospital.month, after.hospital.ytd):
+        assert comparison.missing_calls == 1
+        assert comparison.full == before.hospital.month.full
+        assert comparison.modifier_adjusted == before.hospital.month.modifier_adjusted
+        assert comparison.full.pay_gap == -120
 
 
 def test_unlisted_and_other_missing_values_never_enter_credit(log):
@@ -313,11 +337,15 @@ def test_prior_average_uses_selected_mode_even_in_side_by_side_totals(log):
         add(f"2098-{n:02}-01", "Colonoscopy | snare | token")
     db.execute("INSERT INTO call_weeks VALUES ('2099-01-02')")
     contract = replace(read_contract(db, settings), credit_mode="modifier_adjusted")
-    report = month_report(db, "2099-01", contract, catalog)
+    report = month_report(db, "2099-01", contract, catalog, today=date(2099, 12, 31))
     assert report.month.calls == D("0.87")
     assert report.month.full == report.month.modifier_adjusted == D("0.87")
     assert month_report(
-        db, "2099-01", replace(contract, credit_mode="full"), catalog
+        db,
+        "2099-01",
+        replace(contract, credit_mode="full"),
+        catalog,
+        today=date(2099, 12, 31),
     ).month.calls == D("1.04")
 
 
@@ -330,7 +358,15 @@ def test_current_month_counts_weeks_as_of_start_and_ytd_through_today(log):
     )
     contract = replace(read_contract(db, settings), hospital_weekly=D("8"))
     report = month_report(db, "2099-01", contract, catalog, today=date(2099, 1, 10))
-    assert report.ytd.total == 7 and report.month.total == 14
+    assert report.ytd.total == 7 and report.month.total == 8
+    assert report.weeks == ["2099-01-01"]
+    assert report.trend[-1][1] == 8
+    assert (
+        month_report(
+            db, "2099-01", contract, catalog, today=date(2099, 1, 21)
+        ).month.total
+        == 14
+    )
     assert report.period.elapsed == 10
 
 
@@ -341,10 +377,12 @@ def test_pending_work_never_in_by_type_averages_and_missing_months_count(log):
     add("2099-04-05", "Colonoscopy | snare", minutes=20)
     add("2099-04-06", "Colonoscopy | token", minutes=40)
     db.execute("INSERT INTO call_weeks VALUES ('2099-04-10')")
-    report = month_report(db, "2099-04", read_contract(db, settings), catalog)
+    report = month_report(
+        db, "2099-04", read_contract(db, settings), catalog, today=date(2099, 12, 31)
+    )
     (group,) = report.by_type
     assert group.previous.credit == D(2) / 3 and group.previous.cases == D(1) / 3
-    assert group.current.share is None and group.change.share is None
+    assert group.current.share == 100 and group.change.share is not None
     assert group.per_hour == D(6)
 
 
@@ -399,10 +437,14 @@ def test_visits_supply_complete_prior_year_for_call_credit(log):
         )
         save_visit(db, entry, evaluate(db, book, contract, entry), 1, "month")
     db.execute("INSERT INTO call_weeks VALUES ('2099-01-01')")
-    result = month_report(db, "2099-01", contract, catalog)
+    result = month_report(db, "2099-01", contract, catalog, today=date(2099, 12, 31))
     assert result.prior_complete and result.month.calls == D("0.20")
     assert month_report(
-        db, "2099-01", replace(contract, credit_uplift=False), catalog
+        db,
+        "2099-01",
+        replace(contract, credit_uplift=False),
+        catalog,
+        today=date(2099, 12, 31),
     ).month.calls == D("0.17")
 
 
@@ -431,7 +473,7 @@ def test_hospital_month_and_contract_ytd_gaps_at_the_rate(log):
     save_month(db, "2099-01", "1", "99")
     save_month(db, "2099-01", "2", "5.125", "0", "paper totals")
     assert db.execute("SELECT count(*) FROM hospital_months").fetchone()[0] == 3
-    report = month_report(db, "2099-01", contract, catalog)
+    report = month_report(db, "2099-01", contract, catalog, today=date(2099, 12, 31))
     result = report.hospital
     assert result.entry.source == "paper totals" and result.entry.entered_at
     assert result.month.case_gap == -1 and result.month.visit_gap == 0
@@ -454,15 +496,20 @@ def test_hospital_partial_year_compares_only_reported_months_and_omits_unknowns(
     add("2099-02-11", "Colonoscopy | snare")
     contract = read_contract(db, settings)
     save_month(db, "2099-02", "0", "0.00")
-    result = month_report(db, "2099-02", contract, catalog).hospital
+    result = month_report(
+        db, "2099-02", contract, catalog, today=date(2099, 12, 31)
+    ).hospital
     assert result.missing_months == ["2099-01"]
     assert result.ytd.full.gap == 4 and result.ytd.case_gap == 1
     assert result.month.full.pay_gap is None
     assert result.month.visit_gap is None
     db.execute("INSERT INTO call_weeks VALUES ('2099-02-02')")
-    result = month_report(db, "2099-03", contract, catalog).hospital
+    result = month_report(
+        db, "2099-03", contract, catalog, today=date(2099, 12, 31)
+    ).hospital
     assert result.month is None
-    assert result.ytd.full.gap is None and result.ytd.modifier_adjusted.gap is None
+    assert result.ytd.full.gap == result.ytd.modifier_adjusted.gap == 4
+    assert result.ytd.missing_calls == 1
 
 
 def test_hospital_possible_explanations_reuse_the_log_without_adding_to_credit(log):

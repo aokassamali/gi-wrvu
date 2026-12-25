@@ -94,7 +94,6 @@
     {% endfor %}
     </ul>
   {% endif %}
-  {% if r.month.calls is none %}<p>Only known credit is shown.</p>{% endif %}
   <ul class="credit-bars" aria-label="{{ 'Weekly' if view.weekly else 'Monthly' }} {{ 'dollars' if dollars else 'wRVUs' }}">
   {% for bar in view.bars %}
     <li tabindex="0" aria-describedby="parts-{{ loop.index }}">

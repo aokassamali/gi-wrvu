@@ -749,3 +749,22 @@ if (updateDialog) {
   }
   updateDialog.showModal();
 }
+
+function activateWeekday() {
+  const field = document.getElementById("first-weekday");
+  if (!field) return;
+  document.getElementById("save-weekday").hidden = true;
+  field.addEventListener("change", () => field.form.requestSubmit());
+}
+activateWeekday();
+
+// The same dates can appear in two month cards. Return to the one used.
+document.addEventListener("htmx:afterSettle", event => {
+  if (!event.target.matches("#call-weeks, #month-report")) return;
+  activateWeekday();
+  const form = event.detail.requestConfig.elt;
+  const overlap = document.getElementById("week-overlap");
+  const control = overlap || document.getElementById(form.querySelector("select, button")?.id);
+  control?.focus({preventScroll: true});
+  control?.scrollIntoView({block: "nearest"});
+});
