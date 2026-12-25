@@ -1,0 +1,9 @@
+{% macro gap_words(diff, sentence=false, dollars=false) -%}
+  {%- if diff.gap == 0 -%}
+    The hospital and your log match
+  {%- else -%}
+    {%- set lower = 'less' if dollars else 'fewer' -%}
+    {%- if sentence %}The hospital has {% endif -%}
+    {% if dollars %}${{ number(diff.pay_gap|abs) }}{% else %}{{ number(diff.gap|abs) }}{% endif %} {{ lower if diff.gap > 0 else 'more' }}{% if sentence %} wRVUs{% endif %} than your log
+  {%- endif -%}
+{%- endmacro %}

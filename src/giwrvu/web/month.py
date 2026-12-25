@@ -72,6 +72,7 @@ def register_month(
         query=None,
         error="",
         fields=None,
+        submitted_month=None,
     ):
         args = request.query_params
         today = browser_day or local_today()
@@ -128,14 +129,12 @@ def register_month(
                     except ValueError:
                         return PlainTextResponse("Choose a valid calendar month.", 400)
                 if section:
-                    months = [m.isoformat()[:7] for m, _ in report.trend[3:]]
-                    entry = args.get("entry")
-                    entry = entry if entry in months else span.month
+                    entry = submitted_month or args.get("entry")
+                    entry = entry if entry in report.hospital.rows else span.month
                     values.update(
                         month=entry,
-                        months=months,
                         hospital_error=error,
-                        hospital_fields=fields or report.statements.get(entry),
+                        hospital_fields=fields,
                     )
                 else:
                     values.update(
@@ -231,7 +230,7 @@ def register_month(
             "Month",
             status=400 if error else 200,
             hospital_error=error,
-            hospital_fields=fields or report.hospital.entry,
+            hospital_fields=fields,
             report=report,
             contract=contract,
             calendar=calendar,
@@ -269,13 +268,21 @@ def register_month(
                 save_month(db, month, **fields)
         except ValueError as exc:
             if request.url.path == "/summary/hospital":
-                return summary(request, "hospital", error=str(exc), fields=fields)
+                return summary(
+                    request,
+                    "hospital",
+                    error=str(exc),
+                    fields=fields,
+                    submitted_month=month,
+                )
             return display(request, month, error=str(exc), fields=fields)
         if request.url.path == "/summary/hospital":
             return RedirectResponse(
-                url(state(request.query_params), "hospital", entry=month), 303
+                url(state(request.query_params), "hospital", entry=month)
+                + f"#hospital-{month}",
+                303,
             )
-        return RedirectResponse(f"/month?month={month}#hospital", 303)
+        return RedirectResponse(f"/month?month={month}#hospital-{month}", 303)
 
     @app.post("/summary/weeks")
     @app.post("/month/weeks")

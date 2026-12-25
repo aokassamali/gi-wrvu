@@ -17,6 +17,7 @@ from giwrvu.contract import Contract, read_contract, save_contract
 from giwrvu.engine.pay import Span, rounded, target_for, weekdays
 from giwrvu.engine.visits import VisitInput, evaluate, load_visits
 from giwrvu.intake import connect
+from giwrvu.reports.hospital import save_month
 from giwrvu.reports.month import month_report
 from giwrvu.reports.summary import charts
 from giwrvu.visits import save_visit
@@ -205,6 +206,15 @@ def test_edges_of_period_all_sources_split_case_and_stacks(log, with_days):  # n
     feb, _ = summary(log, contract, "month", today, "2024-02")
     assert feb.month.cases == 2 and feb.month.case_count == 2
 
+    # Each month gets its own lines, visits and weeks. The period counts the split case once.
+    save_month(db, "2024-02", "2", "9", "1")
+    save_month(db, "2024-04", "1", "14", "1")
+    hospital = summary(log, contract, "quarter", today)[0].hospital
+    assert hospital.month.log_cases == 3 and hospital.month.visit_gap == 0
+    assert hospital.difference.log == 23 and hospital.difference.gap == 0
+    assert hospital.rows["2024-02"].difference.gap == 1
+    assert hospital.rows["2024-04"].difference.gap == -1
+
     # A case without a type belongs in the bars where its lines posted.
     db.execute("UPDATE cases SET family='' WHERE case_id=?", (split,))
     report, _ = summary(log, contract, "quarter", today)
@@ -299,7 +309,7 @@ def test_navigation_settings_periods_detail_pages_and_future_contract(web):
     assert "stroke-dasharray" in page.text and "Show more" not in page.text
     for path, content in (
         ("pay", "Break-even"),
-        ("hospital", "Save figures"),
+        ("hospital", "Hospital cases"),
         ("weeks", "My call week starts on"),
         ("detail", "Most frequent codes"),
         ("print", "Procedure summary"),
@@ -589,7 +599,8 @@ def test_filter_choices_navigation_and_period_cards(web, project):  # noqa: F811
     back = web.get(link("hospital")).context["link"]()
     assert web.get(back).context["options"]["types"] == "colon,sig"
     web.post(link("hospital"), data={"month": "2024-01", "case_count": 1, "wrvu": "3"})
-    assert "3.00 wRVUs reported" in web.get(back).text
+    filtered = web.get(back).text
+    assert "1 of 2 months reported" in filtered and "hospital-bar" not in filtered
 
 
 def test_other_tooltip_counts_distinct_cases_and_escapes_notes(web, project):  # noqa: F811
@@ -639,7 +650,7 @@ def test_detail_posts_stay_in_period_and_print_does_not_leak_money(web):
         )
     assert page.context["report"].hospital.month.full.gap == 1
     assert "2023-11" in page.context["report"].hospital.missing_months
-    assert "Update figures" in page.text
+    assert "Edit" in page.text and "Hospital wRVUs" in page.text
     for include in (False, True):
         printed = web.get(
             "/summary/print" + options + ("&include_pay=1" if include else "")
@@ -1039,6 +1050,7 @@ def test_future_week_keeps_default_month_on_known_credit(web):
 
 def test_call_week_status_and_plural_notice(web):
     page = web.get("/summary/weeks")
+    assert "0 weeks marked</p>" in web.get("/summary").text
     assert "0 call weeks so far</p>" in page.text and "0 coming up" not in page.text
     assert 'type="hidden" name="operation" value="weekday"' in page.text
     assert "Save day" in page.text
@@ -1080,3 +1092,138 @@ def test_call_week_card_with_only_some_weeks_valued(web, project):  # noqa: F811
         )
     page = web.get("/summary?period=contract")
     assert "2 weeks marked · 9.00 wRVUs · 1 not counted yet" in page.text
+
+
+@pytest.mark.parametrize(
+    "mode,log_total,words,signed",
+    [
+        ("full", 6, "0.50 fewer", "+0.50"),
+        ("modifier_adjusted", 5, "0.50 more", "-0.50"),
+    ],
+)
+def test_hospital_check_agrees_across_views(
+    web,
+    project,  # noqa: F811
+    mode,
+    log_total,
+    words,
+    signed,
+):
+    web.post("/summary/dates")
+    web.post("/settings/contract", data={"credit_mode": mode})
+    for day, text in (
+        ("2023-10-05", "Colonoscopy | token | snare"),
+        ("2023-11-04", "Colonoscopy"),
+    ):
+        web.post("/add", data=dict(form(text), service_date=day))
+    with connect(project[1]) as db:
+        db.execute("UPDATE cases SET status='confirmed'")
+    query = "?period=year&month=2023-12"
+    path = "/summary/hospital" + query
+    for m, value in (("10", "8.125"), ("12", "-2.625")):
+        result = web.post(
+            path, data={"month": "2023-" + m, "case_count": "1", "wrvu": value}
+        )
+        assert result.is_success
+        assert result.history[0].headers["location"].endswith("#hospital-2023-" + m)
+    h = result.context["report"].hospital
+    assert h.month.log_cases == 1
+    assert h.month.hospital_wrvu == D("5.50")
+    rows = [row for row in h.rows.values() if row.entry]
+    assert sum(row.difference.log for row in rows) == log_total
+    assert sum(row.difference.gap for row in rows) == D(signed)
+    assert f"The hospital has {words} wRVUs than your log" in result.text
+    assert f"<td>{signed}</td>" in result.text
+    assert "Oct 2023, Dec 2023" in result.text
+    assert "-2.63" in result.text and 'width="-' not in result.text
+    assert "$" not in result.text and "Worth checking first" not in result.text
+    assert "Report month" not in result.text and "More detail" in result.text
+    assert 'href="/month/lines?period=2023-12"' in result.text
+    card = web.get("/summary" + query)
+    assert (
+        f"{words} than your log" in card.text and "2 of 12 months reported" in card.text
+    )
+    view = card.context["view"]
+    assert view.peak == D("8.125")
+    assert [b.hospital for b in view.bars if b.hospital] == rows
+    assert card.text.count('class="hospital-bar"') == 2 and 'width="-' not in card.text
+    assert "Hospital 8.13 wRVUs" in card.text and "Hospital -2.63 wRVUs" in card.text
+    weekly = web.get("/summary?period=quarter&month=2023-12")
+    assert weekly.context["view"].weekly and "hospital-bar" not in weekly.text
+    assert (
+        "2 of 3 months reported" in weekly.text and "Hospital</li>" not in weekly.text
+    )
+    assert (
+        "2.63 fewer than your log" in card.text
+        and "2.63 fewer than your log" in result.text
+    )
+    web.post("/settings/contract", data={"rate_per_wrvu": "10", "incentive": "0.05"})
+    check = web.get(path)
+    assert check.context["report"].pay is None
+    assert "$5.00 at your rate" in check.text and "Gap at my rate" in check.text
+    dollars = web.get("/summary" + query + "&units=dollars")
+    assert "Hospital $81.25" in dollars.text and "Hospital −$26.25" in dollars.text
+    assert "$26.25 less" in dollars.text
+    assert dollars.context["view"].bars[9].dollars == log_total * 10
+    assert "type-legend" in dollars.text and "Hospital</li>" in dollars.text
+    printed = web.get("/summary/print" + query).text
+    assert 'class="numbers hospital-gaps"' in printed and signed in printed
+    assert "The hospital has" not in printed and "hospital-bar" not in printed
+
+
+def test_hospital_partial_month_match_and_inline_error(web):
+    web.post("/settings/contract", data={"start_date": "2023-12-16", "length_years": 1})
+    path = "/summary/hospital?period=contract"
+    page = web.get(path)
+    assert re.findall(r'id="hospital-(\d{4}-\d{2})"', page.text) == [
+        "2024-02",
+        "2024-01",
+        "2023-12",
+    ]
+    assert "Partial month" not in page.text
+    assert page.text.count('class="hospital-editor" open') == 1
+    assert 'class="hospital-editor" open' in page.text.split('id="hospital-2024-02"')[1]
+    data = {
+        "month": "2023-12",
+        "case_count": "3",
+        "wrvu": "0",
+        "visit_count": "2",
+        "source": "test",
+    }
+    saved = web.post(path, data=data)
+    assert "The hospital and your log match" in saved.text
+    assert "The hospital and your log match" in web.get("/summary?period=contract").text
+    assert "Worth checking first" not in saved.text
+    assert saved.text.count("Partial month") == 1
+    assert "Partial month" in saved.text.split('id="hospital-2023-12"')[1]
+    assert 'aria-label="Edit December 2023 report">Edit</summary>' in saved.text
+    assert 'aria-label="Add January 2024 report">Add</summary>' in saved.text
+    assert "The hospital and your log match" in web.get("/month?month=2023-12").text
+    invalid = web.post(
+        path, data=dict(data, wrvu="bad", visit_count="oops", source="A & B")
+    )
+    assert invalid.status_code == 400
+    rest, row = invalid.text.split('id="hospital-2023-12"')
+    row = row.split("</article>", 1)[0]
+    assert 'class="hospital-editor" open' in row and "<details open>" in row
+    assert "Enter wRVUs" in row and "Enter wRVUs" not in rest
+    for value in ("3", "bad", "oops", "A &amp; B"):
+        assert f'value="{value}"' in row and f'value="{value}"' not in rest
+    assert web.get(path).context["report"].hospital.month.hospital_wrvu == 0
+
+
+def test_hospital_checks_link_to_pending_and_unvalued_work(web, project):  # noqa: F811
+    web.post("/add", data=dict(form("Colonoscopy\nEGD"), service_date="2024-02-05"))
+    with connect(project[1]) as db:
+        db.execute("UPDATE cases SET status='confirmed' WHERE case_id=2")
+    web.post("/summary/weeks", data={"week_start": "2024-02-05"})
+    page = web.post(
+        "/summary/hospital",
+        data={"month": "2024-02", "case_count": "1", "wrvu": "1"},
+    )
+    checks = page.text.split("Worth checking first")[1].split("More detail")[0]
+    assert "1 case still to review" in checks and "status=review" in checks
+    assert "1 line with no value" in checks and "#unvalued" in checks
+    assert checks.count("1 call week is not counted yet") == 1
+    assert "#call-value" in checks and "overlap" in checks
+    assert page.text.count("Set its value") == 1

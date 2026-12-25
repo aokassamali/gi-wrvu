@@ -87,9 +87,11 @@
       {% if precision!="day" %}<button>Save full dates from now on</button>{% endif %}
     </form>
   {% endif %}
-  {% if view.legend and not dollars %}
+  {% if view.legend and (not dollars or 'hospital' in view.legend) %}
+    {% if dollars and contract.incentive %}<p class="subtle">Both bars use your rate before incentive.</p>{% endif %}
     <ul class="type-legend">
-    {% for label,color in view.legend.values() %}
+    {% if dollars %}<li><svg width="12" height="12" aria-hidden="true"><rect width="12" height="12" fill="#1f4f82" rx="2"/></svg>Your log</li>{% endif %}
+    {% for key,(label,color) in view.legend.items() if not dollars or key == 'hospital' %}
       <li><svg width="12" height="12" aria-hidden="true"><rect width="12" height="12" fill="{{ color }}" rx="2"/></svg>{{ label }}</li>
     {% endfor %}
     </ul>
@@ -98,7 +100,8 @@
   {% for bar in view.bars %}
     <li tabindex="0" aria-describedby="parts-{{ loop.index }}">
       <span>{% if view.weekly %}{{ date_label(bar.first,false) }} – {{ date_label(bar.last,false) }}{% else %}{{ bar.first.strftime('%b %Y') }}{% endif %}</span>
-      <svg width="100%" height="18" viewBox="0 0 400 18" preserveAspectRatio="none" aria-hidden="true">
+      {% set height = 26 if bar.hospital else 18 %}
+      <svg width="100%" height="{{ height }}" viewBox="0 0 400 {{ height }}" preserveAspectRatio="none" aria-hidden="true">
         {% if dollars %}
           <rect width="{{ 400*bar.total/view.peak }}" height="18" fill="#1f4f82"/>
         {% else %}
@@ -108,10 +111,16 @@
             {% set offset.amount=offset.amount+value %}
           {% endfor %}
         {% endif %}
+        {% if bar.hospital %}
+          <rect class="hospital-bar" y="21" width="{{ 400 * [0, bar.hospital.entry.wrvu]|max / view.peak }}" height="5" fill="{{ view.legend.hospital[1] }}"/>
+        {% endif %}
       </svg>
       <strong>{% if dollars %}${{ number(bar.dollars) }}{% else %}{{ number(bar.display) }}{% endif %}</strong>
       <span class="bar-parts" id="parts-{{ loop.index }}" role="tooltip">
         {% for key,amount in bar.breakdown(dollars) %}{{ view.legend[key][0] }} {% if dollars %}${{ number(amount) }}{% else %}{{ number(amount) }} wRVUs{% endif %}{{ " · " if not loop.last }}{% else %}No credit{% endfor %}
+        {% if bar.hospital %}
+          <span>Hospital {% if dollars %}{{ '−' if bar.hospital.dollars < 0 }}${{ number(bar.hospital.dollars|abs) }}{% else %}{{ number(bar.hospital.entry.wrvu) }} wRVUs{% endif %} · {{ gap_words(bar.hospital.difference, dollars=dollars) }}</span>
+        {% endif %}
         {% if bar.other %}
           <b>Other · {{ "{:,}".format(bar.other|length) }} {{ "case" if bar.other|length == 1 else "cases" }}</b>
           {% for case in bar.other[:3] %}

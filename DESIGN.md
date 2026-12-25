@@ -259,6 +259,8 @@ For either line, divide the annual amount by the number of Monday to Friday week
 **Complex cases.** A case can carry its duration in minutes and a mark that it was more complex than usual, with a short reason. Neither changes the coding. More detail shows wRVUs per hour by procedure type and lists the marked cases, which is her material for showing that some work takes longer than its code suggests.
  
 **Hospital figures.** The hospital reports totals, not codes. She enters its monthly case count and wRVU total, and Hospital check shows the gap in cases, wRVUs and pay. A line-by-line comparison is possible only if she can obtain a report by case and code.
+
+Compare only months with reports on both sides. Use the contract's credit mode and the same dated lines, visits and call weeks as Summary. Count a split case once across the reported months. Add the monthly amounts before rounding. The table subtracts the hospital total from the log. A positive gap means the hospital reported fewer wRVUs. The dollar gap uses the rate before incentive and needs no base salary.
  
 ## Interface
  
@@ -283,13 +285,19 @@ Use bordered buttons for actions throughout the app. Reserve underlined links fo
 
 Show the four totals first, then Pace to target and the bar chart. Put Hospital check and Call weeks side by side above Cases. Put Pay and More detail below Cases. Each of these four reports opens separately for the chosen period. Print keeps the existing breakdown and optional pay figures.
 
-**Call weeks.** The Summary card shows how many weeks are marked in the selected period. When all are unpriced, say “not counted yet” in place of the amount. When only some are unpriced, show the known credit and how many are missing. The calendar arrows surround the three displayed months’ date range and move independently of the Summary period. Choose a row to mark its seven dates or clear an exact match. The first weekday defaults to Monday. With JavaScript, selecting another day saves it immediately. Without JavaScript, use Save day. Changing the weekday leaves saved dates in place. Show all seven marked days even across rows or months. For a partial overlap, show the saved dates and offer Remove. Refuse overlapping additions. Keep older month-only entries visible and removable. Below the calendar, show one line with weeks so far, their credit and upcoming weeks across the calendar. Always show the first count and omit other zero amounts. Show the value source underneath in smaller text.
+**Call weeks.** The Summary card shows how many weeks are marked in the selected period. With none, show only “0 weeks marked”. When all marked weeks are unpriced, say “not counted yet” in place of the amount. When only some are unpriced, show the known credit and how many are missing. The calendar arrows surround the three displayed months’ date range and move independently of the Summary period. Choose a row to mark its seven dates or clear an exact match. The first weekday defaults to Monday. With JavaScript, selecting another day saves it immediately. Without JavaScript, use Save day. Changing the weekday leaves saved dates in place. Show all seven marked days even across rows or months. For a partial overlap, show the saved dates and offer Remove. Refuse overlapping additions. Keep older month-only entries visible and removable. Below the calendar, show one line with weeks so far, their credit and upcoming weeks across the calendar. Always show the first count and omit other zero amounts. Show the value source underneath in smaller text.
 
 The running total and dashed target start at zero. Stack credit by type in Monday to Sunday weeks clipped to the period for Month and Quarter, and by month for longer periods. Dollars use a single bar. Include dates saved to the month whenever the period covers that month. Place them at month end or the last included day, whichever comes first. Use monthly bars when any credit lacks a day. Offer to save full dates for new entries without changing previous dates. A year alone cannot identify a month.
 
 **All case types** lists the types present in the period. The stack order is Colonoscopy, EGD, ERCP, EUS, Flex sig, Visits, Call weeks and Other. Flex sig uses brown (`#8E4A2B`). Other includes cases without a recognized type. Hovering over a bar or focusing it gives the breakdown, the number of Other cases and up to three dates and short note excerpts. Count a case once in each bar where it contributes.
 
 Choosing types rescales the bars and filters Cases. The totals and pace still cover the full period. Choosing All, every type or no types restores the full view. Keep the choice across navigation and edits, dropping types absent from a new period.
+
+**Hospital check.** The Summary card gives the difference and number of reported months, or offers Add for the first report. With all types selected and bars by month, show a thin gray hospital bar for each reported month. Use one scale for both bars. Leave more space between months than between the two bars for a month. In dollars, both comparison bars use the rate before incentive. The value card still includes the incentive. Hover and keyboard focus give the hospital total and the difference.
+
+Lead with the comparison sentence at 22 px, or 19 px on a 390 px screen. List months newest first. For a missing report, put **Add** beside the month and open the form below. Start with the newest missing report open. For a saved report, put **Edit** to the right of the difference. Show the partial-month note only for saved reports. Show negative corrections as signed numbers with zero bar width.
+
+**More fields** holds visits and source. Keep a full border around each open button. Align the measure names in the **More detail** table. Keep errors and typed values in the affected row. Link to pending cases, lines without a value and unpriced call weeks when present. Keep both credit modes, contract year to date and the line comparison under More detail. The old Month page shares this section. Print keeps its table and optional dollar column.
 
 Use the same saved credit and hospital dates throughout. A split case counts once per period, with only the lines credited in it. Sort by the underlying date and display the month name, day if known, and year. Use commas in large counts and keep graph labels the size of their caption.
 
@@ -313,7 +321,7 @@ The app also teaches as it goes, because coding is not taught in training and sh
 
 ### Help and practice
 
-**Help** beside **Give feedback** opens the question box, the practice tour, tasks by group and the existing Guide. Keep the old Guide links and entries intact. The editable task list lives in `src/giwrvu/web/howto.csv`. It explains how to use the app. Billing explanations come from the Guide.
+**Help** beside **Give feedback** opens the question box, the practice tour, tasks by group and the existing Guide. Keep the old Guide links and entries intact. The editable task list lives in `src/giwrvu/web/howto.csv`. It explains how to use the app, including how to mark calendar rows and add or edit monthly hospital figures. Billing explanations come from the Guide.
 
 **Ask how to** uses a local form submission and an in-memory index of task titles, search words and made-up questions. Each non-empty question shows three different tasks under **Closest pages**, best first and closed until opened. Show a matching Guide entry below them when available. Keep the question out of addresses, storage and logs. Under every set of results, **Use this question in feedback** opens an unsent feedback draft. Only **Save feedback** authorizes that message after the identifier check.
 

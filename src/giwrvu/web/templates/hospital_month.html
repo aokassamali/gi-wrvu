@@ -1,39 +1,14 @@
 {% set h = r.hospital %}
-{% set f = hospital_fields %}
-{% set show_dollars = pay and (not printing or include_pay) %}
-{% set saved_entry = r.statements.get(month) if summary else h.entry %}
+{% set why = h.possible %}
+{% set show_dollars = (pay and include_pay) if printing else contract.rate_per_wrvu is not none %}
 {% if not printing or h.ytd or h.month %}
 <section class="ledger hospital" id="hospital">
-  <h2>What the hospital reported <span>{{ month if summary else p.month.strftime('%B %Y') }}</span></h2>
-  {% if not printing %}
-    {% if summary and months|length>1 %}
-      <form class="bar" action="/summary/hospital">
-        {% for name,value in options.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
-        <label>Report month
-          <select name="entry">{% for m in months %}<option{% if m==month %} selected{% endif %}>{{ m }}</option>{% endfor %}</select>
-        </label>
-        <button>Show</button>
-      </form>
-    {% endif %}
-    {% if hospital_error %}<p role="alert" class="resolve">{{ hospital_error }}</p>{% endif %}
-    <form action="{{ link('hospital',entry=month) if summary else '/month/hospital#hospital' }}" method="post" class="hospital-form preferences" autocomplete="off">
-      <input type="hidden" name="month" value="{{ month }}">
-      <label>Cases
-        <input name="case_count" type="number" required min="0" value="{{ f.case_count if f else '' }}">
-      </label>
-      <label>Total wRVUs
-        <input name="wrvu" type="number" required step="any" value="{{ f.wrvu if f else '' }}">
-      </label>
-      <label>Visits (optional)
-        <input name="visit_count" type="number" min="0" value="{{ f.visit_count if f and f.visit_count is not none else '' }}">
-      </label>
-      <label>Source
-        <input name="source" value="{{ f.source if f else '' }}" placeholder="Monthly productivity report" spellcheck="false">
-      </label>
-      <button class="primary">{{ 'Update figures' if saved_entry else 'Save figures' }}</button>
-    </form>
-    <p class="subtle">{% if saved_entry %}Saved {{ saved_entry.entered_at }} UTC · {% endif %}Leave out names and identifiers. These figures do not change your credit.</p>
-    <p class="subtle"><a href="/month/lines?period={{ month }}">Compare individual lines or import a CSV</a> · Optional</p>
+  {% if printing %}
+    <h2>What the hospital reported <span>{{ month if summary else p.month.strftime('%B %Y') }}</span></h2>
+  {% else %}
+    {% include "hospital_rows.html" %}
+    <details class="hospital-detail">
+      <summary>More detail</summary>
   {% endif %}
 
   {% if h.ytd or h.month %}
@@ -65,9 +40,6 @@
       {% endfor %}
     </table>
   </div>
-  {% if section == "hospital" %}
-    {{ call_notice(h.month.missing_calls if h.month else 0, h.ytd.missing_calls if h.ytd else 0) }}
-  {% endif %}
   <p class="subtle">Gap = my log minus hospital. Positive means my log is higher.{% if show_dollars %} The dollar gap uses the rate per wRVU before incentive.{% endif %}</p>
   {% if h.missing_months %}<p class="subtle">Months without a report are excluded from both sides of this comparison. Missing reports · {{ h.missing_months|join(', ') }}</p>{% endif %}
   {% endif %}
@@ -76,16 +48,43 @@
     <p class="subtle">Contract year to date excludes missing reports · {{ h.missing_ytd|join(', ') }}</p>
   {% endif %}
   {% if h.month %}
-    {% set why = h.possible %}
     <h3>Possible explanations <span class="subtle">{{ this_period|capitalize }}</span></h3>
     <dl class="possible">
       <div><dt>Estimate of unvalued work · unlisted</dt><dd>{{ number(why.unlisted) }} wRVUs</dd></div>
+      {% if printing %}
       <div><dt>Other lines with no value</dt><dd>{{ why.unvalued }} {{ 'line' if why.unvalued == 1 else 'lines' }}</dd></div>
       <div><dt>Cases still unconfirmed</dt><dd>{{ why.pending }} {{ 'case' if why.pending == 1 else 'cases' }} · {{ number(why.provisional) }} known wRVUs</dd></div>
+      {% endif %}
       <div><dt>Visit uplift</dt><dd>{{ number(why.uplift) }} wRVUs</dd></div>
       <div><dt>Difference between credit modes</dt><dd>{{ number(why.modes) }} wRVUs</dd></div>
     </dl>
-    <p class="subtle">These amounts can overlap. They do not establish the cause of the gap.</p>
+    {% if printing %}<p class="subtle">These amounts can overlap. They do not establish the cause of the gap.</p>{% endif %}
+  {% endif %}
+  {% if hospital_basis and not printing %}
+    <section class="ledger">
+      <h2>Credit dates <span>{{ credit_basis }}</span></h2>
+      {% if r.fallback_lines %}
+        <details>
+          <summary>{{ "{:,}".format(r.fallback_lines|length) }} {{ 'line' if r.fallback_lines|length == 1 else 'lines' }} credited by service date because the hospital date is missing</summary>
+          {% for line in r.fallback_lines %}
+            <div class="ledger-row">{{ ref(line) }} · Line {{ line.line_id }} · {{ line.code }} <strong>{{ line.service_date }} · by service date</strong></div>
+          {% endfor %}
+        </details>
+      {% else %}
+        <p class="subtle">0 lines credited by service date because the hospital date is missing</p>
+      {% endif %}
+      {% if r.date_conflicts %}
+        <h3>Date conflicts</h3>
+        {% for line in r.date_conflicts %}
+          <div class="ledger-row">{{ ref(line) }} · Line {{ line.line_id }} · {{ line.code }} · {{ line.dates|join(', ') }} <strong>Earliest used · {{ line.dates[0] }}</strong></div>
+        {% endfor %}
+      {% endif %}
+      <p class="subtle">A split case counts once in each month with credit and once in the year to date. Visits use their service dates.</p>
+    </section>
+  {% endif %}
+  {% if not printing %}
+      <p><a href="/month/lines?period={{ month }}">Compare individual lines or import a CSV</a></p>
+    </details>
   {% endif %}
 </section>
 {% endif %}

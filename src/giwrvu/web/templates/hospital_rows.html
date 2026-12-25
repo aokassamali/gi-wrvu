@@ -1,0 +1,89 @@
+{% from "hospital_gap.html" import gap_words with context %}
+{% if h.month %}
+  <h2 class="hospital-result">{{ gap_words(h.difference, sentence=true) }}</h2>
+  <p class="coverage">{% if show_dollars %}${{ number(h.difference.pay_gap|abs) }} at your rate · {% endif %}{{ h.covered|join(', ') }}</p>
+{% else %}
+  <h2>What the hospital reported</h2>
+  <p class="coverage">Add a monthly report to compare it with your log.</p>
+{% endif %}
+
+{% for key,row in h.rows.items()|reverse %}
+  {% set failed = hospital_error and key == month %}
+  {% set f = hospital_fields if failed else row.entry %}
+  {% set label = row.month.strftime('%B %Y') %}
+  <article class="hospital-row{% if row.entry %} reported{% endif %}" id="hospital-{{ key }}" aria-labelledby="label-{{ key }}">
+    {% if row.entry %}<h3 id="label-{{ key }}">{{ label }}</h3>{% endif %}
+    <div>
+      {% if row.entry %}
+        {% for name,value in [('Your log',row.difference.log),('Hospital',row.entry.wrvu)] %}
+          <div class="hospital-measure">
+            {{ name }}
+            <svg width="100%" height="12" viewBox="0 0 400 12" preserveAspectRatio="none" aria-hidden="true">
+              <rect width="{{ 400 * [0,value]|max / h.peak }}" height="12" fill="{{ '#1f4f82' if loop.first else '#737d89' }}"/>
+            </svg>
+            <strong>{{ number(value) }} wRVUs</strong>
+          </div>
+        {% endfor %}
+        {% if row.partial %}<p class="subtle">Partial month in your log · full month in the hospital report</p>{% endif %}
+      {% endif %}
+      <div class="hospital-action">
+        {% if row.entry %}
+          <p class="row-gap">{{ gap_words(row.difference) }}</p>
+        {% else %}
+          <h3 id="label-{{ key }}">{{ label }}</h3>
+        {% endif %}
+        {% set action = 'Edit' if row.entry else 'Add' %}
+        <details class="hospital-editor"{% if failed or (not hospital_error and not row.entry and key == h.missing_months|last) %} open{% endif %}>
+          <summary aria-label="{{ action }} {{ label }} report">{{ action }}</summary>
+          {% if failed %}<p role="alert" class="resolve" tabindex="-1" autofocus>{{ hospital_error }}</p>{% endif %}
+          <form action="{{ link('hospital',entry=key) if summary else '/month/hospital' }}#hospital-{{ key }}" method="post" class="hospital-form preferences" autocomplete="off">
+            <input type="hidden" name="month" value="{{ key }}">
+            <label>Hospital cases
+              <input name="case_count" inputmode="numeric" required value="{{ f.case_count if f else '' }}">
+            </label>
+            <label>Hospital wRVUs
+              <input name="wrvu" required value="{{ f.wrvu if f else '' }}">
+            </label>
+            <button>Save</button>
+            <details{% if failed %} open{% endif %}>
+              <summary>More fields</summary>
+              <div>
+                <label>Visits (optional)
+                  <input name="visit_count" inputmode="numeric" value="{{ f.visit_count if f and f.visit_count is not none else '' }}">
+                </label>
+                <label>Source
+                  <input name="source" value="{{ f.source if f else '' }}" placeholder="Monthly productivity report" spellcheck="false">
+                </label>
+              </div>
+              <p class="subtle">{% if row.entry %}Saved {{ row.entry.entered_at }} UTC · {% endif %}Leave out names and identifiers.</p>
+            </details>
+          </form>
+        </details>
+      </div>
+    </div>
+  </article>
+{% endfor %}
+
+{% set missing = h.month.missing_calls if h.month else 0 %}
+{% set missing_ytd = h.ytd.missing_calls if h.ytd else 0 %}
+{% if not summary %}
+  {% set missing = r.month.missing_calls %}
+  {% set missing_ytd = r.ytd.missing_calls %}
+{% endif %}
+{% if why.pending or why.unvalued or missing or missing_ytd %}
+  <section class="hospital-checks">
+    <h3>Worth checking first</h3>
+    {% if why.pending %}
+      <div class="ledger-row">{{ why.pending }} {{ 'case' if why.pending == 1 else 'cases' }} still to review
+        <a href="{{ link(status='review',types='') ~ '#cases' if summary else '#pending-work' }}">Review cases</a>
+      </div>
+    {% endif %}
+    {% if why.unvalued %}
+      <div class="ledger-row">{{ why.unvalued }} {{ 'line' if why.unvalued == 1 else 'lines' }} with no value
+        <a href="{{ link('detail') if summary else '' }}#unvalued">See lines</a>
+      </div>
+    {% endif %}
+    {{ call_notice(missing, missing_ytd) }}
+    <p class="subtle">These can overlap and do not prove what caused the difference.</p>
+  </section>
+{% endif %}

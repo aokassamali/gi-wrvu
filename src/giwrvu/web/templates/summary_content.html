@@ -37,12 +37,19 @@
     {% if r.year_only or r.year_only_visits %}
       <p class="resolve check">Only the year was saved for {{ "{:,}".format(r.year_only) }} cases and {{ "{:,}".format(r.year_only_visits) }} visits. They cannot be assigned to a month.</p>
     {% endif %}
+    {% from "hospital_gap.html" import gap_words with context %}
     {% include "summary_charts.html" %}
     <div class="summary-reports">
       <section class="ledger">
         <h2>Hospital check</h2>
-        <p>{% if r.hospital.month %}{{ number(r.hospital.month.hospital_wrvu) }} wRVUs reported{% else %}No hospital report yet{% endif %}</p>
-        <a href="{{ link('hospital') }}">Open Hospital check</a>
+        {% set h = r.hospital %}
+        {% if h.month %}
+          <p>{{ gap_words(h.difference) }}<br>{{ h.covered|length }} of {{ h.rows|length }} {{ 'month' if h.rows|length == 1 else 'months' }} reported</p>
+          <a href="{{ link('hospital') }}">Open Hospital check</a>
+        {% else %}
+          <p>No hospital report yet</p>
+          <a href="{{ link('hospital') }}" aria-label="Add hospital report">Add</a>
+        {% endif %}
       </section>
       <section class="ledger">
         <h2>Call weeks</h2>
@@ -50,7 +57,7 @@
         {% set missing = r.month.missing_calls %}
         <p>{{ "{:,}".format(marked) }} {{ "week" if marked == 1 else "weeks" }} marked
           {%- if missing and missing == marked %} · not counted yet
-          {%- else %} · {{ number(r.month.calls) }} wRVUs{% if missing %} · {{ missing }} not counted yet{% endif %}
+          {%- elif marked %} · {{ number(r.month.calls) }} wRVUs{% if missing %} · {{ missing }} not counted yet{% endif %}
           {%- endif %}</p>
         <a href="{{ link('weeks') }}">Open Call weeks</a>
       </section>

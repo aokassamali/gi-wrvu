@@ -16,6 +16,7 @@ from giwrvu.engine.pay import (
     weekdays,
 )
 from giwrvu.engine.value import ZERO
+from giwrvu.reports.hospital import HospitalRow
 from giwrvu.reports.month import Case, Month
 
 TYPES = {
@@ -52,6 +53,7 @@ class Bar:
     previous: Decimal
     rate: Decimal | None
     other: list[Case]
+    hospital: HospitalRow | None
 
     @property
     def total(self):
@@ -182,13 +184,17 @@ def charts(report: Month, span: Span, contract: Contract, selected=()) -> Charts
             # bar it contributes to, in the report's service-date order.
             other[bucket][case_id] = cases[case_id]
 
-    rate = contract.effective_rate
+    # Both bars in a comparison use the contract rate before incentive.
+    hospital = report.hospital if not weekly and not selected else None
+    comparing = hospital and hospital.month is not None
+    rate = contract.rate_per_wrvu if comparing else contract.effective_rate
     bars = []
     first = span.first
     running = ZERO
     while first <= span.through:
         last = first + DAY * (6 - first.weekday()) if weekly else shift(first, 1) - DAY
         amounts = groups[first]
+        row = hospital.rows.get(first.isoformat()[:7]) if comparing else None
         bar = Bar(
             first,
             min(span.through, last),
@@ -196,12 +202,18 @@ def charts(report: Month, span: Span, contract: Contract, selected=()) -> Charts
             running,
             rate,
             list(other[first].values()),
+            row if row and row.entry else None,
         )
         running += bar.total
         bars.append(bar)
         first = bar.last + DAY
     legend = {k: v for k, v in TYPES.items() if any(k in b.parts for b in bars)}
+    peak = max((b.total for b in bars), default=ZERO)
+    if comparing:
+        legend["hospital"] = ("Hospital", "#737d89")
+        peak = max(peak, hospital.peak)
     total = report.month.total
+    rate = contract.effective_rate
     return Charts(
         rounded(rate * total) if rate is not None and total is not None else None,
         _pace(span, contract, total, daily),
@@ -209,5 +221,5 @@ def charts(report: Month, span: Span, contract: Contract, selected=()) -> Charts
         missing,
         bars,
         legend,
-        max((b.total for b in bars), default=ZERO) or Decimal(1),
+        peak or Decimal(1),
     )

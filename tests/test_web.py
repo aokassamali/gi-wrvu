@@ -1074,10 +1074,9 @@ def test_hospital_figures_in_month_and_print(client, project):
     )
     assert "synthetic report" in updated.text and "$30.00" in updated.text
     for label in (
-        "Cases still unconfirmed",
+        "The hospital has 1.50 fewer wRVUs than your log",
         "Visit uplift",
         "Difference between credit modes",
-        "Other lines with no value",
         "Estimate of unvalued work",
     ):
         assert label in updated.text
