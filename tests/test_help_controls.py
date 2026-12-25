@@ -242,14 +242,22 @@ def desktop_screens(browser, monkeypatch):
             browser.get("/summary/detail").text,
             browser.get("/summary/print").text,
         ],
-        "compare-hospital": [
-            browser.get("/summary/hospital").text,
-            browser.post(
-                "/month/hospital",
-                data={"month": "2099-01", "case_count": "1", "wrvu": "1.5"},
-            ).text,
-        ],
     }
+    summary = browser.get("/summary")
+    screens["call-weeks"] = [summary.text, browser.get("/summary/weeks").text]
+    hospital = summary.context["link"]("hospital")
+    empty = browser.get(hospital)
+    saved = browser.post(
+        hospital,
+        data={"month": summary.context["span"].month, "case_count": "1", "wrvu": "1.5"},
+    )
+    assert saved.is_success
+    screens["compare-hospital"] = [
+        summary.text,
+        empty.text,
+        saved.text,
+        browser.get("/summary").text,
+    ]
     browser.post("/sharing/consent", data={"choice": "pause"})
     credentials = browser.get("/credentials").text
     new = browser.get("/credentials/new").text

@@ -273,6 +273,20 @@ def test_task_instructions_explain_choices_and_locations():
     with (WEB / "howto.csv").open(encoding="utf-8", newline="") as f:
         steps = {r["id"]: r["steps"].split("|") for r in csv.DictReader(f)}
     assert "base salary" in " ".join(steps["read-month"])
+    weeks = " ".join(steps["call-weeks"])
+    assert all(
+        term in weeks for term in ("calendar", "[Open Call weeks]", "[Save value]")
+    )
+    hospital = " ".join(steps["compare-hospital"])
+    for label in (
+        "Add",
+        "Open Hospital check",
+        "More fields",
+        "Save",
+        "Edit",
+        "More detail",
+    ):
+        assert f"[{label}]" in hospital
     written = " ".join(steps["add-procedure"])
     assert all(term in written for term in ("Yes", "No", "original words"))
     assert all(

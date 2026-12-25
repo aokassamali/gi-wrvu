@@ -81,35 +81,13 @@
       <p class="subtle">Both totals use the same call-week credit.</p>
     </div>
   </section>
-  {% if r.month.missing_calls or r.ytd.missing_calls %}
+  {% if (summary or printing) and (r.month.missing_calls or r.ytd.missing_calls) %}
     {{ call_notice(r.month.missing_calls, r.ytd.missing_calls) }}
-  {% else %}
+  {% elif not r.month.missing_calls and not r.ytd.missing_calls %}
     {{ call_notice(r.service_missing, r.service_ytd_missing, "By service date") }}
   {% endif %}
   {% endif %}
   {% if not summary or section=="hospital" or printing %}
-  {% if hospital_basis and not printing %}
-    <section class="ledger">
-      <h2>Credit dates <span>{{ credit_basis }}</span></h2>
-      {% if r.fallback_lines %}
-        <details>
-          <summary>{{ "{:,}".format(r.fallback_lines|length) }} {{ 'line' if r.fallback_lines|length == 1 else 'lines' }} credited by service date because the hospital date is missing</summary>
-          {% for line in r.fallback_lines %}
-            <div class="ledger-row">{{ ref(line) }} · Line {{ line.line_id }} · {{ line.code }} <strong>{{ line.service_date }} · by service date</strong></div>
-          {% endfor %}
-        </details>
-      {% else %}
-        <p class="subtle">0 lines credited by service date because the hospital date is missing</p>
-      {% endif %}
-      {% if r.date_conflicts %}
-        <h3>Date conflicts</h3>
-        {% for line in r.date_conflicts %}
-          <div class="ledger-row">{{ ref(line) }} · Line {{ line.line_id }} · {{ line.code }} · {{ line.dates|join(', ') }} <strong>Earliest used · {{ line.dates[0] }}</strong></div>
-        {% endfor %}
-      {% endif %}
-      <p class="subtle">A split case counts once in each month with credit and once in the year to date. Visits use their service dates.</p>
-    </section>
-  {% endif %}
   {% if hospital_basis and printing %}
     <p class="subtle asof">{{ "{:,}".format(r.fallback_lines|length) }} credited by service date because the hospital date is missing · Date conflicts {{ "{:,}".format(r.date_conflicts|length) }}</p>
   {% endif %}
@@ -151,7 +129,7 @@
   {% endif %}
   {% if detail %}
   {% if not printing %}
-    <h2 class="group">Pending work · {{ "{:,}".format(pending_count) }}</h2>
+    <h2 class="group" id="pending-work">Pending work · {{ "{:,}".format(pending_count) }}</h2>
     <p class="subtle">Provisional wRVUs are excluded from all totals.</p>
     <div class="summary-grid">{{ pending_group('Draft',r.drafts) }}{{ pending_group('Review later',r.later) }}</div>
 
@@ -221,7 +199,7 @@
     <div class="ledger-row">Estimate of unvalued work · agreed values <strong>{{ number(r.agreed_estimate) }} wRVUs</strong></div>
   </section>
   {% if not printing %}
-  <h2 class="group">Earned nothing</h2>
+  <h2 class="group" id="unvalued">Earned nothing</h2>
   <section class="ledger">
     <h2>Other lines with no value</h2>
     {% for day, code in r.unvalued_visits %}

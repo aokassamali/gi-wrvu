@@ -155,7 +155,6 @@ class Month:
     rows: list[Case] = field(default_factory=list)
     credits: list[DatedCredit] = field(default_factory=list)
     call_rates: dict[date, tuple[str, Decimal | None]] = field(default_factory=dict)
-    statements: dict = field(default_factory=dict)
     pending_badge: int = 0
     year_only: int = 0
     year_only_visits: int = 0
@@ -335,7 +334,8 @@ class _Window:
     last: str
     work: Work = field(default_factory=Work)
     service: Work = field(default_factory=Work)
-    reported: Work = field(default_factory=Work)
+    reported: dict[str, Work] = field(default_factory=lambda: defaultdict(Work))
+    reported_cases: int = 0
 
     def contains(self, day):
         # A month alone belongs to every window covering any part of that month.
@@ -349,9 +349,16 @@ class _Window:
             return None
         self.work.releases.update(active[i]["release"] for i in indices)
         _add_part(self.work, prices, indices)
-        covered = [i for i in indices if days[i][:7] in entries]
+        # Split the credit by report month, but count a split case only once.
+        covered = defaultdict(list)
+        for i in indices:
+            key = days[i][:7]
+            if key in entries:
+                covered[key].append(i)
         if covered or (not active and service[:7] in entries):
-            _add_part(self.reported, prices, covered)
+            self.reported_cases += 1
+        for key, part in covered.items():
+            _add_part(self.reported[key], prices, part)
         return indices
 
     def add_visit(self, day, price, entries):
@@ -359,7 +366,7 @@ class _Window:
             self.work.add_visit(price)
             self.service.add_visit(price)
             if day[:7] in entries:
-                self.reported.add_visit(price)
+                self.reported[day[:7]].add_visit(price)
 
 
 def month_report(
@@ -572,7 +579,6 @@ def month_report(
         pending_badge=pending,
         unvalued_visits=unvalued_visits,
         credits=credits,
-        statements=entries,
     )
     estimates = read_agreements(db, include_estimates=True)
     for case, complex_case, active, amounts in current:
@@ -620,18 +626,24 @@ def month_report(
         m = shift(m, 1)
 
     def matched(window, days):
-        return _totals(
-            window.reported, calls(d for d in days if d[:7] in entries), mode
-        )
+        by_month = defaultdict(list)
+        for day in days:
+            by_month[day[:7]].append(day)
+        return {
+            key: _totals(window.reported[key], calls(by_month[key]), mode)
+            for key in entries
+            if window.first[:7] <= key <= window.last[:7]
+        }
 
     report.hospital = compare(
         report,
         entries,
+        contract,
+        matched(selected, selected_weeks),
+        selected.reported_cases,
         matched(ytd, elapsed_weeks),
-        contract.rate_per_wrvu if report.pay else None,
-        selected.work.full - selected.work.modifier_adjusted,
-        first=first if span else None,
-        matched_period=matched(selected, selected_weeks),
+        ytd.reported_cases,
+        span=span,
     )
     _breakdown(report, groups, timed, mode)
     return report
