@@ -133,6 +133,8 @@ def test_preview_tour_uses_review_and_doing_the_wrong_thing_does_not_advance(tmp
         page = web.get("/summary")
         assert page.is_success and page.context["report"].month.total > 0
         assert "Help" in stage(page, 8) and "Summary" in stage(page, 8)
+        for label in ("All case types", "Hospital check", "Call weeks"):
+            assert label in stage(page, 8)
         assert "Confirmed cases" in page.text
         assert "Continue tour" in web.post("/tour/end").text
         resumed = web.post("/tour/resume", data={"return_to": "/help"})
@@ -266,6 +268,10 @@ def test_installed_tour_uses_the_same_demo_and_returns_to_the_original_page(inst
     stage(page, 2)
     stage(demo.post("/tour/reset"), 1)
     assert len(demo.get("/review").context["cards"]) == 10
+    summary = demo.get("/summary").context
+    assert summary["contract"].start_date is None
+    assert summary["contract"].call_week_wrvu is None
+    assert not summary["report"].weeks and not summary["report"].hospital.covered
     assert destination(demo.post("/tour/end")) == LOG + origin
     assert before == (state.store.db.read_bytes(), state.usage.path.read_bytes())
     assert "Continue tour" in web.get("/help").text

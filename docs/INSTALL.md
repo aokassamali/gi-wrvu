@@ -90,7 +90,14 @@ Under **More → Settings → Coding choices → Coding defaults**, **Assume one
 
 Open **Summary**. Choose **Month**, **Quarter**, **6 months** or **Year** and use the arrows for earlier periods. Add your rate, contract start date, length and yearly target in **My contract** if you have them. A start date and length add the **Contract** view.
 
-Check the totals and pace, then sort or filter the cases below the bars. **Edit** and **Undo** work here too. **Save full dates from now on** changes only new entries. **Pay**, **Hospital check**, **Call weeks** and **More detail** keep the selected period.
+Check the totals and pace. Open **All case types** above the chart and tick the types you want in the bars and the Cases table. The totals and pace still cover the whole period. Tick **All case types** to reset. Point to a bar or focus it with the keyboard for a breakdown. **Save full dates from now on** changes only new entries.
+
+Below the bars, open either report for the selected period.
+
+- In **Hospital check**, choose **Add** beside a month, enter **Hospital cases** and **Hospital wRVUs**, then choose **Save**. Use **Edit** to correct a report. Only months with reports count in the comparison. On Summary, the thin gray bars show those reports when the chart is monthly and all types are selected.
+- In **Call weeks**, choose a calendar row to mark seven days. Choose it again to clear them. Each week counts from its first day. Set **wRVUs for each call week** here or in **My contract**. Look below the calendar for the total and the source of the value.
+
+In **Cases**, choose a status or sort by **Date**, **Case**, **Type**, **wRVUs** or **Status**. On a narrow screen the type sits beside the case text. Use the page arrows or change **Rows** from 10 to 25, 50 or 100. The log remembers the size. **Edit** and **Undo** work here too. Below the table, open **Pay** or **More detail** for the same period.
 
 ## Backups, updates and help
 

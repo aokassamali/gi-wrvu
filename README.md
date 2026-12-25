@@ -10,11 +10,11 @@ Made-up cases, nothing to install. Works best on a computer.
 
 **[Get GI Log for Mac](docs/INSTALL.md)** · free, Apple silicon or Intel
 
-![GI Log's year-to-date Summary shows 393 confirmed practice cases and 467 wRVUs, 20.22 ahead of target, with a chart of progress and a monthly breakdown by procedure type.](docs/images/demo-summary.png)
+![GI Log's contract Summary shows 420 confirmed practice cases and 512 wRVUs, 22.32 ahead of target, with a chart of progress and a monthly breakdown by case type. Gray bars under three months show what the hospital reported.](docs/images/demo-summary.png)
 
 - **Review:** check the codes for each case and answer questions such as "same lesion or different lesions?"
-- **Summary:** see your wRVUs by month, quarter or contract, and whether you are ahead of your target.
-- **Your contract:** enter your own rate, target and dates.
+- **Summary:** see your pace, filter the chart and cases by type, and compare your monthly totals with hospital reports.
+- **My contract:** enter your own rate, target, dates and, if you have one, a fixed credit for each call week.
 
 GI Log is a tracking tool, not billing advice. Check codes with your coding team.
 
@@ -80,12 +80,14 @@ checks on every push.
 
 The [browser demo](https://aokassamali.github.io/gi-wrvu/) opens Review with ten
 made-up drafts. Choose **Start tour** to follow a case through to Summary, or
-open **Summary** to explore earlier confirmed cases and a sample contract.
+open **Summary → Contract** to explore earlier confirmed cases. Try **All case types**
+above the bars. Below them, **Hospital check** compares three months of reports
+and **Call weeks** opens a calendar with two weeks marked.
 Use made-up entries only. Reloading the tab resets the demo. See the
 [browser demo build and checks](docs/notes/M13.md) to run it locally.
 
 On the Mac, choose **Try demo** during setup or under **More → Settings → Advanced → Checks, setup and demo**.
-The separate practice log starts with the same ten drafts. Choose **Help → Start tour**
+The separate practice log starts with the same ten drafts and no sample contract. Choose **Help → Start tour**
 for a guided practice session. Both demos label the flat 1.00 wRVU per unit **Practice values**.
 
 From source, run `uv run --locked giwrvu preview-mac` and open

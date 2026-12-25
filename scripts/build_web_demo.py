@@ -229,7 +229,9 @@ def practice_log(path):
                 "length_years": "2",
                 "rate_per_wrvu": "60",
                 "base_salary": "0",
-                "yearly_target": "690",
+                # Keep the example just ahead of pace with two paid weeks.
+                "yearly_target": "714",
+                "call_week_wrvu": "8",
             },
         )
         # No build-time undo history, timestamps or random references in the site.

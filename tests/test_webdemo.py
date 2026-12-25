@@ -24,13 +24,15 @@ from fastapi.testclient import TestClient
 from test_credentials import entry, item, paid
 
 from giwrvu import webdemo
+from giwrvu.catalog import load_catalog
 from giwrvu.contract import read_contract
-from giwrvu.demo import examples, practice_settings
+from giwrvu.demo import examples, practice_day, practice_settings
 from giwrvu.desktop.server import session
 from giwrvu.desktop.storage import Store
 from giwrvu.desktop.web import Desktop
-from giwrvu.engine.pay import target_for, year_start
+from giwrvu.engine.pay import Span, shift, target_for, year_start
 from giwrvu.intake import connect
+from giwrvu.reports.month import month_report
 from giwrvu.settings import PROJECT_ROOT
 from scripts import build_web_demo as builder
 
@@ -410,6 +412,21 @@ def test_history_rejects_a_question(tmp_path, monkeypatch):
         builder.practice_log(tmp_path / "demo.sqlite3")
 
 
+def contract_report(db, app_root, contract, today):
+    span = Span.select("contract", contract, today)
+    catalog = load_catalog(app_root / "catalog")
+    return month_report(db, span.month, contract, catalog, today=today, span=span)
+
+
+def test_archive_leaves_dated_examples_for_the_tab(app_root):
+    with connect(app_root / "demo.sqlite3", read_only=True) as db:
+        contract = read_contract(db, practice_settings(app_root))
+        assert contract.call_week_wrvu == Decimal(8)
+        end = practice_day("SAMPLE") + timedelta(days=6)
+        report = contract_report(db, app_root, contract, end)
+        assert not report.weeks and not report.hospital.covered
+
+
 def test_target_covers_every_calendar_alignment(app_root):
     with connect(app_root / "demo.sqlite3", read_only=True) as db:
         contract = read_contract(db, practice_settings(app_root))
@@ -427,7 +444,7 @@ def test_target_covers_every_calendar_alignment(app_root):
     for offset in range(31):
         for weekday in range(7):
             days = range(offset, 35 * 7 + weekday + 1)
-            total = sum(work[d] for d in days)
+            total = sum(work[d] for d in days) + 2 * contract.call_week_wrvu
             target = contract.yearly_target * sum(d % 7 < 5 for d in days)
             assert total > Decimal("1.02") * target / 260
             assert total < Decimal("1.08") * target / 262
@@ -439,6 +456,8 @@ def test_target_covers_every_calendar_alignment(app_root):
         *(date(2026, 12, 21) + timedelta(days=i) for i in range(7)),
         date(2027, 1, 1),
         TODAY,
+        date(2028, 3, 1),
+        date(2027, 4, 1),
         date(2027, 4, 30),
         date(2027, 3, 14),
     ],
@@ -470,18 +489,48 @@ def test_shifted_history_and_pace(tmp_path, app_root, today):
         assert 0.45 < mix["colon"] / len(rows) < 0.55
         assert 0.28 < mix["egd"] / len(rows) < 0.38
         assert set(mix) == {"colon", "egd", "eus", "ercp", "sig"}
+        monday = today - timedelta(days=today.weekday())
+        starts = [monday - timedelta(weeks=n) for n in (7, 3)]
+        assert all(day in dates for day in starts)
+        summary = contract_report(db, app_root, contract, today)
+        assert summary.weeks == [day.isoformat() for day in starts]
+        assert contract.call_week_wrvu == Decimal(8)
+        assert summary.month.calls == Decimal("16.00")
+        reports = {
+            key: row.entry for key, row in summary.hospital.rows.items() if row.entry
+        }
+        months = [shift(today, i).isoformat()[:7] for i in (-3, -2, -1)]
+        assert list(reports) == months
+        for month, report in reports.items():
+            amounts = [
+                Decimal(row["credited_unrounded"])
+                for row in rows
+                if row["service_date"].startswith(month)
+            ]
+            calls = sum(day.isoformat().startswith(month) for day in starts)
+            gap = sum(amounts) + calls * contract.call_week_wrvu - report.wrvu
+            assert summary.hospital.rows[month].difference.gap == gap
+            if month == months[0]:
+                assert 0 < gap <= 5 and 0 < len(amounts) - report.case_count <= 5
+            else:
+                assert gap == 0 and report.case_count == len(amounts)
         for start in (year_start(today, contract.start_month), first):
             total = sum(
                 Decimal(r["credited_unrounded"])
                 for r, day in zip(rows, dates)
                 if day >= start
             )
+            total += 2 * contract.call_week_wrvu
             expected = target_for(
                 contract.yearly_target, start, today, contract.start_month
             )
             assert Decimal("1.02") < total / expected < Decimal("1.08")
     page = asyncio.run(handle("GET", "/summary?period=contract", [], b""))[2].decode()
     assert f"<strong>{total:,.2f}</strong>" in page
+    assert "2 weeks marked · 16.00 wRVUs" in page
+    assert page.count('class="hospital-bar"') == 3
+    weeks = asyncio.run(handle("GET", "/summary/weeks?period=contract", [], b""))[2]
+    assert weeks.decode().count("Fixed value · 8.00 wRVUs per week") == 1
     assert f"Expected {expected:,.2f}" in page
     assert f"{today:%b} {today.day}, {today.year}" in page
 
@@ -615,7 +664,9 @@ def test_offer_dismiss_tour_reset_and_finish_at_help(
     assert "Step 6 of 8" in page and "Confirm all" in page
     page = submit(page, "confirm_clear")
     assert "Step 7 of 8" in page
-    assert "Step 8 of 8" in view("/summary")
+    summary = view("/summary").split('id="tour"')[1].split("</aside>")[0]
+    for label in ("Step 8 of 8", "All case types", "Hospital check", "Call weeks"):
+        assert label in summary
     end = view("/help")
     assert "Get GI Log" in end and 'target="_blank"' in end and "Keep exploring" in end
     assert 'id="tour"' not in post("/tour/end")
