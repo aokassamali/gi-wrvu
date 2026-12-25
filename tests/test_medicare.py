@@ -3,7 +3,7 @@
 import json
 import re
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from io import BytesIO
 from urllib.request import Request
 from zipfile import BadZipFile, ZipFile
@@ -644,14 +644,69 @@ def test_busy_check_never_blocks_open_or_overlaps_restore(site, store, monkeypat
         try:
             assert begun.wait(3)
             assert web.get("/add").is_success
-            assert (
-                web.post("/desktop/restore", data={"file": backup.name}).status_code
-                == 409
-            )
+            for operation in ("restore", "rollback", "import"):
+                response = web.post(f"/desktop/{operation}", data={"file": backup.name})
+                assert response.status_code == 409
+                assert response.text == (
+                    "Medicare files are being checked. Try again when the check finishes."
+                )
             assert not state.quitting
         finally:
             finish.set()
             state.medicare.wait()
+
+
+def test_update_waits_for_medicare_then_reopens(site, store):
+    state = installed(store, supports_running_updates=True)
+    state.deferred_offer = ("v1.0.0", "New buttons")
+    request = store.home / "request.json"
+    with TestClient(create_app(store.db, desktop=state)) as web:
+        state.medicare.wait()
+        with state.medicare.lock:
+            blocked = web.post(
+                "/desktop/update", headers={"Sec-Fetch-Site": "cross-site"}
+            )
+            assert blocked.status_code == 403
+            for _ in range(2):
+                page = web.post("/desktop/update")
+                assert page.status_code == 200
+                assert "Finishing the Medicare check" in page.text
+                assert '<progress aria-label="' in page.text
+                assert page.text.count("<form ") == 1
+                assert 'method="post" action="/desktop/later"' in page.text
+                assert "Later</button>" in page.text
+                assert 'formaction="/desktop/update"' in page.text
+                assert "Update now</button>" in page.text
+                assert 'id="update-offer"' not in page.text
+                assert not state.quitting and not request.exists()
+                assert state.update_offer == ("v1.0.0", "New buttons")
+        page = web.post("/desktop/update")
+        assert "GI Log is reopening" in page.text
+        assert state.quitting
+        assert json.loads(request.read_text()) == {
+            "operation": "update",
+            "recheck": True,
+        }
+
+
+def test_later_during_medicare_wait_closes_offer_for_today(site, store):
+    state = installed(store, supports_running_updates=True)
+    state.deferred_offer = ("v1.0.0", "New buttons")
+    state.updated = True
+    with TestClient(create_app(store.db, desktop=state)) as web:
+        state.medicare.wait()
+        with state.medicare.lock:
+            page = web.post("/desktop/update")
+            assert "Finishing the Medicare check" in page.text
+            assert "GI Log is up to date" not in page.text
+            later = web.post("/desktop/later")
+            assert later.url.path == "/setup"
+            assert "GI Log is up to date" in later.text
+            assert state.deferred_on == datetime.now(UTC).astimezone().date()
+            assert state.update_offer is None
+            stale = web.post("/desktop/update")
+            assert stale.status_code == 409 and "offer has closed" in stale.text
+            assert not state.quitting and not (store.home / "request.json").exists()
 
 
 def test_installed_preview_reversal_and_real_service_month_checks(site, store):

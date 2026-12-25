@@ -163,12 +163,8 @@ def create_app(
     )
     app.state.reader = worker
     app.state.desktop = desktop
-    app.add_middleware(
-        TrustedHostMiddleware, allowed_hosts=[LOCAL, "localhost", "testserver"]
-    )
     app.mount("/static", StaticFiles(directory=WEB / "static"), name="static")
 
-    @app.middleware("http")
     async def local_only(request: Request, call_next):
         if request.method == "POST":
             origin = request.headers.get("origin")
@@ -1123,6 +1119,11 @@ def create_app(
     if desktop:
         desktop.register(app, render, worker, reviewer, save_dates)
 
+    # Run the local request checks before Medicare can serve an auto-retrying page.
+    app.add_middleware(
+        TrustedHostMiddleware, allowed_hosts=[LOCAL, "localhost", "testserver"]
+    )
+    app.middleware("http")(local_only)
     return app
 
 
