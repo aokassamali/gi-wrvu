@@ -23,7 +23,7 @@ TYPES = {
     "egd": ("EGD", "#5B6FE0"),
     "ercp": ("ERCP", "#F0835A"),
     "eus": ("EUS", "#A565C4"),
-    "sig": ("Flex sig", "#1C2530"),
+    "sig": ("Flex sig", "#8E4A2B"),
     "visits": ("Visits", "#C9930F"),
     "calls": ("Call weeks", "#D65A8A"),
     "other": ("Other", "#8A8F98"),
