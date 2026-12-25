@@ -101,22 +101,24 @@ def register(app, render, reviewer, desktop):
 
     @app.middleware("http")
     async def coordinate(request, call_next):
-        if (
-            request.method == "POST"
-            and request.url.path
-            in {
+        if request.method == "POST" and job.lock.locked():
+            if (
+                request.url.path == "/desktop/update"
+                and desktop.launcher_can_install
+                and desktop.update_offer
+            ):
+                return render(
+                    request, "update_wait.html", "Update", waiting_for_update=True
+                )
+            if request.url.path in {
                 "/desktop/import",
                 "/desktop/restore",
                 "/desktop/rollback",
-                "/desktop/update",
-            }
-            and job.lock.locked()
-            and (request.url.path != "/desktop/update" or desktop.launcher_can_install)
-        ):
-            return PlainTextResponse(
-                "Medicare files are being checked. Try again when the check finishes.",
-                409,
-            )
+            }:
+                return PlainTextResponse(
+                    "Medicare files are being checked. Try again when the check finishes.",
+                    409,
+                )
         # Only the startup offer held the Medicare job back.
         resume = request.url.path == "/desktop/later" and desktop.available
         response = await call_next(request)

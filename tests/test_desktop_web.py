@@ -85,7 +85,9 @@ def test_open_while_running_offers_update_without_blocking_work(appdir):
         assert not (appdir.home / "request.json").exists()
         assert web.app.state.desktop.medicare._eligible()
         with web.app.state.desktop.medicare.lock:
-            assert web.post("/desktop/update").status_code == 409
+            waiting = web.post("/desktop/update")
+            assert waiting.status_code == 200 and READY not in waiting.text
+            assert "Finishing the Medicare check" in waiting.text
         saved = web.post("/add", data=form("token"))
         assert saved.url.path == "/review" and READY in saved.text
         assert "Friendlier buttons" in saved.text

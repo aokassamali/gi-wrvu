@@ -30,7 +30,7 @@
           {% endfor %}
         </div>
       </details>
-      {% include "quit.html" %}
+      {% if not waiting_for_update %}{% include "quit.html" %}{% endif %}
     </nav>
   </header>
   {% set return_to = request.url.path ~ ("?" ~ request.url.query if request.url.query else "") %}
@@ -41,14 +41,14 @@
     {% if in_browser and title == "Review" and not tour and not desktop.tour.dismissed.exists() %}
       {% include "tour_offer.html" %}
     {% endif %}
-    {% if desktop and not demo and not desktop.demo and not desktop.available %}
+    {% if desktop and not demo and not desktop.demo and not desktop.available and not waiting_for_update %}
       {% set ask_usage = desktop.sharing.needs_usage_choice or desktop.sharing.needs_error_choice %}
       {% if desktop.medicare and title != "Medicare files" %}
         {% set ms = desktop.medicare.status(opened=request.method=="GET" and "hx-request" not in request.headers and "x-gi-probe" not in request.headers) %}
       {% endif %}
       {% include "notices.html" %}
     {% endif %}
-    {% if desktop %}
+    {% if desktop and not waiting_for_update %}
       {% set usage_notice = desktop.take_usage_notice() %}
       {% if usage_notice %}<p class="panel" role="status">{{ usage_notice }} Case sharing is still on.</p>{% endif %}
       {% if desktop.message and title != "Give feedback" %}<p class="panel" role="status">{{ desktop.message }}</p>{% endif %}

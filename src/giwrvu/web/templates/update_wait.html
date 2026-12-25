@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel welcome">
+  <h1>Finishing the Medicare check</h1>
+  <p>GI Log will update when it’s done. This usually takes a few seconds.</p>
+  <progress aria-label="Finishing the Medicare check"></progress>
+  <form id="update-wait" method="post" action="/desktop/later" class="form-end">
+    <button>Later</button>
+    <button class="primary" formaction="/desktop/update">Update now</button>
+  </form>
+</section>
+{% endblock %}

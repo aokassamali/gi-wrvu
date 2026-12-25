@@ -750,6 +750,47 @@ if (updateDialog) {
   updateDialog.showModal();
 }
 
+// Keep both buttons in place, including keyboard focus, while Medicare is busy.
+const updateWait = document.getElementById("update-wait");
+if (updateWait) {
+  const main = updateWait.closest("main");
+  const update = updateWait.querySelector("[formaction]");
+  const controller = new AbortController();
+  let timer = setTimeout(retryUpdate, 2000);
+
+  function stopRetry() {
+    clearTimeout(timer);
+    controller.abort();
+  }
+  updateWait.addEventListener("submit", stopRetry);
+  window.addEventListener("pagehide", stopRetry);
+
+  async function retryUpdate() {
+    if (updateWait.matches(":active")) {
+      timer = setTimeout(retryUpdate, 2000);
+      return;
+    }
+    try {
+      const response = await fetch(update.formAction, {method: "POST", signal: controller.signal});
+      const text = await response.text();
+      if (controller.signal.aborted) return;
+      if (response.status === 409) {
+        main.textContent = text;
+        return;
+      }
+      const page = new DOMParser().parseFromString(text, "text/html");
+      if (page.getElementById("update-wait")) {
+        timer = setTimeout(retryUpdate, 2000);
+      } else if (page.querySelector("main")) {
+        document.title = page.title;
+        main.replaceWith(page.querySelector("main"));
+      }
+    } catch {
+      // Leave the form usable if the request was canceled or failed.
+    }
+  }
+}
+
 function activateWeekday() {
   const field = document.getElementById("first-weekday");
   if (!field) return;
