@@ -267,6 +267,8 @@ Compare only months with reports on both sides. Use the contract's credit mode a
 GI Log opens in a browser on her own laptop. The daily bar has Add cases, Review and Summary. Old Month links still open the monthly report. More opens Visits, Credentials, Guide, Settings and Accuracy. Add cases keeps a small optional procedure type control. It starts on “Work it out” and remembers the last saved site and choice. The preview does not change them.
 
 **Practice values.** In the standalone demo database only, the app can give each demo code a flat 1.00 work RVU and label it “Practice values”. This exception covers the demo's real code numbers. Keep the synthetic fee table in the repository fictitious. Never load practice values into her log.
+
+The Mac practice log starts with ten drafts and no contract. The browser demo adds confirmed history and a sample contract with 8 wRVUs per call week. Each tab dates the cases first, then marks the Mondays three and seven weeks before the current Monday. Use the same Summary report for the last three complete months, including call credit. The newest two hospital reports match the log. The oldest has two fewer cases and 3.00 fewer wRVUs. Keep dated weeks and reports out of the archive.
  
 | Screen | What she does there | What it shows |
 | --- | --- | --- |
@@ -289,7 +291,7 @@ Show the four totals first, then Pace to target and the bar chart. Put Hospital 
 
 The running total and dashed target start at zero. Stack credit by type in Monday to Sunday weeks clipped to the period for Month and Quarter, and by month for longer periods. Dollars use a single bar. Include dates saved to the month whenever the period covers that month. Place them at month end or the last included day, whichever comes first. Use monthly bars when any credit lacks a day. Offer to save full dates for new entries without changing previous dates. A year alone cannot identify a month.
 
-**All case types** lists the types present in the period. The stack order is Colonoscopy, EGD, ERCP, EUS, Flex sig, Visits, Call weeks and Other. Flex sig uses brown (`#8E4A2B`). Other includes cases without a recognized type. Hovering over a bar or focusing it gives the breakdown, the number of Other cases and up to three dates and short note excerpts. Count a case once in each bar where it contributes.
+**All case types** lists the types present in the period. The stack order is Colonoscopy, EGD, ERCP, EUS, Flex sig, Visits, Call weeks and Other. Flex sig uses brown (`#8E4A2B`) and Call weeks the same navy as the calendar (`#1F4F82`). Other includes cases without a recognized type. Hovering over a bar or focusing it gives the breakdown, the number of Other cases and up to three dates and short note excerpts. Count a case once in each bar where it contributes.
 
 Choosing types rescales the bars and filters Cases. The totals and pace still cover the full period. Choosing All, every type or no types restores the full view. Keep the choice across navigation and edits, dropping types absent from a new period.
 
@@ -321,7 +323,7 @@ The app also teaches as it goes, because coding is not taught in training and sh
 
 ### Help and practice
 
-**Help** beside **Give feedback** opens the question box, the practice tour, tasks by group and the existing Guide. Keep the old Guide links and entries intact. The editable task list lives in `src/giwrvu/web/howto.csv`. It explains how to use the app, including how to mark calendar rows and add or edit monthly hospital figures. Billing explanations come from the Guide.
+**Help** beside **Give feedback** opens the question box, the practice tour, tasks by group and the existing Guide. Keep the old Guide links and entries intact. The editable task list lives in `src/giwrvu/web/howto.csv`. It covers filtering the chart and Cases by type, sorting and paging through Cases, marking calendar rows and adding or editing monthly hospital figures. The last tour step points out the type list and both report cards on Summary before continuing to Help. Billing explanations come from the Guide.
 
 **Ask how to** uses a local form submission and an in-memory index of task titles, search words and made-up questions. Each non-empty question shows three different tasks under **Closest pages**, best first and closed until opened. Show a matching Guide entry below them when available. Keep the question out of addresses, storage and logs. Under every set of results, **Use this question in feedback** opens an unsent feedback draft. Only **Save feedback** authorizes that message after the identifier check.
 

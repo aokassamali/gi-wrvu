@@ -129,6 +129,7 @@ async function tab(width) {
     const script = `(() => {
       const frame = document.querySelector("#app"), d = frame?.contentDocument;
       const w = frame?.contentWindow, find = selector => d?.querySelector(selector);
+      const all = selector => [...d.querySelectorAll(selector)];
       return (${expression});
     })()`;
     const r = await call("Runtime.evaluate", {expression: script, returnByValue: true});
@@ -293,8 +294,126 @@ async function checkCase({width, go, js, until, click, shot}, other) {
     "permanent deletion");
 }
 
-async function checkReports({width, go, js, shot}) {
-  const fits = 'd.documentElement.scrollWidth <= w.innerWidth';
+const fits = 'd.documentElement.scrollWidth <= w.innerWidth';
+const totalCredit = 'Number(find(".summary-stats strong").textContent.replaceAll(",", ""))';
+
+async function checkTypesAndPages({js, click, until}) {
+  const snapshot = () => js(`({
+    totals: find(".summary-stats").textContent,
+    pace: find(".pace").textContent,
+    count: Number(find("#cases-title span").textContent.replaceAll(",", "")),
+    rows: all("[data-case-row]").map(row => row.cells[2].textContent),
+    bars: all(".credit-bars li").map(bar => ({
+      amount: Number(bar.querySelector("strong").textContent.replaceAll(",", "")),
+      parts: bar.querySelector(".bar-parts").textContent.trim(),
+      segments: bar.querySelectorAll("rect").length
+    }))
+  })`);
+  const before = await snapshot();
+  await click("#case-types summary");
+  async function choose(id, label) {
+    await click("#type-" + id);
+    await until(`find("#case-types[open] summary")?.textContent.trim() === ${JSON.stringify(label)}
+      && !find(".htmx-settling")`, label);
+    check(await js(fits), "Case type menu is too wide");
+  }
+  await choose("colon", "Colonoscopy");
+  await choose("egd", "Colonoscopy, EGD");
+  const filtered = await snapshot();
+  const types = new Set(["Colonoscopy", "EGD"]);
+  check(filtered.totals === before.totals && filtered.pace === before.pace,
+    "Type filter changed totals or pace");
+  check(filtered.count < before.count && filtered.rows.length === 10 &&
+    filtered.rows.every(type => types.has(type)) && new Set(filtered.rows).size === 2,
+    "Cases did not follow both types");
+  check(filtered.bars.length === before.bars.length && before.bars.every(({parts}, i) => {
+    const selected = [...parts.matchAll(/(Colonoscopy|EGD) ([\d,.]+) wRVUs/g)];
+    const sum = selected.reduce((n, match) => n + Number(match[2].replaceAll(",", "")), 0);
+    const bar = filtered.bars[i];
+    return bar.amount === sum && bar.segments === selected.length &&
+      bar.parts === (selected.map(match => match[0]).join(" · ") || "No credit");
+  }), "Filtered chart disagrees with the original breakdown");
+  await choose("all", "All case types");
+  check(JSON.stringify(await snapshot()) === JSON.stringify(before), "All did not restore Summary");
+  await click("#case-types summary");
+
+  const pages = Math.ceil(before.count / 10);
+  const page = (number, size) => `d?.readyState === "complete" &&
+    find(".case-pages .choices span")?.textContent === "Page ${number} of ${Math.ceil(before.count / size)}" &&
+    find("#row-size").value === "${size}" && all("[data-case-row]").length === ${size}`;
+  check(await js(page(1, 10)), "Expected ten cases on page one");
+  const first = await js('find("[data-case-row]").id');
+  await click('.case-pages a[aria-label="Next page"]');
+  await until(page(2, 10), "page two");
+  check(await js(`${fits} && !find("#${first}")`), "Next page is too wide or repeated the first case");
+  await js(`(() => {
+    const rows = find("#row-size");
+    rows.value = "25";
+    rows.dispatchEvent(new w.Event("change", {bubbles: true}));
+  })()`);
+  await until(page(1, 25), "25 rows on page one");
+  check(Math.ceil(before.count / 25) < pages && await js(`${fits} && find("[data-case-row]").id === "${first}"`),
+    "Changing Rows did not shorten the page list or restore the first case");
+}
+
+async function checkWeeks({js, go, click, until}) {
+  const before = await js(totalCredit);
+  // Center on the previous month so both Mondays fit, even early in a month.
+  const month = await js('find("#case-action [name=month]").value');
+  const previous = new Date(month + "-01T00:00:00Z");
+  previous.setUTCMonth(previous.getUTCMonth() - 1);
+  const calendar = "/summary/weeks?period=contract&calendar=" + previous.toISOString().slice(0, 7);
+  await go(calendar);
+  const marked = 'new Set(all(".call-row[aria-pressed=true]").map(row => row.form.elements.week_start.value)).size';
+  const rate = await js('Number(find("#call-value").value)');
+  check(rate === 8 && await js(`${fits} && ${marked} === 2`), "Check the two marked weeks and value");
+  const week = await js('find(".call-row[value=add]").id');
+  for (const [operation, count] of [["remove", 3], ["add", 2]]) {
+    await click("#" + week);
+    await until(`find("#${week}")?.value === "${operation}" && !find(".htmx-settling")`, count + " weeks");
+    check(await js(`${fits} && ${marked} === ${count}`), "Check the updated calendar");
+    await go("/summary?period=contract");
+    check(await js(`${fits} && ${totalCredit} === ${before + (count - 2) * rate}`),
+      "Summary did not reflect the call week");
+    if (count === 3) await go(calendar);
+  }
+}
+
+async function checkHospital({js, go, click, until}) {
+  const bars = await js(`all(".credit-bars .hospital-bar").map(bar => ({
+    month: bar.closest("li").querySelector("span").textContent,
+    gray: w.getComputedStyle(bar).fill === "rgb(115, 125, 137)" && bar.getBoundingClientRect().width > 0
+  }))`);
+  await go("/summary/hospital?period=contract");
+  const rows = await js(`all(".hospital-row.reported").map(row => ({
+    month: row.querySelector("h3").textContent.replace(/^([A-Za-z]{3})[a-z]+/, "$1"),
+    values: [...row.querySelectorAll(".hospital-measure strong")].map(el =>
+      parseFloat(el.textContent.replaceAll(",", "")))
+  }))`);
+  check(rows.length === 3 && bars.length === 3 &&
+    bars.every((bar, i) => bar.gray && bar.month === rows[2 - i].month),
+    "Expected a gray bar for each reported month");
+  const gaps = rows.map(({values}) => values[0] - values[1]);
+  const sentence = await js('find(".hospital-result").textContent.trim().replace(/\\s+/g, " ")');
+  check(gaps[0] === 0 && gaps[1] === 0 && gaps[2] > 0 &&
+    sentence === `The hospital has ${gaps[2].toFixed(2)} fewer wRVUs than your log` && await js(fits),
+    "Hospital check is too wide or disagrees with the monthly gaps");
+  const id = await js('find(".hospital-row:not(.reported) .hospital-editor[open]").closest("article").id');
+  await js(`(() => {
+    const fields = find("#${id} form").elements;
+    fields.case_count.value = "2";
+    fields.wrvu.value = "4.50";
+  })()`);
+  await click("#" + id + " form button");
+  await until(`d?.readyState === "complete" && find("#${id}.reported")`, "new hospital report");
+  check(await js(`${fits} && all(".hospital-row.reported").length === 4 &&
+    find("#${id} [name=case_count]").value === "2" &&
+    all("#${id} .hospital-measure strong")[1].textContent === "4.50 wRVUs"`),
+    "New hospital figures did not fit or save in their month");
+}
+
+async function checkReports(current) {
+  const {width, go, js, shot} = current;
   for (const period of ["month", "quarter", "half", "year", "contract"]) {
     await go("/summary?period=" + period);
     check(await js(`${fits} && find(".summary-heading [aria-current=true]") &&
@@ -304,6 +423,15 @@ async function checkReports({width, go, js, shot}) {
     if (period !== "month") check(await js(confirmedCount) > 0, "Missing history");
     const value = await js('find(".summary-stats > div:nth-child(2) strong").textContent');
     await shot("summary-" + period);
+    if (period === "quarter") {
+      check(await js(`find('.credit-bars[aria-label="Weekly wRVUs"]') && !find(".hospital-bar")`),
+        "Quarter should show weekly bars without hospital totals");
+    }
+    if (period === "contract") {
+      await checkTypesAndPages(current);
+      await checkWeeks(current);
+      await checkHospital(current);
+    }
     await go("/summary/pay?period=" + period);
     check(await js(`${fits} && [...d.querySelectorAll(".ledger h2")].some(heading =>
       heading.textContent === "Performance pay" &&
@@ -373,6 +501,11 @@ async function run() {
     for (const current of [a, b]) {
       await send("Target.activateTarget", {targetId: current.targetId});
       await checkReports(current);
+      // Restore the original row size and reports before the case and tour checks.
+      if (includes("core")) {
+        await current.call("Page.reload");
+        await current.load();
+      }
     }
   }
   if (!includes("core")) return;

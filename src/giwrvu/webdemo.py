@@ -4,18 +4,23 @@ import asyncio
 import json
 import re
 import shutil
+from collections import Counter
 from datetime import date, timedelta
+from decimal import Decimal
 from pathlib import Path
 from tempfile import mkdtemp
 from unittest.mock import patch
 from urllib.parse import unquote
 
-from giwrvu.contract import read_contract, save_contract
+from giwrvu.catalog import load_catalog
+from giwrvu.contract import change_week, read_contract, save_contract
 from giwrvu.demo import practice_day, practice_settings
 from giwrvu.desktop.storage import Store
 from giwrvu.desktop.web import Desktop
-from giwrvu.engine.pay import shift
+from giwrvu.engine.pay import DAY, Span, shift
 from giwrvu.intake import connect
+from giwrvu.reports.hospital import save_month
+from giwrvu.reports.month import month_report
 from giwrvu.settings import PROJECT_ROOT
 from giwrvu.web.app import create_app
 
@@ -55,7 +60,7 @@ def _calendar(db, root, today):
     first = read_contract(db, settings).start_date + timedelta(days=offset)
     # Start the annual reporting periods with the first full month.
     annual_start = first if first.day == 1 else shift(first, 1)
-    save_contract(
+    contract = save_contract(
         db,
         settings,
         {
@@ -63,6 +68,30 @@ def _calendar(db, root, today):
             "start_month": str(annual_start.month),
         },
     )
+
+    # Each change_week starts its own write transaction in this disposable copy.
+    for weeks in (7, 3):
+        db.commit()
+        change_week(db, monday - timedelta(weeks=weeks), "add")
+
+    # One report gives both the dated cases and the trend including call credit.
+    last = shift(today, 0) - DAY
+    span = Span("quarter", shift(today, -3), last, last, "Last three full months")
+    report = month_report(
+        db, span.month, contract, load_catalog(root / "catalog"), today=today, span=span
+    )
+    counts = Counter(
+        row.service_date[:7] for row in report.rows if row.status == "confirmed"
+    )
+    for month, total in report.trend:
+        if month < span.first:
+            continue
+        key = month.isoformat()[:7]
+        count = counts[key]
+        if month == span.first:
+            count -= 2
+            total -= Decimal("3.00")
+        save_month(db, key, str(count), str(total), source="Practice report")
 
 
 def _header(name, value, prefix):

@@ -64,9 +64,13 @@
   {% endif %}
   <div role="status">
     <p>{{ r.weeks|length }} call {{ 'week' if r.weeks|length == 1 else 'weeks' }} so far{% if r.month.calls %} · {{ number(r.month.calls) }} wRVUs{% endif %}{% if cal.upcoming %} · {{ cal.upcoming }} coming up{% endif %}</p>
+    {% if contract.call_week_wrvu is not none %}
+      <p class="subtle">Fixed value · {{ number(contract.call_week_wrvu) }} wRVUs per week</p>
+    {% else %}
     {% for start, (source, amount) in r.call_rates.items() %}
       <p class="subtle">{% if r.call_rates|length > 1 %}Year from {{ start }} · {% endif %}{{ source }}{% if amount is not none %} · {{ number(amount) }} wRVUs per week{% endif %}</p>
     {% endfor %}
+    {% endif %}
   </div>
   {% if summary %}{{ call_notice(r.month.missing_calls) }}{% endif %}
   {% for start in cal.legacy %}{{ remove(start, 'Month only · ' ~ start) }}{% endfor %}

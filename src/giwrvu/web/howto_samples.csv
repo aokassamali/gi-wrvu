@@ -26,6 +26,8 @@ stop it using a phrase i saved,teach-phrase
 write a note to myself on a case,private-note
 copy codes for the biller,copy-codes
 how am i doing this month,read-month
+how can i filter by case type,filter-types
+how do i get more rows on a page,browse-cases
 whats the difference between full and adjusted,credit-modes
 the hospital says i have fewer rvus than this,compare-hospital
 i was on call last week,call-weeks
@@ -135,6 +137,16 @@ need the list of codes for the biller without retyping it,copy-codes
 how close am i to breaking even this year,read-month
 where are my wrvus so far this month,read-month
 pay looks low can i see which types of work went into the total,read-month
+just show me colonoscopy and egd on the chart,filter-types
+how do i get all the case types back,filter-types
+i picked a type but the total stayed the same,filter-types
+can i hide visits from the bars,filter-types
+where is the rest of the table after the first ten cases,browse-cases
+sort the table by wrvus instead of date,browse-cases
+how can i get to page two of my cases,browse-cases
+how do i see just confirmed rows in summary,browse-cases
+why are the grey bars missing from the weekly chart,compare-hospital
+how do i clear a week on the call calendar,call-weeks
 why are there two different totals for the same month,credit-modes
 my contract gives me full credit how do i switch it over,credit-modes
 the adjusted column is smaller even though it's the same procedures,credit-modes

@@ -42,6 +42,14 @@ Use **Change** beside an answer. **Edit** opens the case details, procedures and
 
 At the top of Review, **Undo** names the last step. It works repeatedly for up to 50 steps until GI Log closes. It can reverse **Edit → Start over → Save**. It skips deleted cases and leaves private notes, duration and complexity alone. If a case has changed elsewhere, check its current values before editing it again. In **More → Settings → Advanced**, **Ask me again** brings a saved question back for future cases.
 
+## Checking Summary
+
+For a missing case, check the period, reset **All case types** above the chart and choose **All** beside Cases. The type list filters both the chart and table. Status affects just the table. Totals and pace keep the full period. Check the page arrows and **Rows**. Changing the sort, status, types or page size returns to page one.
+
+For a missing week, open **Call weeks** above Cases. Check its first day and the credit source below the calendar. Future weeks wait until they start. A blank **wRVUs for each call week** uses 75% of the first available weekly average from the hospital, a complete prior contract year in the log or the benchmark. Without a value the known total stays visible. A fixed amount, even zero, also applies to earlier weeks. **My contract** changes the same setting.
+
+For a difference, open **Hospital check** above Cases and check the listed months. Use **Add** for missing reports and **Edit** to correct one. A partial month can differ from a full report. **Worth checking first** gives possible causes when available. Open **More detail** inside Hospital check for both credit modes and the line comparison. The gray bars on Summary require monthly bars, all case types and a saved report.
+
 ## Reviewing hospital credit
 
 Check **More → Settings → My contract → Credit mode**. In **Modifier-adjusted** mode, Review asks for the hospital’s final wRVUs per unit for a line with 52, 62, 80, 82 or AS. If the amount is unknown, set the case aside. Full mode keeps its usual credit.
@@ -230,12 +238,12 @@ Choose **Start tour** in Help, at the end of Setup or on Review. **No thanks** h
 2. Follow the two prompts on the highlighted case. Compare the credit and the lines after each answer.
 3. On the case you added, choose **Edit**. Change the count to 2 and choose **Save**. Choose **Edit → Start over → Save** to restore the original count.
 4. Choose **Confirm**, then **Undo** at the top of Review. If GI Log closed after confirmation, choose **Edit** on the practice case and save a change to try again.
-5. Choose the button above the ready group, such as **Confirm all 2** for two cases. Check **Summary → Confirmed cases**.
+5. Choose the button above the ready group, such as **Confirm all 2** for two cases. Check **Summary → Confirmed cases**. Look for **All case types** above the bars and **Hospital check** and **Call weeks** below.
 6. Open **Help**, then **Give feedback** and choose **Leave demo**. Check that you return to the screen where you started.
 
 **End tour** lets you leave early. Choose **Continue tour** in Help. **Start over** replaces only the practice log. Neither the demo nor the preview collects usage.
 
-Edit task text in `src/giwrvu/web/howto.csv`. Separate steps with `|` and put button names in square brackets. Restart to load edits. The Help checks open all 41 task links on a temporary installation. Use the installed app for Medicare imports and past-month recalculation.
+Edit task text in `src/giwrvu/web/howto.csv`. Separate steps with `|` and put button names in square brackets. Restart to load edits. The Help checks open all 43 task links on a temporary installation. Use the installed app for Medicare imports and past-month recalculation.
 
 Ask uses up to two word and phrase matches, then fills the remaining places by comparing the question with task titles, search words and made-up questions in `src/giwrvu/web/howto_samples.csv`. The columns are `question` and `pages`. Separate alternative task IDs with `|`. Run `uv run --offline --locked pytest -q -s tests/test_help.py` to see how often each search finds the expected page when the test leaves out the question being asked.
 

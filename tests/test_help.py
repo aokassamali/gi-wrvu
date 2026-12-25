@@ -20,7 +20,8 @@ TASKS = """
 add-day add-file try-without-saving leave-out card-kinds see-words change-answer
 fix-code add-procedure change-count modifiers hospital-value unfinished-exam more-complex
 set-aside confirm undo delete-case teach-phrase private-note copy-codes read-month
-credit-modes compare-hospital call-weeks print-month past-months log-visit add-credential
+filter-types browse-cases credit-modes compare-hospital call-weeks print-month past-months
+log-visit add-credential
 record-payment log-education contract coding-defaults backup-restore new-mac update-app
 medicare-files ai-check sharing give-feedback report-problem
 """
@@ -63,6 +64,8 @@ def test_help_pages_and_links(appdir):  # noqa: F811
             if section:
                 assert f'id="{section}"' in screen.text, row
         guide = web.get("/guide").text
+        for label in ("All case types", "Rows", "Hospital check", "Call weeks"):
+            assert label in guide
         updates = page.split('id="update-app"')[1].split("</details>")[0]
         assert "Check for updates" in updates and "Later" in updates
         assert ">Quit<" in guide and "Applications" in guide
@@ -91,7 +94,7 @@ def test_leave_one_out():
     with (WEB / "howto_samples.csv").open(encoding="utf-8", newline="") as f:
         questions = list(csv.DictReader(f, strict=True))
     assert list(questions[0]) == ["question", "pages"]
-    assert len({row["question"] for row in questions}) == len(questions) == 193
+    assert len({row["question"] for row in questions}) == len(questions) == 205
     assert {p for row in questions for p in row["pages"].split("|")} == set(
         TASKS.split()
     )
@@ -273,6 +276,13 @@ def test_task_instructions_explain_choices_and_locations():
     with (WEB / "howto.csv").open(encoding="utf-8", newline="") as f:
         steps = {r["id"]: r["steps"].split("|") for r in csv.DictReader(f)}
     assert "base salary" in " ".join(steps["read-month"])
+    types = " ".join(steps["filter-types"])
+    assert all(term in types for term in ("[All case types]", "Cases", "pace"))
+    table = " ".join(steps["browse-cases"])
+    assert all(
+        term in table for term in ("Type", "Rows", "10", "25", "50", "100", "page")
+    )
+    assert "wRVUs for each call week" in " ".join(steps["contract"])
     weeks = " ".join(steps["call-weeks"])
     assert all(
         term in weeks for term in ("calendar", "[Open Call weeks]", "[Save value]")
@@ -336,6 +346,16 @@ def test_task_instructions_explain_choices_and_locations():
         ("how do I edit a confirmed case", "confirm"),
         ("resume a case I set aside", "set-aside"),
         ("am I on track for my target", "read-month"),
+        ("filter the bars by procedure type", "filter-types"),
+        ("show only flex sig cases", "filter-types"),
+        ("why hasn't the total changed when I tick two types", "filter-types"),
+        ("sort my cases by status", "browse-cases"),
+        ("can I see 25 rows per page", "browse-cases"),
+        ("how do I go to the next page of cases", "browse-cases"),
+        ("where do I set a fixed call week value", "call-weeks"),
+        ("change the weekly benchmark in my contract", "contract"),
+        ("what are the gray bars on the chart", "compare-hospital"),
+        ("edit last month's hospital figures", "compare-hospital"),
         ("why can't I confirm", "card-kinds"),
         (
             "when do I use B1",

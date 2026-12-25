@@ -26,7 +26,7 @@ TYPES = {
     "eus": ("EUS", "#A565C4"),
     "sig": ("Flex sig", "#8E4A2B"),
     "visits": ("Visits", "#C9930F"),
-    "calls": ("Call weeks", "#D65A8A"),
+    "calls": ("Call weeks", "#1F4F82"),
     "other": ("Other", "#8A8F98"),
 }
 
