@@ -281,7 +281,7 @@ Show the four totals first, then Pace to target and the bar chart. Put Hospital 
 
 The running total and dashed target start at zero. Stack credit by type in Monday to Sunday weeks clipped to the period for Month and Quarter, and by month for longer periods. Dollars use a single bar. Include dates saved to the month whenever the period covers that month. Place them at month end or the last included day, whichever comes first. Use monthly bars when any credit lacks a day. Offer to save full dates for new entries without changing previous dates. A year alone cannot identify a month.
 
-**All case types** lists the types present in the period. The stack order is Colonoscopy, EGD, ERCP, EUS, Flex sig, Visits, Call weeks and Other. Flex sig uses dark ink (`#1C2530`). Other includes cases without a recognized type. Hovering over a bar or focusing it gives the breakdown, the number of Other cases and up to three dates and short note excerpts. Count a case once in each bar where it contributes.
+**All case types** lists the types present in the period. The stack order is Colonoscopy, EGD, ERCP, EUS, Flex sig, Visits, Call weeks and Other. Flex sig uses brown (`#8E4A2B`). Other includes cases without a recognized type. Hovering over a bar or focusing it gives the breakdown, the number of Other cases and up to three dates and short note excerpts. Count a case once in each bar where it contributes.
 
 Choosing types rescales the bars and filters Cases. The totals and pace still cover the full period. Choosing All, every type or no types restores the full view. Keep the choice across navigation and edits, dropping types absent from a new period.
 
