@@ -827,7 +827,10 @@ def test_same_duct_links_to_ercp(client):
     assert 'href="/guide#entry-ercp"' in page.text
 
 
-def test_nonoverlapping_call_weeks_by_start_date_only(client, project):
+def test_nonoverlapping_call_weeks_by_start_date_only(client, project, monkeypatch):
+    from datetime import date
+
+    monkeypatch.setattr("giwrvu.web.month.local_today", lambda: date(2099, 3, 1))
     client.post("/settings/contract", data={"hospital_weekly": "10.02"})
 
     def call(day, operation="add"):
@@ -896,11 +899,17 @@ def test_month_and_print_are_independent_of_private_fields(client, project):
         assert label in printed.text
 
 
-def test_call_week_when_benchmark_is_unknown_and_estimate_label(client):
+def test_call_week_when_benchmark_is_unknown_and_estimate_label(client, monkeypatch):
+    from datetime import date
+
+    monkeypatch.setattr("giwrvu.web.month.local_today", lambda: date(2099, 3, 31))
     response = client.post(
         "/month/weeks", data={"week_start": "2099-03-02", "operation": "add"}
     )
-    assert "Enter a weekly" in response.text and "Pay figures need" in response.text
+    assert (
+        "1 call week is not counted yet" in response.text
+        and "Pay figures need" in response.text
+    )
     client.post("/settings/contract", data={"benchmark_weekly": "125"})
     estimate = client.get("/month?month=2099-03").text
     assert "Benchmark · estimate" in estimate and "93.75" in estimate

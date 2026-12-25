@@ -44,6 +44,7 @@ class Contract:
     start_date: date | None = None
     length_years: int | None = None
     yearly_target: Decimal | None = None
+    call_week_wrvu: Decimal | None = None
 
     @property
     def effective_rate(self):
@@ -131,6 +132,7 @@ def _parse(values, settings, available):
         start_date=first,
         length_years=int(length) if length else None,
         yearly_target=target,
+        call_week_wrvu=_number(values.get("call_week_wrvu")),
         credit_mode=mode,
         fee_schedule_release=values.get("fee_schedule_release", default),
     )
@@ -191,7 +193,7 @@ def change_week(db, start, operation):
         day = start.isoformat()
         if db.execute(
             """SELECT 1 FROM call_weeks
-               WHERE week_start BETWEEN date(?, '-6 days') AND date(?, '+6 days')""",
+               WHERE length(week_start)=10 AND week_start BETWEEN date(?, '-6 days') AND date(?, '+6 days')""",
             (day, day),
         ).fetchone():
             raise ValueError(

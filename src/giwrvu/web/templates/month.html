@@ -1,5 +1,6 @@
 {% extends "print.html" if printing else "base.html" %}
 {% block content %}
+{% from "call_notice.html" import call_notice with context %}
 {% set r = report %}
 {% set p = r.period %}
 {% set pay = r.pay %}
@@ -22,7 +23,7 @@
     {% else %}<p class="subtle">None {{ this_period }}</p>{% endfor %}
   </div>
 {% endmacro %}
-<div class="month-page">
+<div class="month-page" id="month-report">
   <div class="bar">
     {% if summary and not printing %}<a href="{{ link() }}">Back to Summary</a>{% endif %}
     <h1>{% if summary and not printing %}{{ sections[section] }} · {% endif %}{{ dates if summary else p.month.strftime('%B %Y') }}{% if printing %} · Procedure summary{% if demo %} · Demo{% endif %}{% endif %}</h1>
@@ -80,9 +81,11 @@
       <p class="subtle">Both totals use the same call-week credit.</p>
     </div>
   </section>
+  {% if r.month.missing_calls or r.ytd.missing_calls %}
+    {{ call_notice(r.month.missing_calls, r.ytd.missing_calls) }}
+  {% else %}
+    {{ call_notice(r.service_missing, r.service_ytd_missing, "By service date") }}
   {% endif %}
-  {% if r.ytd.calls is none or r.month.calls is none %}
-    <p class="resolve check">Enter a weekly average or benchmark in {% if printing %}Settings{% else %}<a href="/settings?section=contract#contract">Settings</a>{% endif %} to complete the totals.</p>
   {% endif %}
   {% if not summary or section=="hospital" or printing %}
   {% if hospital_basis and not printing %}
@@ -144,24 +147,7 @@
     {% endif %}
   {% endif %}
   {% if not printing and (not summary or section=="weeks") %}
-    <section class="ledger weeks" id="call-weeks">
-      <div>
-        <h2>Call weeks <span>{{ "{:,}".format(r.weeks|length) }} {{ this_period }}</span></h2>
-        {% for start, (source, amount) in r.call_rates.items() %}
-          <p class="subtle">{% if r.call_rates|length > 1 %}Year from {{ start }} · {% endif %}{{ source }} · {{ number(amount) }} wRVUs per week · Credited by start date</p>
-        {% endfor %}
-      </div>
-      <form method="post" action="{{ link('weeks') if summary else '/month/weeks' }}">
-        <label>Week starts <input type="date" name="week_start" value="{{ span.first if summary else month ~ '-01' }}" required></label>
-        <button name="operation" value="add">Add week</button>
-      </form>
-      {% for start in r.weeks %}
-        <form method="post" action="{{ link('weeks') if summary else '/month/weeks' }}" class="week">
-          <input type="hidden" name="week_start" value="{{ start }}">
-          {{ start }} <button class="small" name="operation" value="remove" aria-label="Remove week starting {{ start }}">Remove</button>
-        </form>
-      {% endfor %}
-    </section>
+    {% include "call_weeks.html" %}
   {% endif %}
   {% if detail %}
   {% if not printing %}
@@ -172,9 +158,12 @@
     <h2 class="group">Monthly review</h2>
     <div class="trend" aria-label="Monthly total credit">
       {% for m,total in r.trend %}
-        <a href="{{ link('detail',period='month',month=m.isoformat()[:7]) if summary else '/month?month=' ~ m.isoformat()[:7] }}"{% if loop.last %} aria-current="date"{% endif %}>
-          {{ m.strftime('%b %Y') }} <strong>{{ number(total) }}</strong> wRVUs
-        </a>
+        <div>
+          <a href="{{ link('detail',period='month',month=m.isoformat()[:7]) if summary else '/month?month=' ~ m.isoformat()[:7] }}"{% if loop.last %} aria-current="date"{% endif %}>
+            {{ m.strftime('%b %Y') }} <strong>{{ number(total) }}</strong> wRVUs
+          </a>
+          {% if r.trend_missing.get(m) %}<small>{{ r.trend_missing[m] }} not counted yet</small>{% endif %}
+        </div>
       {% endfor %}
     </div>
   {% endif %}

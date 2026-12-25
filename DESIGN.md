@@ -228,13 +228,17 @@ These are payment rules. Whether her employer also applies them to wRVU credit i
  
 ### Summary and pay
  
-The total for a period is confirmed case credit plus visit credit plus call-week credit. For a call week, the contract credits 75% of her average weekly wRVUs from the previous year, where A is that average:
+The total for a period is confirmed case credit plus visit credit plus known call-week credit. **wRVUs for each call week** on Call weeks and My contract saves the same optional value (`call_week_wrvu`). A number, including zero, applies as entered to all weeks. Reports use current settings for past weeks too. Changing the value leaves the saved dates, case lines and visits alone.
+
+With the field blank, call credit is 75% of the prior weekly average A.
  
 ```latex
 W_{\text{call}} = 0.75 \times A_{\text{weekly, prior year}}
 ```
  
 A comes from the first of these that is available: the weekly figure the hospital gives her, entered as a setting; her own log, when it has confirmed work in every month of the previous contract year, as that year's case and visit credit (without call-week credit) divided by 52; otherwise the weekly equivalent of the benchmark median, entered as a setting. Call weeks shows which source it used for each contract year. A call week is seven days from its start date, counts in the month and contract year of that date, and is added on top of any work logged during the week. These conventions are the app's defaults until the hospital confirms its own.
+
+Credit starts on the first day of the week. Upcoming weeks stay out of totals, pace and projections. Where a week has started but has no value, show the known wRVUs and dollars and count the unpriced weeks separately for the selected period, year to date and each trend month. Hospital comparisons count only weeks in reported months. Show one notice per page, below the four cards on Summary. Use “Set its value” for one week and “Set their value” for several. Print keeps the explanation alone. Each affected trend month shows a short count in plain text.
  
 Performance pay uses the contract rate r per wRVU, the scorecard incentive s (0 to 0.05) and base salary B, all read from settings:
  
@@ -278,6 +282,8 @@ Use bordered buttons for actions throughout the app. Reserve underlined links fo
 **Summary.** Month, Quarter, 6 months and Year run from their first day through today. Arrows show previous periods in full. The contract year start month anchors quarters, halves and years. An optional start date and length in years add Contract, from the actual start through today or the end of the term. Before it starts, show the start date. Keep the date separate from the month that defines the contract year.
 
 Show the four totals first, then Pace to target and the bar chart. Put Hospital check and Call weeks side by side above Cases. Put Pay and More detail below Cases. Each of these four reports opens separately for the chosen period. Print keeps the existing breakdown and optional pay figures.
+
+**Call weeks.** The Summary card shows how many weeks are marked in the selected period. When all are unpriced, say “not counted yet” in place of the amount. When only some are unpriced, show the known credit and how many are missing. The calendar arrows surround the three displayed months’ date range and move independently of the Summary period. Choose a row to mark its seven dates or clear an exact match. The first weekday defaults to Monday. With JavaScript, selecting another day saves it immediately. Without JavaScript, use Save day. Changing the weekday leaves saved dates in place. Show all seven marked days even across rows or months. For a partial overlap, show the saved dates and offer Remove. Refuse overlapping additions. Keep older month-only entries visible and removable. Below the calendar, show one line with weeks so far, their credit and upcoming weeks across the calendar. Always show the first count and omit other zero amounts. Show the value source underneath in smaller text.
 
 The running total and dashed target start at zero. Stack credit by type in Monday to Sunday weeks clipped to the period for Month and Quarter, and by month for longer periods. Dollars use a single bar. Include dates saved to the month whenever the period covers that month. Place them at month end or the last included day, whichever comes first. Use monthly bars when any credit lacks a day. Offer to save full dates for new entries without changing previous dates. A year alone cannot identify a month.
 

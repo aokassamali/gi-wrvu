@@ -93,6 +93,7 @@ class Comparison:
     hospital_wrvu: Decimal
     full: Difference
     modifier_adjusted: Difference
+    missing_calls: int
 
 
 @dataclass
@@ -142,6 +143,7 @@ def _compare(totals, entries, rate):
         wrvu,
         difference(totals.full),
         difference(totals.modifier_adjusted),
+        totals.missing_calls,
     )
 
 

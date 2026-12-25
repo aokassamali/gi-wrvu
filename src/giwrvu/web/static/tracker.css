@@ -308,7 +308,7 @@ dialog .form-end { justify-content: flex-end; }
 .month-page { font-variant-numeric: tabular-nums; }
 .month-page .bar h1 { font-size: 24px; }
 .month-page .asof { margin: 0 0 18px; }
-.month-picker, .weeks form, .weeks label { display: flex; align-items: center; gap: 8px; }
+.month-picker { display: flex; align-items: center; gap: 8px; }
 .month-picker a { text-decoration: none; font-size: 24px; padding: 0 5px; }
 .print-link { font-weight: 600; font-size: 14px; }
 .summary-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
@@ -334,12 +334,6 @@ dialog .form-end { justify-content: flex-end; }
 .sum, .sum th, .sum td { color: var(--accent); font-size: 16px; font-weight: 650; }
 .sum strong, .sum td { font-size: 19px; }
 .estimate { color: var(--muted); font-size: 12px; font-weight: 400; }
-.weeks { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.weeks > div { margin-right: auto; }
-.weeks h2 { margin: 0; justify-content: flex-start; gap: 10px; }
-.weeks label, .weeks input { margin: 0; width: auto; }
-.weeks form { flex-wrap: wrap; }
-.weeks .week { font-size: 13px; color: var(--muted); }
 .setup { background: #e8f0f9; padding: 11px 16px; border-radius: 7px; font-size: 14px; }
 .trend { display: grid; grid-template-columns: repeat(4,1fr); gap: 8px; }
 .trend a { display: block; padding: 10px 16px; background: var(--card); border-radius: 7px; text-decoration: none; color: var(--muted); font-size: 13px; border: 1px solid var(--line); }
@@ -1157,4 +1151,47 @@ details.included { color: var(--accent); font-size: 13px; }
   .summary-page .month-page .ledger { overflow: visible; }
   .summary-page .month-page .numbers { table-layout: fixed; }
   .summary-page .month-page .numbers :is(td,th) { white-space: normal; font-size: 12px; padding-inline: 2px; }
+}
+
+/* The seven dates share the whole row, even when a saved week wraps. */
+.week-settings, .week-settings form {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 24px;
+}
+.week-settings form { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
+.week-settings label { margin: 0; font-size: 15px; }
+.week-settings :is(input[type=number], select) {
+  display: block; width: 100%; margin: 5px 0 0; border: 1px solid var(--field); border-radius: 8px;
+}
+.week-settings :is(input[type=number], select, button) { min-height: 40px; padding: 7px 10px; font: inherit; }
+.weeks .period-heading { margin: 24px auto 12px; gap: 12px; }
+.weeks .period-heading h2 { margin: 0; font-size: clamp(16px, 4vw, 20px); }
+.weeks [role=status] p { margin: 10px 0 0; }
+.weeks [role=status] .subtle { margin-top: 3px; }
+.trend small { display: block; margin: 4px 0; color: var(--muted); }
+.weeks .period-heading + p { text-align: center; }
+.weeks .period-heading a, .call-notice a {
+  display: inline-block; background: white; color: var(--accent); border: 1px solid var(--field);
+  border-radius: 8px; text-decoration: none; padding: 7px 12px;
+}
+.call-calendar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.call-calendar h3 { justify-content: center; font-size: 16px; }
+.call-head, .weeks button.call-row {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); width: 100%; text-align: center;
+}
+.call-head { font-size: 13px; color: var(--muted); }
+.weeks button.call-row {
+  padding: 0; margin: 5px 0 0; border-radius: 7px; overflow: hidden; font-size: 15px;
+}
+.weeks button.call-row[aria-pressed=true] { background: var(--accent); border-color: var(--accent); }
+.weeks .call-row:hover { background: var(--bg); }
+.weeks .call-row:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.call-day { position: relative; line-height: 40px; }
+.call-day.outside { color: var(--muted); }
+.call-day.marked { color: white; background: var(--accent); font-weight: 600; }
+.call-day b { position: absolute; line-height: 1; font-size: 12px; top: 2px; right: 2px; }
+#week-overlap { padding: 6px 12px; background: var(--check-bg); border-radius: 8px; }
+.printing .call-notice { display: block; font-size: 9pt; margin: 2pt 0; padding: 0; }
+@media (max-width: 840px) {
+  .call-calendar, .week-settings { grid-template-columns: minmax(0, 1fr); }
+  .week-settings { gap: 12px; }
 }

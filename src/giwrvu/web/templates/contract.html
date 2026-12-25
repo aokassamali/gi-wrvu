@@ -27,6 +27,7 @@
         {% for item in releases %}<option value="{{ item }}"{% if contract.fee_schedule_release == item %} selected{% endif %}>{{ item }}</option>{% endfor %}
       </select>
     </label>
+    {% include "call_value.html" %}
     {% for key, label in [('hospital_weekly','Weekly average from the hospital'),('benchmark_weekly','Weekly benchmark for call weeks')] %}
     <label>{{ label }}
       <input type="number" min="0" step="any" name="{{ key }}" value="{{ contract[key] if contract[key] is not none else '' }}">
@@ -61,7 +62,7 @@
       <small class="subtle">Use the number in your contract, or the average your hospital compares you with.</small>
     </label>
   </div>
-  <p class="subtle">Call credit uses the hospital average first. Leave it blank to estimate from a full prior contract year in your log or, if incomplete, the benchmark.</p>
+  <p class="subtle">A fixed call week value applies to every week, including past weeks. Leave it blank to use 75% of the weekly average from the hospital, a complete prior contract year in your log, or the benchmark, in that order.</p>
   <div class="form-end">
     <span class="subtle">Saved in this local log only. Add a rate for value and a salary for break-even.</span>
     {% if saved == "contract" %}<span id="contract-saved" role="status">Contract saved</span>{% endif %}

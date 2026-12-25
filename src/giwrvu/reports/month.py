@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from functools import cache
 from itertools import groupby
@@ -56,10 +56,11 @@ class Totals:
     visits: Decimal
     visit_count: int
     uplift: Decimal
-    calls: Decimal | None
-    total: Decimal | None
-    full: Decimal | None
-    modifier_adjusted: Decimal | None
+    calls: Decimal
+    missing_calls: int
+    total: Decimal
+    full: Decimal
+    modifier_adjusted: Decimal
 
 
 @dataclass
@@ -143,7 +144,10 @@ class Month:
     agreed_credited: Decimal = ZERO
     by_type: list[Breakdown] = field(default_factory=list)
     top: list[Code] = field(default_factory=list)
-    trend: list[tuple[date, Decimal | None]] = field(default_factory=list)
+    trend: list[tuple[date, Decimal]] = field(default_factory=list)
+    trend_missing: dict[date, int] = field(default_factory=dict)
+    service_missing: int = 0
+    service_ytd_missing: int = 0
     service_total: Decimal | None = None
     service_ytd: Decimal | None = None
     fallback_lines: list[DateNote] = field(default_factory=list)
@@ -170,14 +174,19 @@ def _weekly(contract, previous):
 
 def _call(contract, months, start):
     previous = [months[shift(start, i)] for i in range(-12, 0)]
+    complete = all(w.has_work for w in previous)
+    if contract.call_week_wrvu is not None:
+        return "Fixed value", contract.call_week_wrvu, complete
     source, average = _weekly(contract, previous)
     per_week = rounded(average * Decimal("0.75")) if average is not None else None
-    return source, per_week, all(w.has_work for w in previous)
+    return source if per_week is not None else "No value set", per_week, complete
 
 
-def _totals(work, calls, mode):
+def _totals(work, call_credit, mode):
+    calls, missing = call_credit
+
     def total(credit):
-        return None if calls is None else credit + work.visits + calls
+        return credit + work.visits + calls
 
     return Totals(
         work.count,
@@ -186,6 +195,7 @@ def _totals(work, calls, mode):
         work.visit_count,
         work.uplift,
         calls,
+        missing,
         total(work.credit(mode)),
         total(work.full),
         total(work.modifier_adjusted),
@@ -362,6 +372,7 @@ def month_report(
     span: Span | None = None,
     available=None,
 ) -> Month:
+    today = today or datetime.now(UTC).astimezone().date()
     period = Period.for_month(
         month, contract.start_month, today=span.through if span else today
     )
@@ -505,11 +516,14 @@ def month_report(
     def rate(start, service=False):
         return _call(contract, service_months if service else months, start)
 
+    # Even the full-month view credits only weeks that have started.
     weeks = [
         r[0]
         for r in db.execute(
-            "SELECT week_start FROM call_weeks WHERE week_start>=? AND week_start<? ORDER BY week_start",
-            (min(prior, period.start).isoformat()[:7], bounds[1]),
+            """SELECT week_start FROM call_weeks
+               WHERE week_start>=? AND week_start<? AND week_start<=?
+               ORDER BY week_start""",
+            (min(prior, period.start).isoformat()[:7], bounds[1], today.isoformat()),
         )
     ]
 
@@ -517,13 +531,14 @@ def month_report(
         return rate(year_start(stamp(day[:7]), contract.start_month), service)[1]
 
     def calls(days, service=False):
-        total = ZERO
+        total, missing = ZERO, 0
         for day in days:
             value = week_rate(day, service)
             if value is None:
-                return None
-            total += value
-        return total
+                missing += 1
+            else:
+                total += value
+        return total, missing
 
     selected_weeks = [d for d in weeks if selected.contains(d)]
     elapsed_weeks = [d for d in weeks if ytd.contains(d)]
@@ -531,13 +546,10 @@ def month_report(
     year = _totals(ytd.work, calls(elapsed_weeks), mode)
     figures = pay(contract, monthly.total, year.total, period, first=first)
     source, per_week, complete = rate(period.start)
-    incomplete = set()
+    service = _totals(selected.service, calls(selected_weeks, True), mode)
+    service_ytd = _totals(ytd.service, calls(elapsed_weeks, True), mode)
     if span:
-        for day in selected_weeks:
-            value = week_rate(day)
-            credits.append(DatedCredit(day, "calls", value))
-            if value is None:
-                incomplete.add(stamp(day[:7]))
+        credits.extend(DatedCredit(d, "calls", week_rate(d)) for d in selected_weeks)
     report = Month(
         period,
         ", ".join(sorted(selected.work.releases)) or release,
@@ -549,10 +561,10 @@ def month_report(
         per_week,
         complete,
         ytd_release=", ".join(sorted(ytd.work.releases)),
-        service_total=_totals(
-            selected.service, calls(selected_weeks, True), mode
-        ).total,
-        service_ytd=_totals(ytd.service, calls(elapsed_weeks, True), mode).total,
+        service_total=service.total,
+        service_ytd=service_ytd.total,
+        service_missing=service.missing_calls,
+        service_ytd_missing=service_ytd.missing_calls,
         fallback_lines=fallback_lines,
         date_conflicts=conflicts,
         year_only=year_only,
@@ -587,17 +599,23 @@ def month_report(
         weeks_by_month[stamp(day[:7])].append(day)
     selected_trend = defaultdict(Decimal)
     for credit in credits:
+        m = stamp(credit.day[:7])
         if credit.amount is not None:
-            selected_trend[stamp(credit.day[:7])] += credit.amount
+            selected_trend[m] += credit.amount
+        elif credit.family == "calls":
+            report.trend_missing[m] = report.trend_missing.get(m, 0) + 1
     m = prior
     while m < end:
         if m >= first_month:
             start = year_start(m, contract.start_month)
             report.call_rates[start] = rate(start)[:2]
         if span and m >= first_month:
-            total = None if m in incomplete else selected_trend[m]
+            total = selected_trend[m]
         else:
-            total = _totals(months[m], calls(weeks_by_month[m]), mode).total
+            item = _totals(months[m], calls(weeks_by_month[m]), mode)
+            total = item.total
+            if item.missing_calls:
+                report.trend_missing[m] = item.missing_calls
         report.trend.append((m, total))
         m = shift(m, 1)
 

@@ -1,20 +1,22 @@
 """Month and print share the same credit and hospital comparison calculations."""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from functools import partial
 from typing import Annotated
+from urllib.parse import urlencode
 
 from fastapi import Form, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse
 
-from giwrvu.contract import DATE_BASES, change_week, read_contract, releases
+from giwrvu.contract import DATE_BASES, read_contract, releases
 from giwrvu.engine.pay import Period, Span, rounded, shift
 from giwrvu.intake import connect
 from giwrvu.reports.hospital import save_month
 from giwrvu.reports.hospital_lines import credit_dates
 from giwrvu.reports.month import month_report
 from giwrvu.reports.summary import charts, period_types
+from giwrvu.web.call_weeks import calendar_view, save_week
 from giwrvu.web.summary import ROW_SIZES, SECTIONS, cases_table, navigation, state, url
 
 
@@ -120,6 +122,11 @@ def register_month(
                     pending_badge=report.pending_badge,
                     loaded=set(report.release.split(", ")) <= set(available),
                 )
+                if section == "weeks":
+                    try:
+                        values["calendar"] = calendar_view(db, args, report, today)
+                    except ValueError:
+                        return PlainTextResponse("Choose a valid calendar month.", 400)
                 if section:
                     months = [m.isoformat()[:7] for m, _ in report.trend[3:]]
                     entry = args.get("entry")
@@ -192,9 +199,10 @@ def register_month(
                     """SELECT max(m) FROM (
                        SELECT max(substr(service_date,1,7)) AS m FROM cases WHERE length(service_date)>=7
                        UNION ALL SELECT max(substr(service_date,1,7)) FROM visits WHERE length(service_date)>=7
-                       UNION ALL SELECT max(substr(week_start,1,7)) FROM call_weeks
+                       UNION ALL SELECT max(substr(week_start,1,7)) FROM call_weeks WHERE week_start<=?
                        UNION ALL SELECT max(month) FROM hospital_months
-                       )"""
+                       )""",
+                    (today.isoformat(),),
                 ).fetchone()[0]
                 dates = credit_dates(db, contract.credit_date_basis)
                 latest_credit = max(
@@ -209,6 +217,14 @@ def register_month(
                 db, month, contract, catalog, today=today, available=available
             )
             loaded = set(report.release.split(", ")) <= set(available)
+            try:
+                calendar = (
+                    None
+                    if printing
+                    else calendar_view(db, request.query_params, report, today)
+                )
+            except ValueError:
+                return PlainTextResponse("Choose a valid calendar month.", 400)
         return render(
             request,
             "month.html",
@@ -217,6 +233,8 @@ def register_month(
             hospital_error=error,
             hospital_fields=fields or report.hospital.entry,
             report=report,
+            contract=contract,
+            calendar=calendar,
             month=month,
             printing=printing,
             include_pay=printing and request.query_params.get("include_pay") == "1",
@@ -265,27 +283,37 @@ def register_month(
         request: Request,
         week_start: Annotated[str, Form()] = "",
         operation: Annotated[str, Form()] = "add",
+        first_weekday: Annotated[str, Form()] = "",
+        call_week_wrvu: Annotated[str, Form()] = "",
     ):
+        args = request.query_params
+        extra = {}
         try:
-            coarse = operation == "remove" and len(week_start) == 7
-            if coarse:
-                Period.for_month(week_start, 1)
-                day = week_start
+            if args.get("calendar"):
+                Period.for_month(args["calendar"], 1)
+                extra["calendar"] = args["calendar"]
+            if operation == "inspect":
+                extra["inspect"] = week_start
+            if request.url.path == "/summary/weeks":
+                destination = url(state(args), "weeks", **extra)
             else:
-                day = date.fromisoformat(week_start)
-            if not coarse and (
-                week_start != day.isoformat() or not 3 <= day.year <= 9998
-            ):
-                raise ValueError
-        except ValueError:
-            return PlainTextResponse("Choose a valid week start date.", 400)
-        try:
+                month = (
+                    args.get("month") or week_start[:7] or local_today().isoformat()[:7]
+                )
+                Period.for_month(month, 1)
+                destination = "/month?" + urlencode({"month": month, **extra})
             with connect(database) as db:
-                change_week(db, day, operation)
+                save_week(
+                    db,
+                    reviewer.settings,
+                    operation,
+                    week_start,
+                    first_weekday,
+                    call_week_wrvu,
+                )
         except ValueError as exc:
             return PlainTextResponse(str(exc), 400)
-        if request.url.path == "/summary/weeks":
-            return RedirectResponse(url(state(request.query_params), "weeks"), 303)
-        return RedirectResponse(f"/month?month={week_start[:7]}#call-weeks", 303)
+        anchor = "#week-overlap" if operation == "inspect" else "#call-weeks"
+        return RedirectResponse(destination + anchor, 303)
 
     return summary

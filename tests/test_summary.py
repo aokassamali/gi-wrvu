@@ -121,6 +121,12 @@ def test_contract_sums_each_year_and_recomputes_call_source(log):  # noqa: F811
     )
     report, view = summary(log, contract, "contract", date(2024, 1, 2))
     assert report.month.calls == D("6.69")
+    mixed, chart = summary(
+        log, replace(contract, benchmark_weekly=None), "contract", date(2024, 1, 2)
+    )
+    assert mixed.month.calls == D("0.69") and mixed.month.missing_calls == 1
+    assert mixed.ytd.missing_calls == 0
+    assert mixed.month.total == chart.pace.points[-1][0] == D("48.69")
     assert view.pace.expected == D(260) + D(520) / 262
     assert view.pace.target == 520
     assert view.pace.points[-1][0] == report.month.total == D("54.69")
@@ -294,7 +300,7 @@ def test_navigation_settings_periods_detail_pages_and_future_contract(web):
     for path, content in (
         ("pay", "Break-even"),
         ("hospital", "Save figures"),
-        ("weeks", "Add week"),
+        ("weeks", "My call week starts on"),
         ("detail", "Most frequent codes"),
         ("print", "Procedure summary"),
     ):
@@ -304,7 +310,7 @@ def test_navigation_settings_periods_detail_pages_and_future_contract(web):
             and content in child.text
             and "Oct 1 – Dec 31, 2023" in child.text
         )
-        assert "Add week" not in child.text or path == "weeks"
+        assert ("My call week starts on" in child.text) == (path == "weeks")
     assert web.get("/month?month=2023-10").is_success
 
 
@@ -682,7 +688,8 @@ def test_fractional_credit_display_and_missing_call_credit(log):  # noqa: F811
     assert sum(b.dollars for b in view.bars) == view.value == D("0.15")
     db.execute("INSERT INTO call_weeks VALUES ('2024-02')")
     report, view = summary(log, contract)
-    assert report.month.total is view.value is view.pace is None
+    assert report.month.total == view.value == view.pace.points[-1][0] == D("0.15")
+    assert report.month.missing_calls == 1 and report.trend[-1][1] == D("0.15")
     assert view.missing_days and not view.weekly
 
 
@@ -898,3 +905,178 @@ def test_summary_uses_readable_dates_but_sorts_by_saved_date(web):
             re.findall(r'data-case-row="\d+">\s*<td role="cell">([^<]+)', table)
             == expected
         )
+
+
+def test_future_call_does_not_change_pace_pay_or_chart(log):  # noqa: F811
+    db, add, _, settings = log
+    add("2024-02-01")
+    contract = replace(
+        read_contract(db, settings),
+        call_week_wrvu=D("9.125"),
+        rate_per_wrvu=D(10),
+        base_salary=D(100),
+    )
+    before, chart = summary(log, contract, "year")
+    db.execute("INSERT INTO call_weeks VALUES ('2024-02-16')")
+    after, future_chart = summary(log, contract, "year")
+    assert (after.month, after.ytd, after.pay, future_chart) == (
+        before.month,
+        before.ytd,
+        before.pay,
+        chart,
+    )
+    started, _ = summary(log, contract, "year", date(2024, 2, 16))
+    assert started.month.calls == D("9.125")
+
+
+def test_missing_call_notices_and_shared_value(web):
+    web.post("/settings/contract", data={"rate_per_wrvu": "60", "base_salary": "1000"})
+    web.post(
+        "/summary/hospital", data={"month": "2024-02", "case_count": "1", "wrvu": "5"}
+    )
+    web.post("/summary/weeks", data={"week_start": "2024-02-05"})
+    notice = "1 call week is not counted yet"
+    for path in ("", "/pay", "/detail", "/hospital", "/print?include_pay=1"):
+        page = web.get("/summary" + path)
+        assert (
+            page.text.count(notice)
+            == page.text.count('class="resolve check call-notice"')
+            == 1
+        )
+        assert page.text.count("Set its value") == (not path.startswith("/print"))
+        if not path:
+            assert "1 week marked · not counted yet" in page.text
+            assert (
+                page.text.index("summary-stats")
+                < page.text.index(notice)
+                < page.text.index("credit-bars")
+            )
+            assert "Open Call weeks" in page.text
+        if path == "/hospital" or path.startswith("/print"):
+            assert "−$300.00" in page.text
+    trend = web.get("/summary/detail").text.split('class="trend"')[1]
+    assert "1 not counted yet" in trend and "Set its value" not in trend
+    for path in ("/month", "/month/print"):
+        assert web.get(path + "?month=2024-02").text.count(notice) == 1
+    web.post(
+        "/settings/contract", data={"hospital_weekly": "10", "call_week_wrvu": "7"}
+    )
+    assert web.get("/summary/weeks").context["report"].month.calls == 7
+    page = web.post(
+        "/summary/weeks", data={"operation": "value", "call_week_wrvu": "0"}
+    )
+    assert page.context["report"].month.calls == 0
+    assert notice not in web.get("/summary").text
+    assert (
+        'name="call_week_wrvu" value="0"' in web.get("/settings?section=contract").text
+    )
+    assert (
+        web.post(
+            "/summary/weeks", data={"operation": "value", "call_week_wrvu": "-1"}
+        ).status_code
+        == 400
+    )
+    page = web.post("/summary/weeks", data={"operation": "value", "call_week_wrvu": ""})
+    assert page.context["report"].month.calls == D("7.50")
+
+
+def test_calendar_crossings_preference_overlap_and_legacy(web, project):  # noqa: F811
+    url = "/summary/weeks?period=quarter&month=2023-12&calendar=2024-01"
+    web.post("/settings/contract", data={"call_week_wrvu": "5"})
+    page = web.post(url, data={"week_start": "2023-12-29"})
+    assert "Oct 1 – Dec 31, 2023" in page.text
+    assert page.context["report"].month.calls == 5
+    assert web.get("/summary?month=2024-01").context["report"].month.calls == 0
+    assert 'value="2023-12-25"' in page.text
+    assert 'value="2024-01-01"' in page.text
+    assert web.post(url, data={"week_start": "2024-01-04"}).status_code == 400
+    page = web.post(url, data={"operation": "weekday", "first_weekday": "4"})
+    assert page.text.count('aria-label="On call') == 2
+    assert page.text.count('value="2023-12-29"') == 2
+    assert page.text.count('aria-pressed="true"') == 2
+    assert "Dec 2023 – Feb 2024" in page.text
+    assert "December 2023" in page.text and "February 2024" in page.text
+    assert "calendar=2024-04" in page.text
+    page = web.post(url, data={"operation": "weekday", "first_weekday": "0"})
+    assert page.text.count('class="call-day marked') >= 7
+    overlap = web.post(url, data={"operation": "inspect", "week_start": "2024-01-01"})
+    assert "Remove" in overlap.text and "Dec 29, 2023" in overlap.text
+    assert "Jan 4, 2024" in overlap.text
+    assert (
+        web.post(url, data={"operation": "weekday", "first_weekday": "7"}).status_code
+        == 400
+    )
+    with connect(project[1]) as db:
+        assert (
+            db.execute("SELECT week_start FROM call_weeks").fetchone()[0]
+            == "2023-12-29"
+        )
+        db.execute("INSERT INTO call_weeks VALUES ('2024-01')")
+    page = web.post(url, data={"operation": "remove", "week_start": "2023-12-29"})
+    assert "2024-01" in page.text and "Month only" in page.text
+    page = web.post(url, data={"operation": "remove", "week_start": "2024-01"})
+    assert "Month only" not in page.text
+    page = web.post("/summary/weeks", data={"week_start": "2024-02-19"}, headers=HX)
+    assert "1 coming up" in page.text and page.context["report"].month.calls == 0
+    assert "hx-post=" in page.text and 'id="call-weeks"' in page.text
+    assert (
+        "1 coming up"
+        not in web.post(
+            "/summary/weeks", data={"week_start": "2024-02-19", "operation": "remove"}
+        ).text
+    )
+
+
+def test_future_week_keeps_default_month_on_known_credit(web):
+    web.post("/settings/contract", data={"call_week_wrvu": "5"})
+    web.post("/month/weeks", data={"week_start": "2024-01-29"})
+    web.post("/month/weeks", data={"week_start": "2024-03-04"})
+    page = web.get("/month")
+    assert page.context["month"] == "2024-01"
+    assert page.context["report"].month.total == 5
+    assert "1 coming up" in page.text
+
+
+def test_call_week_status_and_plural_notice(web):
+    page = web.get("/summary/weeks")
+    assert "0 call weeks so far</p>" in page.text and "0 coming up" not in page.text
+    assert 'type="hidden" name="operation" value="weekday"' in page.text
+    assert "Save day" in page.text
+    for start in ("2024-02-05", "2024-02-12", "2024-02-19"):
+        page = web.post("/summary/weeks", data={"week_start": start})
+    assert "2 call weeks so far · 1 coming up" in page.text
+    summary_page = web.get("/summary").text
+    assert summary_page.count("2 call weeks are not counted yet") == 1
+    assert summary_page.count("Set their value") == 1
+    assert "2 weeks marked · not counted yet" in summary_page
+    page = web.post(
+        "/summary/weeks", data={"operation": "value", "call_week_wrvu": "8"}
+    )
+    assert "2 call weeks so far · 16.00 wRVUs · 1 coming up" in page.text
+    assert "Fixed value · 8.00 wRVUs per week" in page.text
+    page = web.post(
+        "/summary/weeks", data={"operation": "value", "call_week_wrvu": "0"}
+    )
+    assert "2 call weeks so far · 1 coming up" in page.text
+    assert "2 weeks marked · 0.00 wRVUs" in web.get("/summary").text
+
+
+def test_call_week_card_with_only_some_weeks_valued(web, project):  # noqa: F811
+    web.post(
+        "/settings/contract", data={"start_date": "2023-01-01", "length_years": "2"}
+    )
+    with connect(project[1]) as db:
+        db.executemany(
+            """INSERT INTO cases
+            (service_date,site_id,family,raw_text,status,flag_level,release,credit_mode,details)
+            VALUES (?,1,'colon','Shape','confirmed','clear','SAMPLE','full','[]')""",
+            [(f"2023-{m:02}-01",) for m in range(1, 13)],
+        )
+        db.execute("""INSERT INTO case_lines
+            (case_id,code,modifiers,units,wrvu_full,wrvu_adjusted,release,origin,action_id,label,flag_level)
+            SELECT case_id,'Z0001','[]',1,'52','52','SAMPLE','suggested','piece','Shape','clear' FROM cases""")
+        db.executemany(
+            "INSERT INTO call_weeks VALUES (?)", [("2023-01-02",), ("2024-01-01",)]
+        )
+    page = web.get("/summary?period=contract")
+    assert "2 weeks marked · 9.00 wRVUs · 1 not counted yet" in page.text

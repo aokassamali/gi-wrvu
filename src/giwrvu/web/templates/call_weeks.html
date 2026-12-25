@@ -1,0 +1,73 @@
+{% set cal = calendar %}
+{% set action = link('weeks', calendar=cal.center) if summary else '/month/weeks?month=' ~ month ~ '&calendar=' ~ cal.center %}
+{% set target = '#call-weeks' if summary else '#month-report' %}
+{% macro arrow(center, label, symbol) %}
+  {% if center %}
+    <a href="{{ link('weeks', calendar=center) if summary else '/month?month=' ~ month ~ '&calendar=' ~ center }}#call-weeks" aria-label="{{ label }} three months">{{ symbol }}</a>
+  {% endif %}
+{% endmacro %}
+{% macro remove(start, label) %}
+  <form class="ledger-row" method="post" action="{{ action }}" hx-post="{{ action }}">
+    <input type="hidden" name="week_start" value="{{ start }}">
+    {{ label }}
+    <button name="operation" value="remove" aria-label="Remove call week {{ label }}">Remove</button>
+  </form>
+{% endmacro %}
+<section class="ledger weeks" id="call-weeks" hx-select="{{ target }}" hx-target="{{ target }}" hx-swap="outerHTML" hx-sync="this:queue all">
+  <div class="week-settings">
+    <form method="post" action="{{ action }}" hx-post="{{ action }}">
+      {% include "call_value.html" %}
+      <button id="save-call-value" name="operation" value="value">Save value</button>
+    </form>
+    <form method="post" action="{{ action }}" hx-post="{{ action }}">
+      <label>My call week starts on
+        <select id="first-weekday" name="first_weekday">
+          {% for name in cal.weekdays %}<option value="{{ loop.index0 }}"{% if loop.index0 == cal.first_weekday %} selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select>
+      </label>
+      <input type="hidden" name="operation" value="weekday">
+      <button id="save-weekday">Save day</button>
+    </form>
+  </div>
+  <p class="subtle">The value applies to past and future weeks. Leave it blank to use 75% of the weekly average. Changing the start day only rearranges the calendar.</p>
+  <div class="period-heading">
+    {{ arrow(cal.previous, 'Previous', '‹') }}
+    <h2>{{ (cal.months|first).strftime('%b %Y') }} – {{ (cal.months|list|last).strftime('%b %Y') }}</h2>
+    {{ arrow(cal.following, 'Next', '›') }}
+  </div>
+  <p>Choose a week to mark it or clear it. Credit counts from the first day.</p>
+  <div class="call-calendar">
+    {% for m, rows in cal.months.items() %}
+      <section>
+        <h3>{{ m.strftime('%B %Y') }}</h3>
+        <div class="call-head" aria-hidden="true">{% for name in cal.headings %}<span>{{ name }}</span>{% endfor %}</div>
+        {% for row in rows %}
+          <form method="post" action="{{ action }}" hx-post="{{ action }}">
+            <input type="hidden" name="week_start" value="{{ row.days[0] }}">
+            <button class="call-row" id="week-{{ m.month }}-{{ row.days[0] }}" name="operation" value="{{ row.operation }}"
+                    aria-label="{{ row.label }}" aria-pressed="{{ 'true' if row.operation == 'remove' else 'mixed' if row.operation == 'inspect' else 'false' }}">
+              {% for day in row.days %}
+                {% set saved = cal.marked.get(day) %}
+                <span aria-hidden="true" class="call-day{% if saved %} marked{% elif day.month != m.month %} outside{% endif %}">{{ day.day }}{% if saved and (loop.last or cal.marked.get(row.days[loop.index]) != saved) %}<b>✓</b>{% endif %}</span>
+              {% endfor %}
+            </button>
+          </form>
+        {% endfor %}
+      </section>
+    {% endfor %}
+  </div>
+  {% if cal.conflicts %}
+    <div id="week-overlap" tabindex="-1">
+      <p>This row overlaps a saved call week. Remove the saved week to change its dates.</p>
+      {% for start, label in cal.conflicts.items() %}{{ remove(start, label) }}{% endfor %}
+    </div>
+  {% endif %}
+  <div role="status">
+    <p>{{ r.weeks|length }} call {{ 'week' if r.weeks|length == 1 else 'weeks' }} so far{% if r.month.calls %} · {{ number(r.month.calls) }} wRVUs{% endif %}{% if cal.upcoming %} · {{ cal.upcoming }} coming up{% endif %}</p>
+    {% for start, (source, amount) in r.call_rates.items() %}
+      <p class="subtle">{% if r.call_rates|length > 1 %}Year from {{ start }} · {% endif %}{{ source }}{% if amount is not none %} · {{ number(amount) }} wRVUs per week{% endif %}</p>
+    {% endfor %}
+  </div>
+  {% if summary %}{{ call_notice(r.month.missing_calls) }}{% endif %}
+  {% for start in cal.legacy %}{{ remove(start, 'Month only · ' ~ start) }}{% endfor %}
+</section>

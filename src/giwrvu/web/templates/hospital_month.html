@@ -65,6 +65,9 @@
       {% endfor %}
     </table>
   </div>
+  {% if section == "hospital" %}
+    {{ call_notice(h.month.missing_calls if h.month else 0, h.ytd.missing_calls if h.ytd else 0) }}
+  {% endif %}
   <p class="subtle">Gap = my log minus hospital. Positive means my log is higher.{% if show_dollars %} The dollar gap uses the rate per wRVU before incentive.{% endif %}</p>
   {% if h.missing_months %}<p class="subtle">Months without a report are excluded from both sides of this comparison. Missing reports · {{ h.missing_months|join(', ') }}</p>{% endif %}
   {% endif %}

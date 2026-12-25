@@ -1,3 +1,4 @@
+{% from "call_notice.html" import call_notice with context %}
 {% if partial %}<span id="pending" class="count" hx-swap-oob="true" aria-label="{{ pending }} flagged cases">{{ "{:,}".format(pending) if pending else '' }}</span>{% endif %}
 <div id="summary" data-move="{{ move }}" data-focus="{{ focus or '' }}">
   <div class="summary-heading">
@@ -31,9 +32,7 @@
       <div>Confirmed cases<strong>{{ "{:,}".format(r.month.case_count) }}</strong></div>
       <div>Still to review<strong>{{ "{:,}".format(r.drafts|length+r.later|length) }}</strong></div>
     </div>
-    {% if r.month.calls is none %}
-      <p class="resolve check">Call credit is missing. Add a weekly average or benchmark to complete the total. <a href="/settings?section=contract#contract">Contract settings</a></p>
-    {% endif %}
+    {{ call_notice(r.month.missing_calls) }}
     {% if not loaded %}<p class="resolve">Fee schedule unavailable. Credit may be incomplete.</p>{% endif %}
     {% if r.year_only or r.year_only_visits %}
       <p class="resolve check">Only the year was saved for {{ "{:,}".format(r.year_only) }} cases and {{ "{:,}".format(r.year_only_visits) }} visits. They cannot be assigned to a month.</p>
@@ -47,7 +46,12 @@
       </section>
       <section class="ledger">
         <h2>Call weeks</h2>
-        <p>{{ "{:,}".format(r.weeks|length) }} {{ "week" if r.weeks|length == 1 else "weeks" }} marked{% if r.weeks and r.month.calls is not none %} · {{ number(r.month.calls) }} wRVUs{% endif %}</p>
+        {% set marked = r.weeks|length %}
+        {% set missing = r.month.missing_calls %}
+        <p>{{ "{:,}".format(marked) }} {{ "week" if marked == 1 else "weeks" }} marked
+          {%- if missing and missing == marked %} · not counted yet
+          {%- else %} · {{ number(r.month.calls) }} wRVUs{% if missing %} · {{ missing }} not counted yet{% endif %}
+          {%- endif %}</p>
         <a href="{{ link('weeks') }}">Open Call weeks</a>
       </section>
     </div>

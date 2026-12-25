@@ -1,0 +1,13 @@
+{% macro call_notice(count, ytd=none, label='') -%}
+  {% set missing = count or ytd %}
+  {% if missing %}
+    <p class="resolve check call-notice">
+      {% if label %}{{ label }} · {% endif %}
+      {% if not count %}Year to date · {% endif %}
+      {{ missing }} call {{ 'week is' if missing == 1 else 'weeks are' }} not counted yet{% if count and ytd and count != ytd %} · {{ ytd }} year to date{% endif %}
+      {% if not printing %}
+        <a href="{{ link('weeks') if summary and section != 'weeks' else '' }}#call-value">Set {{ 'its' if missing == 1 else 'their' }} value</a>
+      {% endif %}
+    </p>
+  {% endif %}
+{%- endmacro %}
